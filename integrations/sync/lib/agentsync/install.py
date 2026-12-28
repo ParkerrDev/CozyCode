@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .core import (DATA_DIR, HUB, Machine, Report, SyncError, digest, expand,
+from .core import (DATA_DIR, HUB, Machine, Report, SyncError, digest, excluded, expand,
                    manifest, run, write_text)
 from .publish import CONTENT, mirror, remove
 
@@ -72,6 +72,9 @@ def link_skills(machine: Machine, state: dict[str, Any], report: Report) -> None
             continue
         for folder in folders.values():
             dest = folder / name
+            if excluded("skills", str(dest)) or excluded("skills", f"*/{name}"):
+                made.pop(str(dest), None)
+                continue
             wanted[str(dest)] = str(source)
             place_link(dest, source, made, report)
     for dest, source in list(made.items()):

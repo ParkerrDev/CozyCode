@@ -30,6 +30,12 @@ class SyncError(Exception):
     """Something agent-sync could not do, said in words for the person."""
 
 
+def excluded(kind: str, key: str) -> bool:
+    """Local removal in CozyCode. Never publish an exclusion to other devices."""
+    marker = hashlib.sha256(os.fsencode(key)).hexdigest()
+    return (DATA_DIR / "excluded" / kind / marker).is_file()
+
+
 def this_os() -> str:
     """'linux' or 'macos': the names the manifests use."""
     return "macos" if platform.system() == "Darwin" else "linux"

@@ -94,9 +94,13 @@ def publish_all(machine: Machine, report: Report) -> None:
     """Copy into the hub every skill, project and file this machine owns."""
     for kind in ("skills", "projects"):
         for name, entry in owned(manifest(kind), machine).items():
+            source = expand(entry["path"])
+            # A locally disabled installation must not replace the shared copy.
+            if kind == "skills" and (source / "SKILL.md.disabled").is_file():
+                continue
             exclude = set(entry.get("exclude", []))
             try:
-                count = mirror(expand(entry["path"]), CONTENT / kind / name, exclude)
+                count = mirror(source, CONTENT / kind / name, exclude)
             except SyncError as error:
                 report.problem(f"{kind[:-1]} {name} not published: {error}")
                 continue

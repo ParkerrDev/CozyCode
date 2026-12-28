@@ -1,6 +1,7 @@
 """Two machines and a hub, each in its own temporary folder: what one machine
 owns reaches the other, both ways, and nothing outside is touched."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -74,6 +75,53 @@ class TwoMachines(unittest.TestCase):
                               capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
+
+    def test_shared_library_follows_timer_without_publishing_local_entries(self) -> None:
+        self.sync(self.a, "linux")
+        write(self.a / ".local/share/agent-sync/state.json", json.dumps({
+            **json.loads((self.a / ".local/share/agent-sync/state.json").read_text()),
+            "library": {"enabled": True},
+        }))
+        write(self.a / ".cursor/skills/extra/SKILL.md", "personal")
+        write(self.a / ".cursor/mcp.json", '{"mcpServers":{"extra":{"command":"/bin/sh"}}}')
+        self.sync(self.a, "linux")
+        self.sync(self.b, "macos")
+        self.assertTrue((self.a / ".codex/skills/extra/SKILL.md").is_file())
+        self.assertFalse((self.b / ".codex/skills/extra").exists())
+        servers = json.loads((self.a / ".pi/agent/mcp.json").read_text())["mcpServers"]
+        self.assertIn("extra", servers)
+        self.assertIn("shell", servers)
+        self.assertNotIn("extra", (self.b / ".codex/config.toml").read_text())
+        self.assertNotIn("extra", (self.b / ".local/share/agent-sync/hub/mcp.json").read_text())
+
+    def test_local_removal_survives_sync(self) -> None:
+        self.sync(self.a, "linux")
+        skill = self.a / ".codex/skills/writing"
+        skill.unlink()
+        config = self.a / ".codex/config.toml"
+        write(config, '[mcp_servers.mine]\ncommand = "keep"\n')
+        for kind, key in (("skills", str(skill)), ("mcp", "codex/shell")):
+            marker = hashlib.sha256(os.fsencode(key)).hexdigest()
+            write(self.a / ".local/share/agent-sync/excluded" / kind / marker, "")
+        for _ in range(2):
+            self.sync(self.a, "linux")
+        self.assertFalse(skill.is_symlink())
+        self.assertTrue((self.a / ".claude/skills/writing/SKILL.md").exists())
+        servers = tomllib.loads(config.read_text())["mcp_servers"]
+        self.assertNotIn("shell", servers)
+        self.assertIn("mine", servers)
+        self.assertIn("linuxonly", servers)
+
+    def test_disabling_owner_keeps_other_machines_copy(self) -> None:
+        self.sync(self.a, "linux")
+        source = self.a / "skills/writing/SKILL.md"
+        original = source.read_text()
+        source.rename(source.with_name("SKILL.md.disabled"))
+        self.sync(self.a, "linux")
+        self.sync(self.b, "macos")
+        other = self.b / ".claude/skills/writing"
+        self.assertEqual((other / "SKILL.md").read_text(), original)
+        self.assertFalse((other / "SKILL.md.disabled").exists())
 
     def test_round_trip(self) -> None:
         write(self.a / ".config/agent-sync/secrets.json", json.dumps({"web": "alpha-key"}))

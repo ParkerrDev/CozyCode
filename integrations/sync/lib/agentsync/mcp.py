@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from .core import (HOME, PREFERENCES_FILE, Machine, Report, SyncError, expand, manifest, read_json,
+from .core import (HOME, PREFERENCES_FILE, Machine, Report, SyncError, excluded, expand, manifest, read_json,
                    run, secrets, write_json, write_text)
 from . import toml_sections
 
@@ -316,6 +316,15 @@ def write_toml_servers(path: Path, want: dict[str, dict[str, Any]], drop: set[st
         new = new.rstrip("\n") + ("\n\n" if new.strip() else "") + block
         report.did(f"{agent}: {name}")
     if new != text:
+        try:
+            import tomllib
+        except ImportError:
+            pass  # Legacy sync also runs on macOS system Python.
+        else:
+            try:
+                tomllib.loads(new)
+            except ValueError as error:
+                raise SyncError("cannot safely edit the existing TOML tables") from error
         write_text(path, new, mode=0o600)
         if drop & set(toml_sections.names(text, "mcp_servers")):
             report.did(f"{agent}: removed {', '.join(sorted(drop))}")
@@ -347,7 +356,11 @@ def register_all(machine: Machine, state: dict[str, Any], report: Report) -> Non
     quiet: set[str] = set()
     for agent in present_agents():
         want = desired(machine, agent, report, quiet)
-        drop = set(managed.get(agent, [])) - set(want)
+        previous = set(managed.get(agent, []))
+        skip = {name for name in previous | set(want) if excluded("mcp", f"{agent}/{name}") or excluded("mcp", f"*/{name}")}
+        for name in skip:
+            want.pop(name, None)
+        drop = previous - set(want) - skip
         try:
             write_agent(agent, want, drop, report)
         except (SyncError, OSError) as error:

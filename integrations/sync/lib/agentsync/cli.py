@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import credentials, hub, install, instructions, mcp, oauth, publish, vault
+from . import credentials, hub, install, instructions, library, mcp, oauth, publish, vault
 from .core import (DATA_DIR, HUB, SECRETS_FILE, Report, SyncError, load_machine,
                    load_state, read_json, save_state, write_json)
 
@@ -19,6 +19,8 @@ USAGE = """CozyCode's sync: the same skills, MCP servers and rules for every age
 
   cozycode sync now               bring this machine and the hub into step, both ways
   cozycode sync status            what the last run did, and what it could not
+  cozycode sync library on|off    keep local skills and MCP servers in step across agents
+  cozycode sync library           refresh the shared local library now
   cozycode sync login SERVER      sign in once for the enrolled machines and harnesses
   cozycode sync auth status       list shared MCP credentials by name and login state
   cozycode sync auth rekey        encrypt existing credentials for the pinned recipient list
@@ -59,6 +61,8 @@ def sync() -> int:
     except SyncError as error:
         report.problem(f"credential sync: {error}")
     mcp.register_all(machine, state, report)
+    if state.get("library", {}).get("enabled"):
+        library.refresh(state, report, machine)
     state["last"] = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "reached": reached,
                      "done": report.done, "problems": report.problems}
     save_state(state)
@@ -76,10 +80,17 @@ def show(report: Report, reached: list[str]) -> None:
 
 
 def status(as_json: bool = False) -> int:
-    last = load_state().get("last")
+    state = load_state()
+    last = state.get("last")
+    local = library.status(state)
     if as_json:
-        print(json.dumps({"last": last, "lazy": mcp.starts_lazily()}))
+        print(json.dumps({"last": last, "lazy": mcp.starts_lazily(), "library": local,
+                          "enrolled": library.MACHINE_FILE.is_file()}))
         return 0
+    if local.get("enabled"):
+        print(f"shared library: {local['roots']} skill folders, {local['clients']} MCP clients at {local['at']}")
+        for line in local["problems"]:
+            print(f"  ! {line}")
     if not last:
         print("The sync has not run here yet: cozycode sync now")
         return 0
@@ -160,7 +171,9 @@ def dispatch(argv: list[str]) -> int:
         mcp.start_lazily(argv[2] == "on")
         print("The next sync writes it into every agent's settings: cozycode sync now")
         return 0
-    if command not in {"sync", "status", "secret"}:
+    if command == "library" and argv[2:] not in ([], ["on"], ["off"]):
+        raise SyncError("use library, library on or library off")
+    if command not in {"sync", "status", "secret", "library"}:
         print(USAGE, file=sys.stderr if command not in {"-h", "--help", "help"} else sys.stdout)
         return 0 if command in {"-h", "--help", "help"} else 2
     if command == "status":
@@ -172,7 +185,26 @@ def dispatch(argv: list[str]) -> int:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if command == "library":
+                raise SyncError("another sync is running. Try again when it finishes.")
             print("sync: another run is going on here; this one is left out")
+            return 0
+        if command == "library":
+            state = load_state()
+            if argv[2:] == ["off"]:
+                state.setdefault("library", {})["enabled"] = False
+                save_state(state)
+                print("Local sharing paused. Existing installations stay in place.")
+                return 0
+            if not argv[2:] and not state.get("library", {}).get("enabled"):
+                raise SyncError("turn on local sharing with cozycode sync library on")
+            report = Report()
+            library.refresh(state, report)
+            save_state(state)
+            info = library.status(state)
+            print(f"{info['roots']} skill folders, {info['clients']} MCP clients, {len(report.done)} changes")
+            for line in report.problems:
+                print(f"  ! {line}")
             return 0
         try:
             return sync()
