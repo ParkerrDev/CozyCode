@@ -1,5 +1,6 @@
 """The installed bundle put to work in a home folder of its own: commands,
 skills, the browser extension and an enrolled machine's timer."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ with tempfile.TemporaryDirectory() as folder:
     runtime = home / 'runtime'
     stubs = home / 'stubs'
     for path in (bin_dir, runtime, stubs, home / '.claude/skills/keep', home / '.codex/skills',
-                 home / '.config/opencode', home / '.config/agent-sync', home / '.config/systemd/user'):
+                 home / '.config/opencode/skills', home / '.copilot/skills', home / '.config/agent-sync', home / '.config/systemd/user'):
         path.mkdir(parents=True)
     (stubs / 'systemctl').write_text('#!/bin/sh\necho "$@" >> "$HOME/systemctl"\n')
     (stubs / 'systemctl').chmod(0o700)
@@ -43,6 +44,9 @@ with tempfile.TemporaryDirectory() as folder:
         assert done.returncode == 0, done.stderr
         return done.stdout
 
+    markers = home / '.local/share/agent-sync/excluded/skills'
+    markers.mkdir(parents=True)
+    (markers / hashlib.sha256(b'*/cozycode-make').hexdigest()).touch()
     assert not (bundle / 'bin/keep').is_symlink()
     assert not (bundle / 'bin/keep').exists()
     enable()
@@ -65,7 +69,9 @@ with tempfile.TemporaryDirectory() as folder:
     assert os.readlink(kept / 'agent-sync') == '/nonexistent/agent-sync'
     assert not (home / '.claude/skills/keep').is_symlink(), 'a skill that is there stays'
     assert not (home / '.codex/skills/keep').exists()
-    assert (home / '.codex/skills/cozycode/SKILL.md').is_file()
+    for agent in ('.codex', '.copilot', '.config/opencode'):
+        assert (home / agent / 'skills/cozycode/SKILL.md').is_file()
+        assert not (home / agent / 'skills/cozycode-make').exists()
     assert (home / '.config/opencode/plugins/cozycode-passwords.js').is_file()
     assert (home / '.local/share/agent-browser/extension/manifest.json').is_file()
     host = home / '.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/dev.agent_browser.host.json'

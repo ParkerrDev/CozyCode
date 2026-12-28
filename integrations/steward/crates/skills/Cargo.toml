@@ -1,0 +1,23 @@
+[package]
+name = "skills"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Every skill, plugin and MCP server the coding agents load, what each costs a turn, and the copies of a skill nobody needs twice."
+license = "MIT"
+publish = false
+
+[dependencies]
+reclaim = { path = "../reclaim" }
+rustix = { version = "1.1.6", features = ["fs", "process"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.10.9"
+thiserror = "2.0.21"
+toml = "1.1.8"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

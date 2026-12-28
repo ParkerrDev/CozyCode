@@ -23,6 +23,8 @@
 
 ## Source inventory
 
+[Local retirement report](../docs/merged-projects.md) · [Tracked projects](projects.json)
+
 Each entry records the source revision inspected. Adapted sources are included
 in this private checkout. Existing service dependencies keep their own setup.
 No remote, session state, credential, user-supplied hub seed or Git history is
@@ -30,6 +32,7 @@ embedded in the bundle.
 
 | Repository | Revision | Included behavior |
 | --- | --- | --- |
+| ParkerrDev/steward | `5cbdf95a6baf403ccb69a98331641c5d453fbaea` | Linux screen time, cleanup engine, daemon, MCP server, widgets, tests and prune skill. Built from the local source with its own lockfile and licenses. |
 | ParkerrDev/dot-code | `cedb8a2f0fc28b3c5059cb7fc3bae6eef0ee8d26` | Workspace implementation and chat adapter contract from the consolidated deputy tree. |
 | ParkerrDev/mcp-lazy | `c710b9a18bdd10b2dea04d5a64eacdbb1b74c3ea` | Rust shim, cache and tests. Partition selected account homes, reject excessive arguments and publish private temporary files atomically. |
 | ParkerrDev/agent-sync | `12ca438` | Skills, rules, project and MCP sync with a trusted hub, and encrypted sharing of MCP sign-ins. Exclude private seeds and fleet setup. |

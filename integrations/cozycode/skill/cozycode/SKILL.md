@@ -30,6 +30,9 @@ On Linux use `keep_list` to find saved credentials, `keep_ask` for private entry
 |---|---|
 | Detach a thread, keep its history | `update_threads` with `{"changes":[{"detach":true}]}`. Omit the thread ID for your own chat. |
 | Attach or move a thread | Use `list_threads` for the project ID, then `update_threads` with `project`. A running thread reports `pending_project` until its turn and side threads finish. |
+| Organize the sidebar | Use the organize-threads skill or `show_in_window` with page `organize_threads`. The draft stays unsent. |
+| Which checkouts CozyCode has absorbed | `cozycode tool repos` checks local blockers. Review backups and callers before removal. |
+| Screen time and cleanup suggestions | Open Storage for Steward or use the prune skill. Keep decisions with the person. |
 | Title and icon | Use `update_threads` with `title` or `title_from` and an optional `icon` image path. Use `update_project` with `change` set to `identity` and `name` or `name_from` for the project. |
 | A moved directory | Use `update_project` with `change` set to `relocate`, the new absolute `folder` and optionally `previous_folder` for a secondary root. Never remove the project to change its path. |
 | Another account | `update_provider` add_account, then the person signs in |

@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Local consolidation report. Read-only, with no fetch, hooks or filesystem scans of personal files."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+HOME = Path.home()
+BUNDLE = HOME / '.local/share/omarchycode/integrations'
+SKILLS = ['.codex', '.claude', '.agents', '.config/opencode', '.grok', '.cursor',
+          '.pi/agent', '.qwen', '.gemini/config']
+LINKS = ['.local/bin', '.config/systemd/user', '.config/hypr', '.config/omarchy/plugins',
+         '.config/homescreen/widgets', '.config/opencode/plugins', '.local/share/applications']
+CONFIG = ['.local/share/agent-sync/hub/' + name + '.json' for name in ('skills', 'mcp', 'projects', 'files')]
+
+
+def git(repo, *args):
+    return subprocess.check_output(
+        ['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
+         '-C', repo, *args], timeout=8, stderr=subprocess.DEVNULL, text=True, errors='replace').strip()
+
+
+def project_roots():
+    try:
+        cli = HOME / '.local/bin/cozycode'
+        data = subprocess.check_output([cli, 'status'], timeout=8, stderr=subprocess.DEVNULL)
+        return [(p['id'], Path(root).resolve()) for p in json.loads(data)['projects'] for root in p['roots']]
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        return None
+
+
+def references():
+    links, config = [], []
+    for folder in LINKS + [name + '/skills' for name in SKILLS]:
+        base = HOME / folder
+        if base.is_dir():
+            links.extend((str(p.relative_to(HOME)), p.resolve()) for p in base.iterdir() if p.is_symlink())
+    for name in CONFIG:
+        path = HOME / name
+        if path.is_file():
+            config.append((name, path.read_text().replace('~/', str(HOME) + '/')))
+    return links, config, project_roots()
+
+
+def findings(entry, folder, links, configs, roots):
+    if entry.get('partial'):
+        yield entry['partial']
+    if not (folder / '.git').exists():
+        yield 'Checkout unavailable'
+        return
+    path = folder.resolve()
+    if Path(git(path, 'rev-parse', '--show-toplevel')).resolve() != path:
+        yield 'Unexpected checkout root'
+        return
+    if not git(path, 'rev-parse', 'HEAD').startswith(entry['rev']):
+        yield 'Different revision'
+    if git(path, 'status', '--porcelain', '--untracked-files=normal'):
+        yield 'Local edits'
+    if git(path, 'stash', 'list'):
+        yield 'Stashes'
+    if git(path, 'rev-list', '--max-count=1', 'HEAD', '--branches', '--tags', '--not', '--remotes'):
+        yield 'Local commits'
+    if git(path, 'worktree', 'list', '--porcelain').count('worktree ') > 1:
+        yield 'Linked worktrees'
+    ignored = git(path, 'ls-files', '-oi', '--directory', '--exclude-standard')
+    if ignored == 'target/' and (path / 'Cargo.toml').is_file():
+        entry['note'] = 'Only ignored path is target/'
+    elif ignored:
+        yield 'Ignored files'
+    if roots is None:
+        yield 'Project folders unchecked'
+    else:
+        for project, root in roots:
+            if root.is_relative_to(path):
+                yield f'Project {project}'
+    active = [name for name, target in links if target.is_relative_to(path)]
+    if active:
+        entry['links'] = active
+        yield f'{len(active)} active links'
+    for name, content in configs:
+        if str(path) + '/' in content or str(path) + '"' in content:
+            yield 'Agent Sync ' + Path(name).name
+    if command := entry.get('command'):
+        exe = HOME / '.local/bin' / command
+        if not exe.is_file() or not os.access(exe, os.X_OK):
+            yield 'Command missing'
+        elif command != 'cozycode' and not exe.resolve().is_relative_to(BUNDLE):
+            yield 'Command outside bundle'
+    if entry['repo'] == 'steward':
+        if not (BUNDLE / 'steward/skill/prune/SKILL.md').is_file():
+            yield 'Missing Steward bundle'
+    if command == 'cozycode':
+        entry['note'] = 'Check legacy hooks and clients'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', nargs='?', type=Path, default=HOME / 'Dev/GitHub')
+    parser.add_argument('--json', action='store_true')
+    args = parser.parse_args()
+    projects = json.loads((HERE / 'projects.json').read_text())
+    try:
+        links, configs, roots = references()
+    except (OSError, RuntimeError, UnicodeError) as exc:
+        parser.error(f'Cannot check local references: {exc}')
+    for entry in projects:
+        try:
+            reasons = list(findings(entry, args.root / entry['repo'], links, configs, roots))
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            reasons = ['Check incomplete']
+        entry.update(status='keep' if reasons else 'review', reasons=reasons)
+    if args.json:
+        print(json.dumps(projects, indent=2))
+        return
+    print('Local checkouts · review backups and callers before removal')
+    for entry in sorted(projects, key=lambda row: row['status'] == 'keep'):
+        detail = ', '.join(entry['reasons']) or entry.get('note', 'No local blockers found')
+        print(f"{entry['status'].upper():6}  {entry['repo']:20} {detail}")
+
+
+if __name__ == '__main__':
+    main()

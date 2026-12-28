@@ -1,0 +1,16 @@
+[Unit]
+Description=steward prune: look for what nobody uses (it only looks; you decide)
+Documentation=https://github.com/ParkerrDev/steward
+
+[Service]
+Type=oneshot
+# Scans and stores proposals in prune.db. It never approves or applies
+# anything. When what could be freed grew by over 1 GiB since the last scan,
+# one desktop notification says so.
+ExecStart=%h/.local/bin/steward prune scan --notify
+Nice=10
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=30min

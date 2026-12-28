@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Shared by the full installation and signed Linux updates.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+install -Dm755 "$1" "$2/bin/steward"
+mkdir -p "$2/steward"
+cp -R "$here"/steward/{omarchy,widget,systemd,skill,install.sh,LICENSE,README.md} "$2/steward/"

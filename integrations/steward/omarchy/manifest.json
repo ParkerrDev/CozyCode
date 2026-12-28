@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "steward",
+  "name": "Screen time",
+  "version": "1.1.0",
+  "author": "ParkerrDev",
+  "license": "MIT",
+  "description": "Today's screen time in the bar, and a panel with tabs: today by app and the week by day, prune's suggestions to approve and apply, disk space, memory and agents.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Screen time",
+    "description": "How long you have used the computer today, with a panel for screen time, prune suggestions, disk, memory and agents",
+    "category": "Info",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

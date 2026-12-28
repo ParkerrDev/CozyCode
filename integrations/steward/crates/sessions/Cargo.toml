@@ -1,0 +1,20 @@
+[package]
+name = "sessions"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Every coding agent's and chat app's conversations on this machine, and the working copies agents made: how stale, how big, how alike, and the guarded ways of merging and removing them."
+license = "MIT"
+publish = false
+
+[dependencies]
+jiff = "0.2.38"
+reclaim = { path = "../reclaim" }
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+
+[lints]
+workspace = true

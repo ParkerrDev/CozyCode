@@ -6,7 +6,7 @@ From the repository root, run `integrations/build` to compile locally or
 `integrations/build "$HOME/.local/share/omarchycode/integrations"` to install
 only this bundle. The installer replaces only a marked bundle or an empty
 directory. `bin/install` then runs the bundle's `enable`, which puts
-`agent-browser`, `agent-sync`, `mcp-lazy` and `chatgpt-agent` in
+`agent-browser`, `agent-sync`, `mcp-lazy`, `steward` and `chatgpt-agent` in
 `~/.local/bin`, installs the browser extension with its native host, links the
 skills that are missing and points an enrolled machine's sync timer at this
 copy. A program that was there before is kept in
@@ -19,15 +19,30 @@ The Linux executable includes both sudo and saved passwords. The installer
 preserves old command names only where an earlier installation used them.
 New installations need no separate credential servers or skills.
 
+## Steward on Linux
+
+The bundle builds [Steward](steward/README.md) from source. The command, MCP endpoint, recorder, daily scan, bar plugin, Homescreen widget and prune skill live together. The original data and settings stay under the Steward name.
+`cozycode tool steward status` works without the separate checkout. Run `cozycode tool steward setup` to enable the recorder and daily scan on a new machine. Regular updates leave disabled services alone.
+
+The existing `steward mcp` registration follows the compatibility link. For a new client, choose `cozycode` with arguments `tool steward mcp`. Install one registration per client. An enrolled machine should point the prune skill's owner path at `~/.local/share/omarchycode/integrations/steward/skill/prune` after checking for local changes.
+
+See [merged projects and remaining callers](../docs/merged-projects.md).
+
 ## Commands
 
 | Command | Behavior |
 | --- | --- |
+| `cozycode tool repos` | Check local copies of the merged projects. |
+| `cozycode steward today` | Show screen time by app on Linux. |
+| `cozycode steward prune list` | Show the last scan’s suggestions. |
+| `cozycode steward mcp` | Start the Steward MCP server. |
 | `cozycode tool list` | Show command names and arguments. |
 | `cozycode passwords ls` | The password manager: names what is saved, never a value. `cozycode passwords help` lists the rest. |
 | `cozycode tool agent-browser status` | The signed-in browser: what is installed and whether it answers. |
 | `cozycode sync login SERVER` | Sign in to a shared MCP server once for every enrolled machine. |
 | `cozycode sync status` | Read the previous hub report without starting sync. |
+| `cozycode sync library on` | Share compatible skills and MCP servers across local clients. Use `off` to pause. |
+| `cozycode sync library` | Refresh the local library without contacting other computers. |
 | `cozycode sync now` | Apply and publish the trusted hub's manifests. |
 | `cozycode sync lazy on` | Start MCP servers when they are first used, in every agent but Codex, which does that itself. `off` starts them with the agent. |
 | `cozycode lazy --name NAME -- PROGRAM ARGS...` | Serve MCP stdio with cached startup responses. The first run populates the cache. |
@@ -178,3 +193,24 @@ reloads it. It backs up the config and refuses to take ownership of another
 installation's links. The desk wrapper supplies its bundled configuration.
 The system-wide agent workspace bindings, existing bar widget, account access,
 privileged broker and chat session remain owned by their original installations.
+
+## Local sharing
+
+The local library follows the existing sync timer on enrolled computers.
+It also works on demand without a hub. A refresh reads the standard user
+folders, including Copilot and Gemini skill folders. ActionShell reads the
+OpenCode MCP table and shared skill folders. A folder or registration count
+shows what was configured. Each client decides when to reload.
+
+Skills use links. For MCP, the adapter translates simple local launch commands
+and extends older hub entries with no agent list to other installed clients.
+Explicit client lists, project overrides and local removal markers stay in
+effect. Independent remote URLs, environment variables, private arguments
+and provider tools stay with their original clients. Use the trusted hub
+manifest for authenticated services. CozyCode extensions keep their own
+enable switch and run through the app.
+
+The local library keeps link targets and fingerprints of generated MCP entries
+in the existing local sync state. It never uploads discovered tools to the hub.
+A changed copy becomes an independent source. Resolve conflicting definitions
+before refreshing. Removing an original cleans up unchanged generated copies.

@@ -1,0 +1,45 @@
+# What a dependency has to be before it is let in: `cargo deny check`.
+
+[graph]
+all-features = true
+
+[licenses]
+# Licences that put no condition on this project's own. Anything else is a
+# decision, made here with a reason beside it.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+    # The leftovers crate is pacrid, this project's author's own GPL code; with
+    # it in, the program as a whole is GPL-3.0-or-later.
+    "GPL-3.0-or-later",
+]
+unused-allowed-license = "allow"
+confidence-threshold = 0.9
+
+[bans]
+# Two versions of one crate is worth knowing about, not a failure.
+multiple-versions = "warn"
+# A version of "*" is no version at all.
+wildcards = "deny"
+# The crates of this workspace are named by path: they are not published,
+# and a path is not a version to pin.
+allow-wildcard-paths = true
+
+[advisories]
+yanked = "deny"
+
+[sources]
+# crates.io and nowhere else, unless a line here says so.
+unknown-registry = "deny"
+unknown-git = "deny"
+# disktree's scanner and classifier (MIT), pinned to one commit in crates/disk:
+# the app Omarchy ships publishes no crates, and its cache is what disk reads.
+allow-git = ["https://github.com/tobi/disktree"]

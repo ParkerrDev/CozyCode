@@ -1,0 +1,12 @@
+[Unit]
+Description=steward prune: a daily look for what nobody uses
+Documentation=https://github.com/ParkerrDev/steward
+
+[Timer]
+OnCalendar=daily
+# A day missed while the machine was off is caught up on the next start.
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

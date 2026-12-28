@@ -1,0 +1,7 @@
+{
+  "id": "steward",
+  "name": "Screen time",
+  "description": "Today's time at the screen, and what it went on",
+  "sizes": [[2, 2], [3, 2], [3, 3]],
+  "default": [2, 2]
+}

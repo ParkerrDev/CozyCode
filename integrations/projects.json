@@ -1,0 +1,14 @@
+[
+  {"repo":"mcp-lazy","rev":"c710b9a","source":"integrations/lazy","command":"mcp-lazy"},
+  {"repo":"elevate-mcp","rev":"a44dbb5","source":"integrations/sudo","command":"cozycode"},
+  {"repo":"steward","rev":"5cbdf95","source":"integrations/steward","command":"steward"},
+  {"repo":"keep","rev":"c1964a3","source":"integrations/keep","command":"cozycode"},
+  {"repo":"agent-sync","rev":"12ca438","source":"integrations/sync","command":"agent-sync"},
+  {"repo":"agent-browser","rev":"45c0bf4","source":"integrations/agent-browser","command":"agent-browser"},
+  {"repo":"chatgpt-agent","rev":"eeed659","source":"integrations/chatgpt","command":"chatgpt-agent","partial":"Separate MCP service"},
+  {"repo":"agent-workspace","rev":"b9b5bc9","source":"src/agent_workspace","partial":"Separate workspace service and plugin"},
+  {"repo":"shared-workspaces","rev":"b9a31f0","source":"integrations/shared","partial":"Optional Hyprland configuration"},
+  {"repo":"dot-code","rev":"cedb8a2","source":"integrations/workspace","partial":"Selected workspace and chat code"},
+  {"repo":"browser-control","rev":"ccc45a1","source":"integrations/browser","partial":"Third-party source extracts"},
+  {"repo":"auto-hillclimb","rev":"1da494d","source":"integrations/auto-hillclimb","partial":"Reference and adapted experiment"}
+]

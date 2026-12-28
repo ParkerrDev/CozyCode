@@ -1,0 +1,21 @@
+[package]
+name = "leftovers"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "The files a removed pacman package left in the home folder: pacrid, on the reclaim model."
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+jiff = "0.2.38"
+reclaim = { path = "../reclaim" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

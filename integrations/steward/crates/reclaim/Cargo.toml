@@ -1,0 +1,20 @@
+[package]
+name = "reclaim"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "What can be taken off a disk, why, and the guarded ways of taking it: the model every scanner in steward fills in."
+license = "MIT"
+publish = false
+
+[dependencies]
+jiff = "0.2.38"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

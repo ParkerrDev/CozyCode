@@ -17,11 +17,13 @@ built() {
 }
 case "$name" in
   list)
-    printf '%s\n' 'sync      status | now | lazy on|off | login SERVER | auth status | secret list' \
+    if [[ -x $here/bin/steward ]]; then echo 'steward   status | today | week | prune | disk | agents | memory | mcp | setup'; fi
+    printf '%s\n' 'repos     [ROOT] [--json]' 'sync      status | now | library [on|off] | lazy on|off | login SERVER | auth status | secret list' \
       'passwords ls | help' 'agent-browser  status | mcp | call TOOL JSON' 'lazy      --name SERVER -- COMMAND ...' \
       'browser   install BROWSER | snapshot | click LINK_ID | follow LINK_ID | up | down | top | bottom | mcp' \
       'workspace help' 'shared    install | uninstall' 'chat      ask | turn | CHATGPT-AGENT-ARGS' \
       'sudo      mcp | doctor | help' 'openair   mcp | status | devices' 'brainshell --help' ;;
+  repos) exec python3 -B "$here/repos" "$@" ;;
   sync)
     if [ -x "$here/bin/mcp-lazy" ]; then export OMARCHYCODE_LAZY="$here/bin/mcp-lazy"; fi
     case "${1:-status}" in
@@ -29,6 +31,13 @@ case "$name" in
       status) set -- status ;;
     esac
     exec python3 -B "$here/sync/agent-sync" "$@" ;;
+  steward)
+    if [[ ${1:-} == setup ]]; then
+      [[ $# == 1 && -x $here/bin/steward ]] || fail 'Use steward setup on Linux'
+      export STEWARD_PREBUILT="$here/bin/steward"
+      exec "$here/steward/install.sh"
+    fi
+    built steward "$@" ;;
   lazy) built mcp-lazy "$@" ;;
   keep|passwords) fail 'Run cozycode passwords' ;;
   agent-browser) built agent-browser "$@" ;;

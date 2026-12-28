@@ -1,0 +1,21 @@
+[package]
+name = "sweep"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Omarchy Cleaner in Rust: its disk modules as scanners, its fixed root verbs, its maintenance tasks and its memory view."
+license = "MIT"
+publish = false
+
+[dependencies]
+reclaim = { path = "../reclaim" }
+rustix = { version = "1.1.6", features = ["process"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

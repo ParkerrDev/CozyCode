@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 cargo fmt --all -- --check
 cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 cargo test --workspace --locked --all-features
+python3 -B tests/repos.py
 python3 -B -m unittest discover -s sync/tests
 python3 -B -m unittest discover -s chatgpt/tests
 # The extension is kept compiled, so installing it needs no Node packages.
@@ -36,7 +37,12 @@ HOME="$stage" "$bundle/run" sync status
 test -f "$bundle/workspace/hypr/desk.lua"
 if "$bundle/run" workspace help 2>/dev/null; then exit 1; fi
 python3 -B browser/tests/host.py "$bundle"
-if [ "$(uname -s)" = Linux ]; then python3 -B tests/enable.py "$bundle"; fi
+if [ "$(uname -s)" = Linux ]; then
+  python3 -B tests/enable.py "$bundle"
+  python3 -B tests/steward.py "$bundle/bin/steward"
+  node steward/tests/model.mjs
+  cargo test --locked --manifest-path steward/Cargo.toml --target-dir "$PWD/target" --workspace
+fi
 
 for name in sudo elevate; do
   if "$bundle/run" "$name" mcp 2>/dev/null; then exit 1; fi

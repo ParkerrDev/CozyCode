@@ -1,0 +1,27 @@
+[package]
+name = "disk"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+description = "What fills the disk: disktree's report of a folder, files with the same content, and the backups and editor leftovers left lying about."
+license = "MIT"
+publish = false
+
+[dependencies]
+blake3 = "1.8.2"
+# disktree's own scanner and classifier, pinned to the commit this was built
+# against, so a scan the person ran in the disktree app is what an agent sees.
+disktree-scanner = { version = "1.0.0", git = "https://github.com/tobi/disktree", rev = "be79d03b3c34061832474f82b83d0490015ab880", default-features = false, features = ["cache-db"] }
+reclaim = { version = "0.1.0", path = "../reclaim" }
+# O_NOATIME, so hashing a file leaves its access time, the evidence the
+# usage suggesters read, as it was.
+rustix = { version = "1.1.6", features = ["fs"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

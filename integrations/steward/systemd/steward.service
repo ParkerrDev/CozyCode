@@ -1,0 +1,20 @@
+[Unit]
+Description=steward: which app has your attention, and whether you are at the machine
+Documentation=https://github.com/ParkerrDev/steward
+
+# It watches the compositor, so it runs with the graphical session and stops
+# when the session does. If the compositor is not there yet, or goes away and
+# comes back, it keeps looking.
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/steward daemon
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+# What a person did on their computer is for them alone.
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

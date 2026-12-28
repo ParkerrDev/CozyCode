@@ -25,12 +25,19 @@ command_link() {
   ln -sfn "$file" "$bin/.$1.new"
   mv -fT "$bin/.$1.new" "$link"
 }
+skill_dirs=("$HOME"/{.agents,.claude,.codex,.config/opencode,.grok,.cursor,.pi/agent,.qwen,.gemini/config,.gemini,.copilot}/skills)
 # skill NAME FOLDER: linked for each agent that has no skill of that name.
 skill_link() {
   local dir
-  for dir in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.agents/skills"; do
-    [[ -d $dir && ! -e $dir/$1 ]] || continue
-    ln -sfn "$here/$2" "$dir/$1"
+  for dir in "${skill_dirs[@]}"; do
+    [[ -d $dir && ! -e $dir/$1 && ! -L $dir/$1 ]] || continue
+    if [[ -d $HOME/.local/share/agent-sync/excluded/skills ]]; then
+      local key all
+      read -r key all < <(python3 -c 'import os,sys,hashlib; print(*(hashlib.sha256(os.fsencode(p)).hexdigest() for p in sys.argv[1:]))' "$dir/$1" "*/$1")
+      [[ ! -f $HOME/.local/share/agent-sync/excluded/skills/$key &&
+         ! -f $HOME/.local/share/agent-sync/excluded/skills/$all ]] || continue
+    fi
+    ln -s "$(realpath -m "$here/$2")" "$dir/$1"
   done
 }
 
@@ -104,13 +111,45 @@ if [[ -x $bin/cozycode && $(uname -s) == Linux ]]; then
   done
 fi
 
+# Preserve the old command for units and MCP clients. Only migrate an
+# existing program if the stock recorder and plugin identify its installation.
+if [[ -x $here/bin/steward ]]; then
+  config=${XDG_CONFIG_HOME:-$HOME/.config}
+  plugin="$config/omarchy/plugins/steward"
+  widget="$HOME/.config/homescreen/widgets/steward"
+  unit="$config/systemd/user/steward.service"
+  old="$HOME/Dev/GitHub/steward"
+  if [[ ! -e $bin/steward && ! -L $bin/steward ]] ||
+      { [[ -L $plugin && $(readlink "$plugin") == "$old/omarchy" ]] &&
+        [[ -f $bin/steward && ! -L $bin/steward ]] &&
+        cmp -s "$bin/steward" "$here/bin/steward" &&
+        grep -qxF 'ExecStart=%h/.local/bin/steward daemon' "$unit" &&
+        cmp -s "$old/omarchy/manifest.json" "$here/steward/omarchy/manifest.json"; }; then
+    command_link steward bin/steward
+  fi
+  if [[ $bin/steward -ef $here/bin/steward ]]; then
+    for part in omarchy widget; do
+      link=$plugin
+      if [[ $part == widget ]]; then link=$widget; fi
+      if [[ -L $link && $(readlink "$link") == "$old/$part" ]] &&
+          diff -qr "$old/$part" "$here/steward/$part" >/dev/null; then
+        ln -sfn "$here/steward/$part" "$link"
+      fi
+    done
+    skill_link prune steward/skill/prune
+  fi
+fi
+
 command_link mcp-lazy bin/mcp-lazy
 command_link agent-sync sync/agent-sync
 command_link chatgpt-agent chatgpt/bin/chatgpt-agent
+if [[ -f $here/../skills/organize-threads/SKILL.md ]]; then
+  skill_link organize-threads ../skills/organize-threads
+fi
 skill_link chatgpt-web-subagent chatgpt/skill/chatgpt-web-subagent
 for skill in cozycode cozycode-extensions cozycode-make; do
   former=boocode${skill#cozycode}
-  for dir in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.agents/skills"; do
+  for dir in "${skill_dirs[@]}"; do
     if [[ -L $dir/$former && $(readlink "$dir/$former") == "$here/boocode/skill/$former" && -d $here/cozycode/skill/$skill ]]; then
       unlink "$dir/$former"
     fi

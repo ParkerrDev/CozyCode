@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Steward has a separate lockfile and Linux-only Wayland dependencies.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+target="$here/target"
+flags=()
+if [[ -n ${OMARCHYCODE_TARGET:-} ]]; then
+  flags+=(--target "$OMARCHYCODE_TARGET")
+  target="$target/$OMARCHYCODE_TARGET"
+fi
+cargo build --locked --release --manifest-path "$here/steward/Cargo.toml" \
+  --target-dir "$here/target" --bin steward "${flags[@]}"
+if (( $# )); then
+  "$here/stage-steward" "$target/release/steward" "$1"
+fi
