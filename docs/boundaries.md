@@ -128,6 +128,14 @@ checkout. Work that has no implementation contributes no lines.
 | `bin/install`, `bin/activate`, `bin/update-linux`, `bin/update-common`, `bin/package-update`, `bin/build-pbrain` | Packaging | Build, install, activate and upgrade on Omarchy. They run once. `bin/activate` edits Hyprland bindings, enables the widget and adds the crash drop-in, and restores the previous state if a reload fails. |
 | `bin/mac-build`, `bin/mac-dmg`, `bin/mac-icon`, `bin/apple-stage`, `bin/apple-install`, `bin/apple-job` | Packaging | Build, sign and install on the Mac and iPhone with Apple's own tools. |
 | `remote/phone/ios-release.pbxproj`, `remote/phone/unsigned-ipa` | Packaging | Xcode project and unsigned iPhone archive builder. |
+| `integrations/build-steward`, `integrations/stage-steward`, `integrations/steward/Cargo.lock`, `integrations/steward/deny.toml`, `integrations/steward/*.sh` | Packaging | Build and install the Linux storage service and widgets. |
+| `integrations/steward/crates/*/rules/*`, `integrations/steward/crates/*/data/*` | Packaging | Cache rules and file ownership data with their licenses. |
+| `integrations/steward/omarchy/*`, `integrations/steward/widget/*`, `integrations/steward/systemd/*` | Platform binding | Omarchy panels and recorder units. |
+| `integrations/repos`, `integrations/projects.json` | Dev tool | Check local dependencies on projects included in CozyCode. |
+| `src/organize/reviewer.md` | Extension glue | Instructions for the thread organizer. |
+| `vision/*` | Documentation | Offline project checklist and its builder. |
+| `AGENTS.md`, `CLAUDE.md` | Documentation | Shared contributor instructions. |
+| `.github/workflows/*` | Dev tool | GitHub runs the quick repository checks. |
 | `integrations/build` | Packaging | Builds the integration binaries and replaces the marked bundle in one step. |
 | `integrations/enable` | Packaging | Puts the installed bundle's programs on PATH and installs the browser extension. Keeps what was there in `share/omarchycode/backups`. |
 | `integrations/agent-browser/rustfmt.toml`, `integrations/*/clippy.toml` | Packaging | Formatting width and lint thresholds. |

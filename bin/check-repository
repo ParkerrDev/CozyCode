@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The same quick checks run locally and on each push or pull request.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+git diff --check
+git diff --cached --check
+python3 -B tests/boundaries.py
+python3 -B -m unittest discover -s integrations/sync/tests -p test_library.py
+python3 -B tests/source_install.py
+python3 -B - <<'PY'
+from pathlib import Path
+import tomllib
+lock = tomllib.loads(Path('Cargo.lock').read_text())['package']
+version = tomllib.loads(Path('desktop/Cargo.toml').read_text())['package']['version']
+for path in ('Cargo.toml', 'desktop/Cargo.toml', 'remote/Cargo.toml', 'remote/phone/Cargo.toml', 'terminal/Cargo.toml'):
+    pkg = tomllib.loads(Path(path).read_text())['package']
+    assert pkg['version'] == version, path
+    assert any(p['name'] == pkg['name'] and p['version'] == version for p in lock), path
+assert f'say("{version}")' in Path('kern/cli/cozycode.metl').read_text()
+assert Path('CLAUDE.md').is_symlink() and Path('CLAUDE.md').samefile('AGENTS.md')
+print(f"Desktop version {version}")
+PY
+for script in bin/{activate,install,package-update,update-linux,update-common,mac-build} integrations/{build,enable}; do
+  bash -n "$script"
+done
