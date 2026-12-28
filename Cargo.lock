@@ -3117,7 +3117,7 @@ dependencies = [
 
 [[package]]
 name = "omarchycode"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "actionshellengine",
  "anyhow",
@@ -3147,7 +3147,7 @@ dependencies = [
 
 [[package]]
 name = "omarchycode-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3177,7 +3177,7 @@ dependencies = [
 
 [[package]]
 name = "omarchycode-phone"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3197,7 +3197,7 @@ dependencies = [
 
 [[package]]
 name = "omarchycode-remote"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3227,7 +3227,7 @@ dependencies = [
 
 [[package]]
 name = "omarchycode-terminal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "crossterm",

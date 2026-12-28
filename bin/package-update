@@ -15,15 +15,21 @@ case "$platform" in
       install -m755 "target/release/$name" "$stage/$name"
     done
     cargo build --locked --release --manifest-path integrations/Cargo.toml \
-      --target-dir integrations/target --bin mcp-lazy --bin omarchycode-browser --bin agent-browser
+      --target-dir integrations/target --bin mcp-lazy --bin omarchycode-browser --bin agent-browser --bin omarchycode-chat
     install -m755 integrations/target/release/{mcp-lazy,omarchycode-browser} integrations/run "$stage"
     mkdir "$stage/extension"
     install -m644 integrations/browser/extension/{confirm.html,confirm.js,icon.png,wordmark.svg,manifest.json,page.mjs,worker.js} "$stage/extension"
     # The rest of the bundle, laid out as it is installed.
     integrations/build-steward "$stage/tools"
-    install -Dm755 -t "$stage/tools/bin" integrations/target/release/agent-browser
+    install -Dm755 -t "$stage/tools/bin" integrations/target/release/{agent-browser,omarchycode-chat}
     (cd integrations && cp -R --parents enable repos projects.json agent-browser/{extension/dist,shared.py,workspace.py,skill} \
-      keep/plugin cozycode/skill "$stage/tools")
+      keep/plugin cozycode/skill chatgpt/{bin,skill} shared/{LICENSE,hypr,lib.py,install.sh,uninstall.sh} \
+      workspace browser/LICENSE sync/{agent-sync,lib/agentsync/*.py,bridge/{mcp.mjs,package*.json}} "$stage/tools")
+    bin/build-pbrain "$stage/pbraincode-engine"
+    openair/package "$stage/openair"
+    install -Dm755 bin/activate "$stage/bin/activate"
+    cp -R --parents omarchy/{key.lua,watch.conf,theme-icon,pbraincode-alerts.service,parkerrdev.omarchycode} "$stage/"
+    install -m644 LICENSE "$stage/"
     install -m644 bin/update-common "$stage/"
     install -m755 bin/update-linux "$stage/install"
     install -m755 bin/refresh-watchers "$stage/refresh-watchers"
@@ -35,8 +41,8 @@ case "$platform" in
   macos-aarch64)
     root="${CARGO_TARGET_DIR:-target/mac-build}/aarch64-apple-darwin/release"
     tar -czf "$stage/desktop.tar.gz" -C "$root" Tasto.app
-    cp bin/apple-install tests/terminal.py "$stage"
-    (cd "$stage" && shasum -a 256 desktop.tar.gz apple-install terminal.py > SHA256SUMS)
+    cp bin/apple-install bin/mac-dmg tests/terminal.py LICENSE "$stage"
+    (cd "$stage" && shasum -a 256 desktop.tar.gz apple-install mac-dmg terminal.py > SHA256SUMS)
     cat > "$stage/install" <<'INSTALL'
 #!/bin/sh
 cd "$(dirname "$0")" || exit 1

@@ -44,6 +44,7 @@ fi
 kern/package "$base/workers" || unavailable "native package failed"
 "$base/workers/core" local_prompt <kern/core/reference/local_prompt.in >"$base/out" || unavailable "native execution failed"
 cmp "$base/out" kern/core/reference/local_prompt.out || unavailable "native rules diverged"
-[[ $("$base/workers/cozycode" --version) == 0.1.0 ]] || unavailable "incompatible launcher"
+version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+[[ $("$base/workers/cozycode" --version) == "$version" ]] || unavailable "incompatible launcher"
 printf '%s\n' "$pin" > "$base/workers/revision"
 mv "$base/workers" "$dest"

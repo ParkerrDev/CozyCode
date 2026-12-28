@@ -4,13 +4,23 @@ umask 077
 cd "$(dirname "$0")"
 # shellcheck source=bin/update-common
 source ./update-common
+fresh=
+prefixes=(cozycode boocode p3code)
+if [[ ! -e "$bin/omarchycode" && ! -L "$bin/omarchycode" ]]; then
+  fresh=1
+  prefixes+=(tasto pbraincode)
+fi
 for name in "${names[@]}"; do
-  for prefix in cozycode boocode p3code; do
+  for prefix in "${prefixes[@]}"; do
     alias_path="$bin/$prefix${name#omarchycode}"
     if [[ -e "$alias_path" || -L "$alias_path" ]]; then
       [[ -L "$alias_path" && "$(readlink "$alias_path")" == "$name" ]]
     fi
   done
+  if [[ -n $fresh ]]; then
+    [[ ! -e "$bin/$name" && ! -L "$bin/$name" ]] || exit 1
+    continue
+  fi
   # Installs from before the terminal app have no such file yet.
   if [[ $name == omarchycode-terminal && ! -e "$bin/$name" && ! -L "$bin/$name" ]]; then continue; fi
   [[ -f "$bin/$name" && ! -L "$bin/$name" && -O "$bin/$name" ]]
@@ -26,7 +36,7 @@ owned_dir() {
 }
 crash="$root/share/omarchycode/crash"
 notification="$crash/omarchy-notification-send"
-if owned_dir "$root/share/omarchycode" && owned_dir "$crash" && owned_file "$notification"; then
+if [[ -z $fresh ]] && owned_dir "$root/share/omarchycode" && owned_dir "$crash" && owned_file "$notification"; then
   # Replace only the two shipped PID-based adapters. Keep custom actions.
   previous=$(sha256sum < "$notification")
   case ${previous%% *} in
@@ -38,6 +48,14 @@ if owned_dir "$root/share/omarchycode" && owned_dir "$crash" && owned_file "$not
 fi
 stage_tool() {
   local item=$1 mode=$2 source=$3 name=${1//\//_}
+  local parent="$bundle/$item"
+  while [[ $parent != "$bundle" ]]; do
+    if [[ -L $parent ]]; then
+      echo "Keeping linked integration $parent. No files were installed." >&2
+      exit 1
+    fi
+    parent=${parent%/*}
+  done
   # A file this version adds has no old copy, and goes again on a failure.
   if [[ -e "$bundle/$item" ]]; then ln "$bundle/$item" "$bundle_stage/old/$name"; fi
   install -m"$mode" "$source" "$bundle_stage/new/$name"
@@ -61,7 +79,36 @@ managed_tools() {
     owned_file "$bundle/enable" && owned_dir "$bundle/keep" && owned_dir "$bundle/agent-browser"
 }
 tools=
-if owned_dir "$root/share/omarchycode" && owned_dir "$bundle" &&
+if [[ -n $fresh ]]; then
+  [[ ! -L $data && ! -L $bundle && ! -e $bundle && ! -e $bin/pbraincode-engine ]] || {
+    echo 'Existing installation files found. Check ~/.local/share/omarchycode before installing.' >&2
+    exit 1
+  }
+  mkdir -p "$data"
+  cp -R tools "$scratch/integrations"
+  install -m755 mcp-lazy omarchycode-browser "$scratch/integrations/bin/"
+  install -m755 run "$scratch/integrations/"
+  cp -R extension "$scratch/integrations/browser/"
+  touch "$scratch/integrations/.omarchycode-integrations"
+  stage_file pbraincode-engine "$bin/pbraincode-engine" 755
+  stage_file omarchy/pbraincode-alerts.service "$root/share/systemd/user/pbraincode-alerts.service" 644
+  stage_file omarchy-notification-send "$notification" 755
+  stage_file omarchy/key.lua "$data/key.lua" 644
+  stage_file openair/activity "$data/openair/activity" 755
+  for item in SKILL.md openair-plugin.json; do
+    stage_file "openair/$item" "$data/openair/$item" 644
+  done
+  if command -v omarchy >/dev/null; then
+    dest="$HOME/.config/omarchy/plugins/parkerrdev.omarchycode"
+    [[ ! -L $dest && ! -L $dest/i18n ]] || exit 1
+    for item in i18n/en.json LICENSE.omarchy Usage.js BarWidget.qml manifest.json; do
+      [[ ! -e $dest/$item ]] || { echo "Preserving existing plugin $dest" >&2; exit 1; }
+      stage_file "omarchy/parkerrdev.omarchycode/$item" "$dest/$item" 644
+    done
+    stage_file omarchy/theme-icon "$HOME/.config/omarchy/hooks/theme-set.d/60-omarchycode" 755
+  fi
+  tools=1
+elif owned_dir "$root/share/omarchycode" && owned_dir "$bundle" &&
     owned_dir "$bundle/bin" && owned_file "$marker"; then
   bundle_stage=$(mktemp -d "$bundle/.p3code.XXXXXXXX")
   mkdir "$bundle_stage"/{new,old}
@@ -100,6 +147,9 @@ stage_metal metal
 stage_programs .
 restore_bundle() {
   local item old
+  if [[ -n $fresh && ! -e $scratch/integrations && -f $marker ]]; then
+    mv -T "$bundle" "$scratch/integrations"
+  fi
   for item in "${updates[@]}"; do
     old="$bundle_stage/old/${item//\//_}"
     if [[ ! -e "$old" ]]; then
@@ -110,9 +160,13 @@ restore_bundle() {
   done
 }
 publish_files
+if [[ -n $fresh ]]; then
+  mv -T "$scratch/integrations" "$bundle"
+  if [[ ! -e $bin/pbrain && ! -L $bin/pbrain ]]; then add_alias pbraincode-engine "$bin/pbrain"; fi
+fi
 "$bin/omarchycode" --version
 for name in "${names[@]}"; do
-  for prefix in cozycode boocode p3code; do
+  for prefix in "${prefixes[@]}"; do
     alias_path="$bin/$prefix${name#omarchycode}"
     add_alias "$name" "$alias_path"
   done

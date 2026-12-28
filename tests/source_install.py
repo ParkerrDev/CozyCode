@@ -89,7 +89,41 @@ exit 0''')
     print('PASS source edit, activation failure, interruption, rollback and successful retry')
 
 
+def check_package(base):
+    package = base/'release'
+    home = base/'fresh'
+    commands = base/'fresh commands'
+    binary = home/'.local/bin'
+    data = home/'.local/share/omarchycode'
+    for path in ('tools/bin', 'tools/browser', 'extension', 'openair'):
+        (package/path).mkdir(parents=True, exist_ok=True)
+    (package/'omarchy').symlink_to(ROOT/'omarchy')
+    shutil.copy2(ROOT/'bin/update-linux', package/'install')
+    shutil.copy2(ROOT/'bin/update-common', package)
+    for name in ('SKILL.md', 'organize-threads.md', 'task-list.md', 'icon.svg',
+                 'openair/SKILL.md', 'openair/openair-plugin.json', 'omarchycode.desktop'):
+        (package/name).touch()
+    for name in ('omarchycode', 'omarchycode-desktop', 'omarchycode-remote', 'omarchycode-terminal',
+                 'pbraincode-engine', 'omarchy-notification-send', 'openair/activity', 'mcp-lazy',
+                 'omarchycode-browser', 'run', 'refresh-watchers'):
+        script(package/name, 'exit 0')
+    script(commands/'omarchy', 'exit 0')
+    script(package/'tools/enable', 'exit "$FAULT"')
+    for error in (44, 0):
+        env = dict(HOME=str(home), PATH=f'{commands}:/usr/bin:/bin', FAULT=str(error))
+        result = subprocess.run([package/'install'], env=env, capture_output=True, timeout=15)
+        assert result.returncode == error, result
+        assert not list(binary.glob('.cozycode.*'))
+        assert (data/'integrations').exists() == (error == 0)
+        assert os.path.lexists(binary/'cozycode') == (error == 0)
+    assert (binary/'tasto').samefile(binary/'cozycode')
+    assert (data/'integrations/.omarchycode-integrations').is_file()
+    assert (home/'.config/omarchy/plugins/parkerrdev.omarchycode/manifest.json').is_file()
+    print('PASS Linux package rollback, first install and Omarchy integration')
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as folder:
         check_fingerprint(Path(folder))
         check(Path(folder))
+        check_package(Path(folder))

@@ -24,6 +24,8 @@
 <h1>Getting started</h1>
 <p>CozyCode runs your coding agents on your own computer. Install a provider CLI such as Codex or Claude Code and sign in before sending your first prompt.</p>
 <h2 id="linux">Omarchy</h2>
+<p><a href="https://github.com/ParkerrDev/CozyCode/releases/latest/download/p3code-linux-x86_64.tar.gz">Download for Linux x86-64</a>. Extract the archive into an empty folder and run <code>./install</code>. For the Omarchy shortcut and top bar, run <code>bin/activate</code>.</p>
+<h3>Build from source</h3>
 <p>Start with recent stable Rust, a C compiler, Git, pkg-config, SQLite with FTS5 and the Wayland, Vulkan, XKB, font and D-Bus development libraries. The integrations use Bash, Python 3.11 or newer and Node.</p>
 <div class="snippet"><pre><code>git clone https://github.com/ParkerrDev/CozyCode.git
 cd CozyCode
@@ -33,6 +35,8 @@ cozycode open</code></pre><button class="copy" aria-label="Copy commands"><svg v
 <p>The installer builds into your home directory. Activation connects the desktop shortcut and top bar. Use <code>bin/activate undo</code> to remove that integration.</p>
 <p>On x86-64 Linux the build tries the pinned <a href="https://github.com/ParkerrDev/CozyCode/tree/master/kern">Metal toolchain</a> first. Run <code>cozycode engine</code> to check the selected runtime. Use <code>COZYCODE_ENGINE=rust bin/install</code> to skip the compiler download. Existing SQLite workspaces use Rust storage.</p>
 <h2 id="mac">Apple silicon</h2>
+<p><a href="https://github.com/ParkerrDev/CozyCode/releases/latest/download/CozyCode-mac.dmg">Download for Mac</a>. On macOS 13 or newer, open the disk image and drag CozyCode into Applications. The app is ad hoc signed and not notarized.</p>
+<h3>Build from source</h3>
 <p>On macOS 13 or newer, install Xcode, the command line tools and Rust through rustup. Build the application from the same branch as Linux.</p>
 <div class="snippet"><pre><code>git clone https://github.com/ParkerrDev/CozyCode.git
 cd CozyCode

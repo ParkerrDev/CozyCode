@@ -2,7 +2,7 @@
 
 Run up to four coding agents side by side and pick up the same conversations in the terminal or on your iPhone.
 
-[Install CozyCode](https://cozycode.netlify.app/docs.html) · [Website](https://cozycode.netlify.app/) · [User guide](GUIDE.md) · [Watch the demo](https://cozycode.netlify.app/demo.mp4)
+[Download CozyCode for Linux and Mac](https://github.com/ParkerrDev/CozyCode/releases/latest) · [Website](https://cozycode.netlify.app/) · [User guide](GUIDE.md) · [Watch the demo](https://cozycode.netlify.app/demo.mp4)
 
 <p align="center">
   <a href="https://cozycode.netlify.app/">
@@ -21,7 +21,14 @@ Run up to four coding agents side by side and pick up the same conversations in 
 - Stash a half-written prompt with **Ctrl+S**. Open the bookmark in another thread of the project and press **Enter** to append it to your draft.
 - [Pair another computer or phone](remote/README.md) to check progress and respond away from your desk.
 
-## Install on Omarchy
+## Install
+
+- [Linux x86-64](https://github.com/ParkerrDev/CozyCode/releases/latest/download/p3code-linux-x86_64.tar.gz) on Omarchy. Extract the archive into an empty directory and run `./install`. Use `bin/activate` for the optional top bar and shortcut.
+- [Mac with Apple silicon](https://github.com/ParkerrDev/CozyCode/releases/latest/download/CozyCode-mac.dmg) on macOS 13 or later. Drag CozyCode into Applications. The app is ad hoc signed and not notarized.
+
+[Checksums and release notes](https://github.com/ParkerrDev/CozyCode/releases/latest) · [Development and releases](docs/releases.md)
+
+## Build from source on Omarchy
 
 Start with a recent stable Rust toolchain, a C compiler, Git and the [native dependencies](https://cozycode.netlify.app/docs.html#linux). Sign in with a provider CLI such as Codex or Claude Code. Activation adds a keyboard shortcut and a top-bar widget.
 

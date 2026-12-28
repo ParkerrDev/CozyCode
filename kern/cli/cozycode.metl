@@ -1177,7 +1177,7 @@ task {
       return error_(put(lit_,0,"Error: Use icon or icon install"));
     }
     if argc()>1 && is(name_,arg(1,name_),"--version") {
-      say("0.1.0");
+      say("0.2.0");
       return 0;
     }
     return accounts_main();

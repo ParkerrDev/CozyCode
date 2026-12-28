@@ -31,6 +31,28 @@ with tempfile.TemporaryDirectory() as folder:
     assert (package/'tools/keep/plugin/opencode/keep.js').is_file()
     subprocess.run([sys.executable, '-B', root/'tests/restart_check.py',
                     package/'omarchycode-desktop'], check=True, timeout=40)
+    clean = home/'clean'
+    clean.mkdir()
+    clean_env = {'HOME':str(clean), 'PATH':'/usr/bin:/bin', 'XDG_RUNTIME_DIR':str(clean)}
+    first = clean/'.local/bin'
+    first.mkdir(parents=True)
+    collision = first/'cozycode'
+    collision.write_text('Independent')
+    command = package/'install'
+    assert subprocess.run([command], env=clean_env, timeout=45).returncode
+    assert collision.read_text() == 'Independent' and not (first/'omarchycode').exists()
+    collision.unlink()
+    (clean/'.codex/skills').mkdir(parents=True)
+    subprocess.run([command], env=clean_env, check=True, timeout=90)
+    for suffix in suffixes:
+        assert (first/('cozycode'+suffix)).samefile(first/('omarchycode'+suffix))
+    for skill in ('organize-threads', 'cozycode', 'prune'):
+        assert (clean/'.codex/skills'/skill/'SKILL.md').is_file()
+    subprocess.run([first/'cozycode','tool','sync','status'], env=clean_env, check=True, timeout=20)
+    subprocess.run([first/'pbraincode-engine','protocol'], env=clean_env, check=True, timeout=10)
+    subprocess.run([command], env=clean_env, check=True, timeout=90)
+    assert (first/'agent-sync').is_file()
+    print('PASS first install, alias collision, bundled skills, sync and reinstall')
     # The first update meets an install from before the terminal app.
     for suffix in suffixes[:3]:
         shutil.copy2(previous/('omarchycode'+suffix), binary)
