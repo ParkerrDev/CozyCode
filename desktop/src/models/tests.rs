@@ -570,6 +570,12 @@ fn all_providers_lists_both_families_without_switching_accounts() -> Result<()> 
 fn the_slider_reprices_when_a_net_fee_arrives_and_ignores_it_after_a_tier_change() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let store = Store::at(dir.path())?;
+    // The desktop's real quotas and plan tiers would change the order.
+    for profile in store.profiles()?.into_iter().take(64) {
+        let mut local = profile.clone();
+        local.usage_file = Some(dir.path().join("usage.json"));
+        store.save_profile(Some(&profile), local)?;
+    }
     let mut rt = open(&dir, (1120., 760.))?;
     let s = &mut rt.state;
     fixture(s);
