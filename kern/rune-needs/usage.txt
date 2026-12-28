@@ -1,34 +1,34 @@
 # Desktop Rust files (all, outside samples, samples)
- 319  307   12
+ 322  310   12
 
 # Rune paths (all files, outside samples, samples, name)
- 171  170    1 rune::El
- 155  153    2 rune::text
- 153  153    0 rune::row
- 144  143    1 rune::Tx
+ 173  172    1 rune::El
+ 156  154    2 rune::text
+ 154  154    0 rune::row
+ 146  145    1 rune::Tx
  136  135    1 rune::col
- 116  116    0 rune::el
+ 117  117    0 rune::el
   63   53   10 rune::Runtime
   61   60    1 rune::TextEdit
-  47   46    1 rune::Key
-  46   44    2 rune::KeyEvent
-  43   43    0 rune::Color
+  48   47    1 rune::Key
+  47   45    2 rune::KeyEvent
+  44   44    0 rune::Color
   43   42    1 rune::TextStyle
   39   39    0 rune::text_input
   25   25    0 rune::Align
   25   25    0 rune::Side
-  23   21    2 rune::Mods
+  24   22    2 rune::Mods
   14   10    4 rune::TextEdit::new
   13   13    0 rune::ScrollSpec
+  12   12    0 rune::icon
   11   11    0 rune::Transition
   11   11    0 rune::Waker
   10    8    2 rune::Gpu
+  10   10    0 rune::Icon
   10    8    2 rune::Mods::NONE
   10    8    2 rune::Offscreen
   10    8    2 rune::Renderer
-  10   10    0 rune::icon
   10    8    2 rune::render
-   9    9    0 rune::Icon
    9    9    0 rune::Key::Enter
    9    8    1 rune::OFFSCREEN_FORMAT
    9    7    2 rune::write_png
@@ -175,51 +175,51 @@
    1    1    0 rune_kit_core::search
 
 # Rune builder and runtime methods (all files, outside samples, samples, name)
- 218  217    1 is_empty
- 191  186    5 len
- 185  181    4 take
- 175  169    6 find
- 166  160    6 get
- 164  163    1 child
- 163  161    2 key
- 161  161    0 color
- 158  157    1 font
- 152  152    0 gap
- 134  132    2 contains
- 128  128    0 fill
- 122  119    3 truncate
- 120  113    7 push
- 112  112    0 radius
+ 220  219    1 is_empty
+ 192  187    5 len
+ 189  185    4 take
+ 177  171    6 find
+ 167  161    6 get
+ 165  164    1 child
+ 165  163    2 key
+ 163  163    0 color
+ 159  158    1 font
+ 153  153    0 gap
+ 135  133    2 contains
+ 129  129    0 fill
+ 123  120    3 truncate
+ 121  114    7 push
+ 113  113    0 radius
+ 101   96    5 insert
   99   99    0 any
-  99   94    5 insert
-  98   98    0 label
-  96   96    0 help
+  99   99    0 label
+  97   97    0 help
   93   91    2 as_str
-  90   80   10 update
-  87   77   10 frame
-  84   76    8 context
+  91   81   10 update
+  88   78   10 frame
+  85   77    8 context
   81   81    0 padding
   72   70    2 path
   69   69    0 center
   68   61    7 clear
   64   64    0 disabled
+  59   56    3 paste
   59   49   10 settle
-  58   55    3 paste
-  48   47    1 count
+  49   48    1 count
   45   45    0 focus
+  40   40    0 wake_after
   39   39    0 placeholder
-  39   39    0 wake_after
   36   34    2 wrap_anywhere
+  34   34    0 hover
   34   34    0 on_edit
-  33   33    0 hover
   33   33    0 single_line
   31   30    1 replace
   28   28    0 display
   27   27    0 modal_tx
+  26   24    2 push_str
   25   25    0 fold
-  25   23    2 push_str
-  23   22    1 as_slice
-  23   23    0 focusable
+  24   23    1 as_slice
+  24   24    0 focusable
   21   21    0 hover_group
   21   20    1 settle_all
   19   19    0 on_press
@@ -237,24 +237,25 @@
   14   13    1 ready
   14   11    3 set_selection
   13   12    1 reset
+  13   12    1 set_caret
   13   13    0 title
-  12   11    1 set_caret
   11   11    0 hit
   11   11    0 invalidate
+  11    9    2 pointer_move
   10   10    0 name
   10   10    0 pills
   10    8    2 pointer_down
-  10    8    2 pointer_move
   10    8    2 pointer_up
   10   10    0 presented_focus_key
    9    9    0 dispatch
    9    9    0 env
+   9    9    0 mark
    9    9    0 press
    9    9    0 scroll_into_view
    9    9    0 size
    8    8    0 ask
    8    7    1 close
-   8    8    0 mark
+   8    8    0 live_only
    8    8    0 max_lines
    8    8    0 on_drag
    8    8    0 on_edit_opt
@@ -262,13 +263,12 @@
    8    8    0 range
    7    7    0 add
    7    7    0 announce
-   7    7    0 live_only
+   7    7    0 id
    7    7    0 local
    7    7    0 pixels
    7    6    1 scroll_to_instant
    7    7    0 start
    7    7    0 text
-   6    6    0 id
    6    6    0 marks
    6    5    1 scroll_key_to
    5    5    0 bytes
@@ -310,6 +310,7 @@
    3    3    0 moving
    3    3    0 of
    3    3    0 on_layout_tx
+   3    3    0 on_pointer_move_local
    3    3    0 on_step
    3    3    0 pointer
    3    3    0 range_step
@@ -335,7 +336,6 @@
    2    2    0 on_any_press
    2    2    0 on_double_press
    2    2    0 on_mount
-   2    2    0 on_pointer_move_local
    2    2    0 plain
    2    2    0 point
    2    2    0 provide

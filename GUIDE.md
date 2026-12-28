@@ -277,9 +277,12 @@ On the phone and in the terminal, **Rewind** opens a branch before the prompt.
 None of these actions recall data from a provider or undo file changes.
 
 Choose **Stash** above the composer or press Ctrl+S (Cmd+S on Mac) to
-save a text prompt with the project. If the prompt includes attachments
-or quotes, CozyCode leaves the whole draft in place. Remove them before
-saving. With an empty composer the shortcut opens the stash.
+save a prompt with the project. With an empty composer the shortcut opens
+the stash. Text prompts can sync to other devices. Prompts with attachments
+stay in this window and survive a restart. Restore them in another thread
+of the same project in that window. The drawer shows up to three file
+previews and a count for the rest. Removing a file prompt discards its
+unsent files. Remove quotes before saving a prompt.
 
 Point to a saved prompt or use Up and Down. Enter moves the highlighted
 prompt to the end of your current draft. Ctrl+Backspace (Cmd+Backspace on

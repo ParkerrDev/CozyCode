@@ -1,6 +1,12 @@
 # What to bring into CozyCode
 
-Reviewed [T3 Code Labs](https://github.com/pingdotgg/t3code/blob/d313b128f124e23a2105724acec9c0a671b3178d/apps/web/src/components/settings/LabsSettingsPanel.tsx) and the [composer](https://github.com/pingdotgg/t3code/blob/d313b128f124e23a2105724acec9c0a671b3178d/apps/web/src/components/chat/ComposerStashMenu.tsx) at the default branch revision on December 28, 2026. The old Beta route now redirects to Labs. The recommendations below are product proposals.
+Reviewed [T3 Code Labs](https://github.com/pingdotgg/t3code/blob/1a5a62c062ab0ce43be960164951dac9851a2a52/apps/web/src/components/settings/LabsSettingsPanel.tsx) and the [composer](https://github.com/pingdotgg/t3code/blob/1a5a62c062ab0ce43be960164951dac9851a2a52/apps/web/src/components/chat/ComposerStashMenu.tsx) at the default branch revision on December 28, 2026. The old Beta route now redirects to Labs. The recommendations below are product proposals.
+
+## Stash a prompt
+
+CozyCode follows the bookmark drawer, pointer selection, wrapping arrow keys, Enter to append and Escape to dismiss. The compact row shows the first 90 grapheme clusters and up to three file previews. A count covers any additional files. The expanded view adds search and editing for text prompts.
+
+On desktop, attached drafts stay with the project in the current window. Their file tokens refer to private copies on this device. Moving the draft into or out of Stash saves the window first. Text-only prompts keep using the shared project catalog. Quotes stay in their original thread.
 
 ## Start with work that needs a person
 
@@ -23,7 +29,7 @@ A thread waiting for permission belongs above a thread that is still running. A 
 | Keep running in tray | Make closing a window distinct from stopping a worker. Offer a tray count for pending decisions on Linux. |
 | Delete old tool calls | Defer permanent pruning. Show reclaimable bytes, export and a reversible archive first. |
 
-The [server flags](https://github.com/pingdotgg/t3code/blob/d313b128f124e23a2105724acec9c0a671b3178d/packages/shared/src/FeatureFlags.ts) are separate. A phone widget for approvals would be useful after reliable reconnect. Keep provider secrets behind existing account controls and prefer scoped GitHub sign-in over shared credentials.
+The [server flags](https://github.com/pingdotgg/t3code/blob/1a5a62c062ab0ce43be960164951dac9851a2a52/packages/shared/src/FeatureFlags.ts) are separate. A phone widget for approvals would be useful after reliable reconnect. Keep provider secrets behind existing account controls and prefer scoped GitHub sign-in over shared credentials.
 
 ## Video notes
 

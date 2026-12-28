@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 struct Workspace {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     selections: BTreeMap<i64, omarchycode::QueuedSelection>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    stash: Vec<crate::drafts::Local>,
     open: Vec<SavedPane>,
     parked: Vec<SavedPane>,
     focus: u8,
@@ -123,6 +125,10 @@ impl Workspace {
             self.open.iter().any(|p| p.number == self.focus),
             "Missing focused pane"
         );
+        ensure!(self.stash.len() <= DRAFT_LIMIT, "Too many file prompts");
+        for item in self.stash.iter().take(DRAFT_LIMIT) {
+            item.validate()?;
+        }
         for p in self
             .open
             .iter()
@@ -158,6 +164,7 @@ impl Workspace {
     }
 
     fn apply(self, app: &mut Studio, shared: Vec<i64>, primary: bool) {
+        app.shelf.local = self.stash;
         app.selector.queued = self.selections;
         app.sidebar = self.sidebar;
         app.display = self.display;
@@ -333,6 +340,7 @@ impl Studio {
 
     pub fn save_workspace(&self) -> Result<()> {
         let workspace = Workspace {
+            stash: self.shelf.local.clone(),
             selections: self.selector.queued.clone(),
             open: self.panes().map(|p| SavedPane::capture(self, p)).collect(),
             parked: self

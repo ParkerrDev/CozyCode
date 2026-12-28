@@ -11,6 +11,16 @@ const SNIPPET: usize = 90;
 /// How much of a prompt the larger view shows.
 const LINES: usize = 5;
 
+impl super::Shelf {
+    pub(super) fn clamp_highlight(&mut self) {
+        let count = self.rows.len().saturating_add(self.local_rows.len());
+        self.highlight = self.highlight.min(count.saturating_sub(1));
+        if count == 0 {
+            self.open = None;
+        }
+    }
+}
+
 impl Studio {
     /// Reads the saved prompts of a project once it becomes the active one.
     pub fn sync_stash(&mut self) {
@@ -23,12 +33,34 @@ impl Studio {
         self.run_draft(project, None, 0, DraftOp::List { before: 0 });
     }
 
-    fn stashed(&self) -> &[Draft] {
-        if self.shelf.project == self.active.target.project {
-            &self.shelf.rows
-        } else {
-            &[]
+    fn stashed(&self) -> Vec<&Draft> {
+        if self.shelf.project != self.active.target.project {
+            return Vec::new();
         }
+        let mut rows: Vec<_> = self
+            .shelf
+            .local_rows
+            .iter()
+            .chain(&self.shelf.rows)
+            .collect();
+        rows.sort_by_key(|d| std::cmp::Reverse(d.seq));
+        rows
+    }
+
+    fn stash_matches(&self) -> impl Iterator<Item = (usize, &Draft)> {
+        let words = omarchycode::fuzzy::words(&self.field.text);
+        self.stashed()
+            .into_iter()
+            .enumerate()
+            .filter(move |(_, draft)| {
+                omarchycode::fuzzy::distance(&words, &draft.body.to_lowercase()).is_some()
+            })
+    }
+
+    pub(crate) fn first_stash_match(&self) -> Option<String> {
+        self.stash_matches()
+            .next()
+            .map(|(_, draft)| draft.id.clone())
     }
 
     /// A single tab opens the drawer. Before the first save it also offers
@@ -47,7 +79,7 @@ impl Studio {
                 "Open stash",
                 Input::Menu(Some(n)),
             )
-        } else if !pane.draft.text.trim().is_empty() {
+        } else if !pane.draft.text.trim().is_empty() || !pane.files.is_empty() {
             (
                 "save-draft",
                 "Stash this prompt".into(),
@@ -137,16 +169,17 @@ impl Studio {
         .child(text("Stash").font(LABEL).color(c.muted).grow(1.))
         .child(text(count.to_string()).font(LABEL).color(c.muted))
         .child(Icon::Up.draw(13., c.muted));
-        let save = (!self.active.draft.text.trim().is_empty()).then(|| {
-            small(
-                "stash-save",
-                "Stash current prompt",
-                Icon::Bookmark,
-                c,
-                Action::Drafts(Input::Save(self.active.number)),
-            )
-            .disabled(self.shelf.pending)
-        });
+        let save = (!self.active.draft.text.trim().is_empty() || !self.active.files.is_empty())
+            .then(|| {
+                small(
+                    "stash-save",
+                    "Stash current prompt",
+                    Icon::Bookmark,
+                    c,
+                    Action::Drafts(Input::Save(self.active.number)),
+                )
+                .disabled(self.shelf.pending)
+            });
         row().center_y().child(close).children(save).child(
             small(
                 "stash-expand",
@@ -166,7 +199,8 @@ impl Studio {
             return false;
         }
         let plain = event.mods == rune::Mods::NONE;
-        let last = self.stashed().len().saturating_sub(1);
+        let rows = self.stashed();
+        let last = rows.len().saturating_sub(1);
         let at = self.shelf.highlight.min(last);
         let action = match event.key {
             Key::Escape if plain => Input::Menu(None),
@@ -182,7 +216,7 @@ impl Studio {
                 return true;
             }
             Key::Enter if plain => {
-                let Some(row) = self.stashed().get(at) else {
+                let Some(row) = rows.get(at) else {
                     return true;
                 };
                 Input::Restore(row.id.clone())
@@ -190,7 +224,7 @@ impl Studio {
             Key::Backspace
                 if (event.mods.cmd || event.mods.ctrl) && !event.mods.shift && !event.mods.alt =>
             {
-                let Some(row) = self.stashed().get(at) else {
+                let Some(row) = rows.get(at) else {
                     return true;
                 };
                 Input::Remove(row.id.clone())
@@ -207,7 +241,7 @@ impl Studio {
         let c = self.data.colors;
         let mut list = scroll("stash-board").gap(6.);
         let mut any = false;
-        for (index, draft) in self.matching_drafts() {
+        for (index, draft) in self.stash_matches() {
             list = list.child(self.stash_card(draft, index));
             any = true;
         }
@@ -220,8 +254,8 @@ impl Studio {
             };
             list = list.child(text(words).font(LABEL).color(c.muted).wrap().px(6.).py(5.));
         }
-        if self.stashed().len() == usize::from(PAGE)
-            && let Some(last) = self.stashed().last()
+        if self.shelf.rows.len() == usize::from(PAGE)
+            && let Some(last) = self.shelf.rows.last()
         {
             let older = Action::Drafts(Input::Load(last.seq));
             list = list.child(
@@ -249,7 +283,7 @@ impl Studio {
     /// Tall enough for what is stashed, up to most of a small window.
     pub(crate) fn stash_height(&self) -> f32 {
         let cards: f32 = self
-            .matching_drafts()
+            .stash_matches()
             .map(|(_, d)| card_height(&d.body))
             .sum();
         (cards + 56.).clamp(110., 560.)
@@ -271,7 +305,12 @@ impl Studio {
             .h(26.)
         };
         let tools = row()
-            .child(tool("stash-edit", "Edit", Icon::Edit, Input::Edit(id())))
+            .children(
+                self.shelf
+                    .files(&draft.id)
+                    .is_empty()
+                    .then(|| tool("stash-edit", "Edit", Icon::Edit, Input::Edit(id()))),
+            )
             .child(tool(
                 "stash-remove",
                 "Delete",
@@ -297,6 +336,7 @@ impl Studio {
                     .shrink()
                     .min_w(0.)
                     .help("Put this prompt back in the composer")
+                    .child(self.stash_icons(draft))
                     .child(self.card_words(draft)),
             )
             .child(over_row(tools, false, c))
@@ -309,6 +349,10 @@ impl Studio {
             1 => "1 word".to_owned(),
             n => format!("{n} words"),
         };
+        let files = self.shelf.files(&draft.id);
+        if !files.is_empty() {
+            about = format!("{} attached · This window", files.len());
+        }
         if draft.parallel {
             about.push_str(" · Parallel edit");
         }
@@ -327,6 +371,27 @@ impl Studio {
                     .max_lines(LINES),
             )
             .child(text(about).font(CAPTION).color(c.muted))
+    }
+
+    fn stash_icons(&self, draft: &Draft) -> El {
+        let files = self.shelf.files(&draft.id);
+        if files.is_empty() {
+            return Icon::File.draw(14., self.data.colors.muted);
+        }
+        let items = files
+            .iter()
+            .take(3)
+            .map(|file| self.stash_thumbnail(file).help(file.name.clone()));
+        let extra = files.len().saturating_sub(3);
+        row()
+            .gap(3.)
+            .center_y()
+            .children(items)
+            .children((extra > 0).then(|| {
+                text(format!("+{extra}"))
+                    .font(CAPTION)
+                    .color(self.data.colors.muted)
+            }))
     }
 
     fn stash_row(&self, draft: &Draft, index: usize) -> El {
@@ -367,6 +432,7 @@ impl Studio {
                 .shrink()
                 .min_w(0.)
                 .help("Put this prompt back in the composer")
+                .child(self.stash_icons(draft))
                 .child(text(line).font(LABEL).color(c.text).shrink().truncate()),
             )
             .child(over_row(
@@ -405,15 +471,16 @@ fn card_height(body: &str) -> f32 {
 }
 
 fn snippet(body: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
     let line = body
         .split_whitespace()
         .take(64)
         .collect::<Vec<_>>()
         .join(" ");
-    if line.chars().count() <= SNIPPET {
+    if line.graphemes(true).nth(SNIPPET).is_none() {
         return line;
     }
-    let mut short: String = line.chars().take(SNIPPET).collect();
+    let mut short: String = line.graphemes(true).take(SNIPPET).collect();
     short.truncate(short.trim_end().len());
     short.push('…');
     short
@@ -431,6 +498,10 @@ mod tests {
     #[test]
     fn a_saved_prompt_reads_as_one_short_line() {
         assert_eq!(snippet("One\n\n  two"), "One two");
+        assert_eq!(
+            snippet(&format!("{}👩🏽‍💻!", "a".repeat(89))),
+            format!("{}👩🏽‍💻…", "a".repeat(89))
+        );
         let long = snippet(&"word ".repeat(60));
         assert!(long.ends_with('…') && long.chars().count() <= 91);
     }

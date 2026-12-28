@@ -74,7 +74,7 @@ impl Studio {
                 }
             }
             Some(Panel::Stash) if typed => {
-                if let Some(id) = self.first_draft() {
+                if let Some(id) = self.first_stash_match() {
                     self.act(Action::Drafts(crate::drafts::Input::Restore(id)), tx);
                 }
             }

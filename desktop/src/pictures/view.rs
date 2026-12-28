@@ -23,6 +23,23 @@ pub(super) fn inside((w, h): (f32, f32), (most_w, most_h): (f32, f32)) -> (f32, 
 }
 
 impl Studio {
+    pub(crate) fn stash_thumbnail(&self, file: &omarchycode::DraftFile) -> El {
+        if let Some(source) = Source::draft(file)
+            && let Small::Here(image) = self.pictures.small(&source)
+        {
+            return el()
+                .w(20.)
+                .h(20.)
+                .radius(4.)
+                .pixels_fit(image.pixels(), SurfaceFit::Fill);
+        }
+        rune::icon(
+            crate::chips::file_icon(&file.name, self.data.colors.dark()),
+            16.,
+        )
+        .color(self.data.colors.muted)
+    }
+
     /// One image, cut to `size`. Nothing when it cannot be drawn, and then
     /// its name stands there as for any other file.
     fn tile(&self, menu: Menu, (w, h): (f32, f32)) -> Option<El> {

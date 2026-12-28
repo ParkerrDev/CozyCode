@@ -24,13 +24,16 @@ pub fn worker(name: &str) -> Option<PathBuf> {
             if env::var_os("COZYCODE_ENGINE").is_some_and(|v| v == "rust") {
                 return None;
             }
-            let dir = crate::install_dir().ok()?.join("cozycode-metal");
-            let revision = std::fs::read_to_string(dir.join("revision")).ok()?;
-            (revision == REVISION).then_some(dir)
+            Some(crate::install_dir().ok()?.join("cozycode-metal"))
         })
         .as_ref()?;
+    // An update can replace the workers while the desktop stays open.
     let path = root.join(name);
-    path.is_file().then_some(path)
+    if !path.is_file() || rustix::fs::access(&path, rustix::fs::Access::EXEC_OK).is_err() {
+        return None;
+    }
+    let revision = std::fs::read_to_string(root.join("revision")).ok()?;
+    (revision == REVISION).then_some(path)
 }
 
 // The native batch reader consumes the whole input before writing one

@@ -258,7 +258,8 @@ impl Studio {
             .filter_map(|pane| self.data.histories.get(&pane.target.thread?))
             .flat_map(|history| history.messages.iter().rev())
             .flat_map(|message| message.attachments.iter().filter_map(Source::sent));
-        drafts.chain(sent).take(HELD).collect()
+        let stash = self.visible_stash_files().filter_map(Source::draft);
+        drafts.chain(stash).chain(sent).take(HELD).collect()
     }
 
     pub fn poll_pictures(&mut self) -> bool {

@@ -11,12 +11,16 @@ use rune::{El, TextEdit, Tx, col, row, text, text_input};
 
 #[cfg(test)]
 mod demo;
+mod local;
 mod stash;
+pub(crate) use local::Local;
 
 #[derive(Default)]
 pub struct Shelf {
     project: i64,
     rows: Vec<Draft>,
+    pub(crate) local: Vec<Local>,
+    local_rows: Vec<Draft>,
     before: i64,
     pending: bool,
     undo: Option<DraftUndo>,
@@ -91,7 +95,7 @@ impl Studio {
             Input::Stash(number) => Input::Save(number),
             other => other,
         };
-        if self.shelf.pending {
+        if self.shelf.pending || self.local_input(&input, tx) {
             return;
         }
         let mut project = self.active.target.project;
@@ -145,7 +149,7 @@ impl Studio {
 
     /// With nothing to stash, the shortcut opens the saved prompts instead.
     fn opened_stash(&mut self, number: u8) -> bool {
-        let blank = |p: &crate::Pane| p.draft.text.trim().is_empty();
+        let blank = |p: &crate::Pane| p.draft.text.trim().is_empty() && p.files.is_empty();
         if !self.pane(number).is_some_and(blank) {
             return false;
         }
@@ -161,9 +165,8 @@ impl Studio {
             return None;
         }
         let pane = self.pane(number)?;
-        if !pane.files.is_empty() || !pane.quotes.is_empty() || pane.organizing() {
-            self.note =
-                Some("Save plain text only. Keep files and quotes in this conversation.".into());
+        if !pane.incoming.is_empty() || !pane.quotes.is_empty() || pane.organizing() {
+            self.note = Some("Finish loading files and remove quotes before saving.".into());
             return None;
         }
         Some((pane.target, crate::references::markdown(&pane.draft)))
@@ -292,14 +295,12 @@ impl Studio {
         }
         self.shelf.project = reply.project;
         self.shelf.rows = reply.rows;
-        self.shelf.highlight = self
-            .shelf
-            .highlight
-            .min(self.shelf.rows.len().saturating_sub(1));
-        if self.shelf.rows.is_empty() || reply.project != self.active.target.project {
+        self.shelf.before = reply.before;
+        self.shelf.refresh_files();
+        self.shelf.clamp_highlight();
+        if reply.project != self.active.target.project {
             self.shelf.open = None;
         }
-        self.shelf.before = reply.before;
         self.shelf.undo = reply.undo;
         self.shelf.editing = None;
         self.shelf.editor.clear();

@@ -183,7 +183,7 @@ fn main() -> std::process::ExitCode {
 // The native comparison uses an authenticated helper. The usual score
 // cache and public source remain available on machines without that setup.
 fn metal_models_ready() -> bool {
-    use std::os::unix::fs::PermissionsExt;
+    use rustix::fs::{Access, access};
     env::var("AA_API_KEY").is_ok_and(|key| !key.trim().is_empty())
         && env::var_os("PATH").is_some_and(|paths| {
             paths.len() <= 4095
@@ -191,9 +191,8 @@ fn metal_models_ready() -> bool {
                     .take(4096)
                     .filter(|dir| dir.is_absolute() && dir.as_os_str().len() < 4000)
                     .any(|dir| {
-                        dir.join("artificial-analysis-mcp")
-                            .metadata()
-                            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                        let helper = dir.join("artificial-analysis-mcp");
+                        helper.is_file() && access(helper, Access::EXEC_OK).is_ok()
                     })
         })
 }
