@@ -251,13 +251,18 @@ impl Studio {
     }
 
     /// The list on the prompt's shoulder, where nothing fits beside.
-    pub fn task_strip(&self, pane: &Pane) -> Option<El> {
-        let thread = pane.target.thread.filter(|_| !self.tasks.beside())?;
+    pub fn has_task_strip(&self, pane: &Pane) -> bool {
+        !self.tasks.beside()
+            && pane.target.thread.is_some_and(|thread| {
+                !self.thread_tasks(thread).is_empty()
+                    || (pane.number == self.active.number && self.tasks_open(thread))
+            })
+    }
+
+    pub fn task_strip(&self, pane: &Pane, stash: &mut Option<El>) -> Option<El> {
+        let thread = pane.target.thread.filter(|_| self.has_task_strip(pane))?;
         let tasks = self.thread_tasks(thread);
         let open = pane.number == self.active.number && self.tasks_open(thread);
-        if tasks.is_empty() && !open {
-            return None;
-        }
         let c = self.data.colors;
         let mut card = c
             .frost(col())
@@ -268,7 +273,7 @@ impl Studio {
             .py(3.)
             .radius(c.round(12.))
             .border(1., c.text.alpha(if c.dark() { 0.06 } else { 0.09 }))
-            .child(self.strip_head(pane, thread, open));
+            .child(self.strip_head(pane, thread, open).children(stash.take()));
         if open {
             card = card
                 .child(self.task_lines(thread, tasks, ROW * SHOWN))

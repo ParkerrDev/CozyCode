@@ -3,9 +3,11 @@
 //!
 //! Claude and Codex are asked for their lists, as T3 Code does. The other
 //! agents keep skills in folders, which are read here.
-mod disk;
+pub(crate) mod disk;
+pub(crate) mod origins;
 mod probe;
 mod servers;
+pub use servers::{ServerGroup, ServerLibrary};
 mod speak;
 mod stamp;
 pub use stamp::Stamp;
@@ -39,9 +41,9 @@ impl Origin {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Personal => "Personal Skill",
+            Self::Personal => "Local Skill",
             Self::Project => "Project Skill",
-            Self::App => "App Skill",
+            Self::App => "Plugin Skill",
             Self::System => "System Skill",
             Self::Provider => "Provider Skill",
         }
@@ -74,11 +76,15 @@ pub struct Server {
     pub runs: String,
     pub on: bool,
     pub project: bool,
+    pub source: String,
+    pub other_sources: Vec<String>,
+    registration: Option<servers::Registration>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Abilities {
     pub skills: Vec<Skill>,
+    pub sources: BTreeMap<String, String>,
     pub commands: Vec<Command>,
     pub servers: Vec<Server>,
     /// Why the agent's own list is missing, when it could not be read.
@@ -163,7 +169,40 @@ fn without_header(text: &str) -> &str {
     whole
 }
 
+impl Abilities {
+    pub(crate) fn identify(&mut self) {
+        let mut seen = std::collections::BTreeSet::new();
+        let origins = origins::Origins::load();
+        self.skills.retain(|s| seen.insert(s.name.to_lowercase()));
+        for skill in &self.skills {
+            let fallback = skill.origin.label().trim_end_matches(" Skill");
+            let label = skill.path.as_ref().map_or_else(
+                || fallback.into(),
+                |path| {
+                    let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+                    let base = if skill.origin == Origin::Personal {
+                        origins::location(path)
+                    } else {
+                        fallback
+                    };
+                    origins.label(&real, base)
+                },
+            );
+            self.sources.insert(skill.name.clone(), label);
+        }
+    }
+}
+
 impl Profile {
+    /// Local discovery only. A turn must never launch a second provider.
+    pub(crate) fn local_abilities(&self, folder: &Path) -> Abilities {
+        Abilities {
+            skills: disk::skills(self, folder),
+            servers: servers::read(self, folder),
+            ..Abilities::default()
+        }
+    }
+
     /// The names of the servers in the agent's own settings, on or off.
     pub(crate) fn own_servers(&self, folder: &Path) -> Vec<String> {
         let all = servers::read(self, folder);
@@ -199,6 +238,7 @@ impl Profile {
         found
             .skills
             .retain(|skill| !crate::tools::CREDENTIAL_TOOLS.contains(&skill.name.as_str()));
+        found.identify();
         found.skills.truncate(MAX);
         found.commands.truncate(MAX);
         if let Ok(mut all) = LISTED.lock() {

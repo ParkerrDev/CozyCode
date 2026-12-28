@@ -6,13 +6,16 @@ use rusqlite::{Connection, params};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub const SKILL: &str = include_str!("../../skills/organize-threads/SKILL.md");
+pub const SKILL: &str = include_str!("reviewer.md");
 pub const DRAFT: &str = "$organize-threads\nOrganize my chats. Match unassigned threads to my local projects and GitHub repos, including ones I haven’t added. Use current project names. Show me which projects to add, repositories to clone and threads to move or rename. Move active threads when their turn finishes.";
 const BATCH: usize = 32;
 
 #[must_use]
 pub fn triggered(prompt: &str) -> bool {
-    prompt.split_whitespace().next() == Some("$organize-threads")
+    matches!(
+        prompt.split_whitespace().next(),
+        Some("$organize-threads" | "/organize-threads")
+    )
 }
 
 pub(crate) fn organizer_input(batch: &[Proposal], prompt: &str, note: &str) -> String {

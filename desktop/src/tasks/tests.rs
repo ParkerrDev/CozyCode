@@ -283,3 +283,33 @@ fn previous_agents_open_the_related_conversation() -> Result<()> {
     assert_eq!(rt.state.active.target.thread, Some(child));
     Ok(())
 }
+
+#[test]
+fn narrow_panes_share_one_header_with_stash() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, id) = desk(&dir)?;
+    rt.set_viewport((720., 700.), 1.);
+    let store = Store::at(dir.path())?;
+    plan(
+        &store,
+        id,
+        &["A long task title that should never push the stash away"],
+    )?;
+    rt.update(|s, _| s.reload());
+    wait_until(&mut rt, |s| s.data.tasks.contains_key(&id))?;
+    rt.frame(0.);
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("My next idea");
+    for _ in 0..4 {
+        rt.frame(0.05);
+    }
+    let [x, y, width, height] = rect(&rt, &format!("tasks-fold-{id}")).context("task header")?;
+    let [left, top, _, h] = rect(&rt, "pane-1/save-draft").context("stash")?;
+    assert!(left >= x + width && top < y + height && top + h > y);
+    click(&mut rt, "pane-1/save-draft")?;
+    wait_until(&mut rt, |s| s.active.draft.text.is_empty())?;
+    click(&mut rt, "pane-1/stashed")?;
+    rt.frame(0.);
+    assert!(rect(&rt, "stash-menu").is_some());
+    Ok(())
+}

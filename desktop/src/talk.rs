@@ -232,18 +232,31 @@ impl Studio {
                 item
             });
         }
-        let aware = self.data.switch(Switch::Aware) != 0;
-        let flip = Action::Storage(Stored::Set(Switch::Aware, i64::from(!aware)));
-        col().w(176.).h_full().gap(8.).child(list).child(
-            button("aware", "Agents know about each other", c, flip)
-                .role("switch")
-                .checked(aware)
-                .w_full()
-                .h(34.)
-                .help("Each agent is told who else works, on what, and how busy the computer is")
-                .child(text("Agents aware").font(LABEL).color(c.text).grow(1.))
-                .child(switch(c, aware)),
-        )
+        col().w(176.).h_full().gap(8.).child(list)
+            .child(self.awareness_switch(Switch::Aware,"aware","Agents aware",
+                "Share running threads, system load and available tools with agents"))
+            .child(self.awareness_switch(Switch::ShellHistory,"shell-history","Shell history",
+                "With Agents aware on, share recent Atuin, Bash and Zsh command summaries with full-access providers, including remote models. Arguments stay private."))
+    }
+
+    pub(crate) fn awareness_switch(
+        &self,
+        key: Switch,
+        id: &'static str,
+        label: &'static str,
+        help: &'static str,
+    ) -> El {
+        let c = self.data.colors;
+        let on = self.data.switch(key) != 0;
+        let flip = Action::Storage(Stored::Set(key, i64::from(!on)));
+        button(id, label, c, flip)
+            .role("switch")
+            .checked(on)
+            .w_full()
+            .h(34.)
+            .help(help)
+            .child(text(label).font(LABEL).color(c.text).grow(1.))
+            .child(switch(c, on))
     }
 
     fn talk_messages(&self) -> El {

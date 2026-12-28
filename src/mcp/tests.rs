@@ -252,6 +252,18 @@ fn a_window_follows_a_request_once() -> Result<()> {
     assert_eq!(store.asked_to_show(), None);
     store.ask_window(&Show::default())?;
     assert_eq!(store.asked_to_show(), None, "an old request is dropped");
+    let request = json!({"page": "organize_threads", "organizer_request": "Group by project"});
+    ask(&server, "show_in_window", &request)?;
+    let draft = store.asked_to_show().unwrap_or_default();
+    assert_eq!(draft.page.as_deref(), Some("organize_threads"));
+    assert_eq!(draft.organizer_request.as_deref(), Some("Group by project"));
+    for bad in [
+        json!({"page":"settings", "organizer_request":"ignored"}),
+        json!({"page":"organize_threads", "organizer_request":"a".repeat(4097)}),
+    ] {
+        assert!(ask(&server, "show_in_window", &bad).is_err());
+        assert!(store.asked_to_show().is_none());
+    }
     let page = json!({"page": "attic"});
     assert!(refused(&server, "show_in_window", &page).contains("scores"));
     Ok(())

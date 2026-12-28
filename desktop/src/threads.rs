@@ -1,5 +1,6 @@
 //! What can be done with a thread or project from the sidebar, as in T3 Code:
 //! snooze, settle, rename, group, move, archive and delete.
+pub(crate) mod art;
 mod away;
 mod cards;
 pub mod clock;

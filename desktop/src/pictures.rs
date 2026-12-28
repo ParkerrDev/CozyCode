@@ -4,7 +4,7 @@
 //! What counts as an image and what as text follows T3 Code
 //! (`composerAttachmentFiles.ts`): Copy Image in a browser brings an image,
 //! while Word brings a picture of its text that nobody wants.
-mod intake;
+pub(crate) mod intake;
 pub(crate) mod media;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -164,6 +164,8 @@ struct Arriving {
 
 #[derive(Default)]
 pub struct State {
+    pub scale: std::cell::Cell<f32>,
+    pub animate_icons: std::cell::Cell<bool>,
     cache: Option<ImageCache>,
     held: BTreeMap<String, Held>,
     media: media::Requests,
@@ -259,7 +261,16 @@ impl Studio {
             .flat_map(|history| history.messages.iter().rev())
             .flat_map(|message| message.attachments.iter().filter_map(Source::sent));
         let stash = self.visible_stash_files().filter_map(Source::draft);
-        drafts.chain(stash).chain(sent).take(HELD).collect()
+        let editing = self
+            .inplace
+            .iter()
+            .flat_map(|edit| edit.files.selected.iter().filter_map(Source::draft));
+        editing
+            .chain(drafts)
+            .chain(stash)
+            .chain(sent)
+            .take(HELD)
+            .collect()
     }
 
     pub fn poll_pictures(&mut self) -> bool {
@@ -338,8 +349,14 @@ impl Studio {
                 }
             }
             Input::Close => {
-                self.pictures.shown = None;
-                self.focus_editor(tx);
+                let shown = self.pictures.shown.take();
+                let editing = matches!(shown.as_ref().and_then(Shown::source), Some(Source::Draft(f))
+                    if self.inplace.as_ref().is_some_and(|e| e.files.selected.contains(f)));
+                if editing {
+                    tx.focus(crate::inplace::FIELD, false);
+                } else {
+                    self.focus_editor(tx);
+                }
             }
             Input::Menu(menu) => self.pictures.menu = menu,
             Input::Copy(source) => {

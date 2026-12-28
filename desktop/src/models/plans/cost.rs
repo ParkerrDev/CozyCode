@@ -23,7 +23,7 @@ fn monthly(cents: Option<u32>) -> String {
 
 impl Studio {
     pub(super) fn plan_caption(&self) -> El {
-        let c = self.site();
+        let c = self.data.colors;
         let plans = &self.selector.plans;
         let report = &plans.report;
         let scores = &self.selector.scores;
@@ -65,7 +65,7 @@ impl Studio {
     }
 
     fn cost_line(&self, usage: &PlanUsage, net: bool, max: f64) -> El {
-        let c = self.site();
+        let c = self.data.colors;
         let line = row().center_y().gap(7.);
         let Some(usd) = usage.api_usd else {
             let hint = usage.warning.unwrap_or("No report");
@@ -108,7 +108,7 @@ impl Studio {
     }
 
     pub(super) fn usage_detail(&self, name: &str, usage: &PlanUsage, max: f64) -> El {
-        let c = self.site();
+        let c = self.data.colors;
         let net = self.selector.plans.metric == Metric::Net;
         let line = self.cost_line(usage, net, max);
         if !net || usage.api_usd.is_none() {
@@ -135,7 +135,7 @@ impl Studio {
     }
 
     fn fee_editor(&self) -> El {
-        let c = self.site();
+        let c = self.data.colors;
         let plans = &self.selector.plans;
         let field = text_input(&plans.amount, CODE)
             .key("plan-amount")

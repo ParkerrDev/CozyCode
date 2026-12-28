@@ -52,6 +52,7 @@ pub enum Page {
     Accounts,
     Models,
     Skills,
+    Context,
     Passwords,
     TwoFactor,
     Extensions,
@@ -78,6 +79,7 @@ impl Page {
                 Self::Accounts,
                 Self::Models,
                 Self::Skills,
+                Self::Context,
                 Self::Passwords,
                 Self::TwoFactor,
                 Self::Usage,
@@ -104,6 +106,7 @@ impl Page {
             Self::Shortcuts => ("Keybindings", Icon::Keyboard),
             Self::Accounts => ("Accounts", Icon::People),
             Self::Models => ("Models", Icon::Star),
+            Self::Context => ("Model context", Icon::Eye),
             Self::Skills => ("Skills & MCP", Icon::Sparkle),
             Self::Passwords => ("Passwords", Icon::Key),
             Self::TwoFactor => ("Two-factor codes", Icon::Code),
@@ -136,12 +139,22 @@ impl Studio {
     /// Opens the settings at a page, from anywhere.
     pub fn go_to_section(&mut self, section: Page, tx: &mut rune::Tx) {
         if self.panel != Some(Panel::Settings) {
+            self.section = section;
             self.show(Panel::Settings, tx);
+            return;
         }
         self.set_section(section);
     }
 
     pub fn set_section(&mut self, section: Page) {
+        if self.insight.is_editing() {
+            self.note = Some("Finish editing or cancel before switching pages.".into());
+            return;
+        }
+        if self.context_settings_open() {
+            self.close_insight();
+            self.field.clear();
+        }
         self.accounts.reset();
         self.section = section;
         self.options.open = None;
@@ -224,7 +237,7 @@ impl Studio {
             Page::Providers => self.harness_settings(self.manage_profiles(list)),
             Page::Accounts => self.accounts_view(list),
             Page::Models => self.model_settings(list),
-            Page::Skills => self.abilities_page(list),
+            Page::Skills | Page::Context => self.context_settings(),
             Page::Passwords => self.passwords_page(list),
             Page::TwoFactor => self.twofa_page(list),
             Page::Extensions => self.extensions_page(list),
@@ -333,7 +346,14 @@ impl Studio {
         if self.accounts.statistics.metric == crate::statistics::Metric::Limits {
             self.limits_page(list)
         } else {
-            self.statistics_page(list, narrow)
+            let plans = crate::controls::named(
+                "source-plans",
+                "Your plans",
+                Icon::Models,
+                self.data.colors,
+                Action::Show(Panel::Plans),
+            );
+            self.statistics_page(list.child(plans), narrow)
         }
     }
 

@@ -69,7 +69,7 @@ impl Studio {
 
     fn sidebar_header(&self, frame: Frame, width: f32) -> El {
         let c = self.data.colors;
-        let animate = !frame.reduced_motion && !self.effects.away && self.options.now.panel_ms > 0;
+        let animate = self.pictures.animate_icons.get();
         let room = width - 5. - self.live.size("sidebar_padding") * 2. - frame.leading;
         let logo = brand(c.text, c.dark(), animate);
         let version = text(concat!(
@@ -109,6 +109,10 @@ impl Studio {
                 c,
                 Action::ToggleSidebar,
             ))
+    }
+
+    pub(crate) fn can_inspect_thread(&self) -> bool {
+        !self.is_away(&self.active) && !self.active.organizing()
     }
 
     pub fn sidebar(&self, frame: Frame, width: f32) -> El {
@@ -157,7 +161,7 @@ impl Studio {
             .child(self.edge(false))
     }
 
-    /// The buttons for everything that is not one thread.
+    /// The toolbar at the bottom of the sidebar.
     pub fn tools(&self) -> El {
         let c = self.data.colors;
         let mut tools = row().center_y().gap(self.live.size("tool_gap"));
@@ -211,7 +215,7 @@ impl Studio {
                     .fill(c.signal)
                     .pin(None, Some(4.), Some(4.), None)
             })))
-            .child(self.update_pill())
+            .children(self.update_pill())
     }
 
     /// The pages that are not needed every day, behind one button.
@@ -229,6 +233,13 @@ impl Studio {
             false,
         ));
         for (key, title, symbol, panel, id) in [
+            (
+                "thread-context",
+                "Model context",
+                Icon::Eye,
+                Panel::Insight,
+                "context",
+            ),
             (
                 "talk",
                 "Agents' chat",
@@ -252,6 +263,9 @@ impl Studio {
                 "help",
             ),
         ] {
+            if panel == Panel::Insight && !self.can_inspect_thread() {
+                continue;
+            }
             let fresh = panel == Panel::Talk && self.talk.fresh();
             list = list.child(self.tool_row((key, title, id), symbol, Action::Show(panel), fresh));
         }

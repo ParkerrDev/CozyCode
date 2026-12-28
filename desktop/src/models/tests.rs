@@ -126,37 +126,31 @@ fn presets_use_best_available_effort_and_keep_drag_targets_stable() -> Result<()
 }
 
 #[test]
-fn a_bar_opens_its_card_and_runs_that_exact_effort_in_the_thread() -> Result<()> {
+fn benchmarks_stay_in_the_advanced_picker() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let store = Store::at(dir.path())?;
     let mut rt = open(&dir, (1420., 900.))?;
-    rt.update(|s, _| {
-        s.setup(std::sync::Arc::new(|| {}));
-        fixture(s);
-    });
-    rt.paste("Still writing");
+    rt.update(|s, _| fixture(s));
     rt.frame(0.);
-    click(&mut rt, "pane-1/model")?;
-    rt.update(|s, _| s.prefs.chart = (0..3).map(|n| format!("row-{n}")).collect());
-    click(&mut rt, "index-models")?;
-    click(&mut rt, "index-load")?;
-    rt.update(|s, tx| {
-        s.selector.index.close();
-        tx.settle();
-    });
-    rt.frame(0.);
-    click(&mut rt, "bar-row-0")?;
-    assert!(rt.find("index-card").is_some());
-    assert!(
-        store.snapshot()?.threads.is_empty(),
-        "looking changes nothing"
-    );
-    click(&mut rt, "index-use")?;
-    pump_until(&mut rt, |s| s.active.target.thread.is_some())?;
-    let id = rt.state.active.target.thread.context("thread")?;
-    assert_eq!(store.thread_by_id(id)?.effort.as_deref(), Some("high"));
-    assert_eq!(rt.state.active.draft.text, "Still writing");
-    assert!(store.messages(id)?.is_empty());
+    assert!(rt.find("pane-1/model").is_none());
+    crate::check::open_models(&mut rt, 1)?;
+    assert!(rt.find("score-summary").is_some());
+    crate::check::capture_review()(&mut rt, "advanced-models")?;
+    assert!(rt.find("score-source").is_none());
+    assert!(rt.find("pick-model").is_none());
+    Ok(())
+}
+
+#[test]
+fn plan_fees_are_accessible_from_usage_without_a_browser() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    click(&mut rt, "settings")?;
+    click(&mut rt, "category-usage")?;
+    click(&mut rt, "usage-metric-cost")?;
+    click(&mut rt, "source-plans")?;
+    click(&mut rt, "plans-net")?;
+    assert!(rt.find("plans").is_some());
+    assert!(rt.find("analysis-page").is_none());
     Ok(())
 }
 

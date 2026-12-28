@@ -133,7 +133,7 @@ fn worded(body: &str, files: Option<&str>) -> String {
 fn said(db: &Connection, thread: i64) -> Result<Vec<Said>> {
     const SENT: &str = "FROM current_messages m LEFT JOIN message_times w ON w.message=m.id
          WHERE m.thread=?1 AND m.role IN ('user','assistant') AND (trim(m.body)<>''
-          OR EXISTS(SELECT 1 FROM attachments WHERE message=m.id))";
+          OR EXISTS(SELECT 1 FROM current_attachments WHERE message=m.id))";
     let count: i64 = db.query_row(&format!("SELECT count(*) {SENT}"), [thread], |r| r.get(0))?;
     let count = usize::try_from(count).unwrap_or(usize::MAX);
     let most = if count > MOST {
@@ -142,7 +142,7 @@ fn said(db: &Connection, thread: i64) -> Result<Vec<Said>> {
         MOST
     };
     let mut read = db.prepare_cached(&format!(
-        "SELECT m.role,m.body,w.at,(SELECT group_concat(name,', ') FROM attachments
+        "SELECT m.role,m.body,w.at,(SELECT group_concat(name,', ') FROM current_attachments
           WHERE message=m.id) {SENT} ORDER BY m.id DESC LIMIT ?2"
     ))?;
     let mut rows = read.query(params![thread, i64::try_from(most).unwrap_or(i64::MAX)])?;

@@ -12,6 +12,8 @@ pub struct Reading {
     #[serde(skip)]
     pub map: crate::minimap::State,
     #[serde(skip)]
+    pub side_actions: bool,
+    #[serde(skip)]
     pub landing: Rc<Cell<Option<i64>>>,
     #[serde(skip)]
     pub match_row: Rc<Cell<Option<String>>>,

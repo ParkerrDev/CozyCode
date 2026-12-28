@@ -157,18 +157,14 @@ impl Studio {
     /// T3 Code's `HandoffRow` in its `TimelineSystemDivider`: a work log
     /// row, 4 above and below, 2 inside, at least 24 tall, with the swap icon
     /// in a 24 slot, "Context handoff" or "Context handoff pending", then the
-    /// models. A failed handoff turns the icon and label red.
+    /// models. Keep failures explicit even without a change in color.
     pub fn handoff_row(&self, id: i64, t: &Transfer) -> El {
         let c = self.data.colors;
-        let tone = if t.state == TransferState::Failed {
-            c.error
-        } else {
-            c.muted
-        };
-        let label = if t.state == TransferState::Pending {
-            "Context handoff pending"
-        } else {
-            "Context handoff"
+        let tone = c.muted;
+        let label = match t.state {
+            TransferState::Pending => "Context handoff pending",
+            TransferState::Failed => "Context handoff failed",
+            _ => "Context handoff",
         };
         let (_, to) = self.endpoint_labels(t);
         let told = carried(t, &to);

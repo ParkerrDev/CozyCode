@@ -264,7 +264,19 @@ fn home() -> Result<PathBuf> {
 }
 
 /// Where agents look for skills. The first holds the files.
-const SKILLS: [&str; 3] = [".agents/skills", ".claude/skills", ".codex/skills"];
+pub(crate) const SKILLS: [&str; 11] = [
+    ".agents/skills",
+    ".claude/skills",
+    ".codex/skills",
+    ".config/opencode/skills",
+    ".grok/skills",
+    ".cursor/skills",
+    ".pi/agent/skills",
+    ".qwen/skills",
+    ".gemini/config/skills",
+    ".gemini/skills",
+    ".copilot/skills",
+];
 
 /// Copies a skill to where every agent finds it.
 fn add_skill(home: &Path, from: &Path, name: &str) -> Result<()> {
@@ -278,7 +290,8 @@ fn add_skill(home: &Path, from: &Path, name: &str) -> Result<()> {
     fetch::copy(from, &place)?;
     for other in rest {
         let dir = home.join(other);
-        if dir.is_dir() {
+        if dir.parent().is_some_and(Path::is_dir) {
+            std::fs::create_dir_all(&dir)?;
             std::os::unix::fs::symlink(&place, dir.join(name))?;
         }
     }

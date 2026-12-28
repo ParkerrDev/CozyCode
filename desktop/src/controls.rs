@@ -11,7 +11,7 @@ pub const CODE: TextStyle = TextStyle::new(13., 400.).mono().lh(20.);
 
 #[path = "../../assets/brand.rs"]
 mod logo;
-pub use logo::{brand, cup};
+pub use logo::{brand, cup, steaming_cup};
 
 #[expect(dead_code, reason = "The phone draws a few of its own.")]
 #[path = "../../assets/icons.rs"]
@@ -111,9 +111,7 @@ pub fn send_circle(key: String, enabled: bool, c: Colors, action: Action) -> El 
 }
 
 pub fn queue_circle(key: String, c: Colors, action: Action) -> El {
-    circle(key, "Queue follow-up", c.accent, c, action)
-        .help("Queue message")
-        .child(Icon::Queue.draw(16., c.ink()))
+    circle(key, "Queue follow-up", c.accent, c, action).child(Icon::Queue.draw(16., c.ink()))
 }
 
 pub fn stop_circle(key: String, c: Colors, action: Action) -> El {
@@ -192,11 +190,6 @@ pub fn spinning(size: f32, color: Color) -> El {
         .draw(size, color)
         .rotate(turns * std::f32::consts::TAU)
         .rotate_motion(rune::Curve::tween(LEAD, rune::Easing::Linear))
-}
-
-/// A row wider than its place, moved sideways with the wheel.
-pub fn scroll_x(key: impl Into<String>) -> El {
-    row().key(key.into()).w_full().min_w(0.).scroll_x()
 }
 
 pub fn scroll(key: impl Into<String>) -> El {

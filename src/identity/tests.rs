@@ -323,3 +323,21 @@ fn directory_handle_tracks_a_secondary_root_across_parents() -> Result<()> {
     ensure!(f.picture(Subject::Project(f.id))? == Some(b"second".to_vec()));
     Ok(())
 }
+
+#[test]
+fn artwork_follows_a_live_alias_without_accepting_a_reused_folder() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let f = setup(dir.path())?;
+    let key = Subject::Project(f.id);
+    fs::write(f.root.join("mark.svg"), "original")?;
+    f.icon(key, "mark.svg")?;
+    let new = dir.path().canonicalize()?.join("Zebra");
+    fs::rename(&f.root, &new)?;
+    f.store.add_root(f.id, new.to_str().context("new path")?)?;
+    fs::create_dir(&f.root)?;
+    fs::write(f.root.join("mark.svg"), "unrelated")?;
+    ensure!(f.picture(key)? == Some(b"original".to_vec()));
+    f.icon(key, new.join("mark.svg").to_str().context("path")?)?;
+    ensure!(f.picture(key)? == Some(b"original".to_vec()));
+    Ok(())
+}

@@ -25,7 +25,9 @@ pub mod refine;
 pub mod routines;
 pub mod switches;
 pub mod typed;
-pub use branches::{Branch, BranchStart, EditedPrompt, PromptVersions, RewindPoint};
+pub use branches::{
+    Branch, BranchStart, ConversationStamp, Deletion, EditedPrompt, PromptVersions, RewindPoint,
+};
 pub use citation::{Citation, MAX_CITATIONS, MAX_EXCERPT, QuoteSource};
 mod rpc;
 pub use brain::skills;
@@ -67,9 +69,11 @@ pub mod habits;
 mod history;
 pub mod identity;
 pub mod incidents;
+pub mod insight;
 pub mod interface;
 pub mod lab;
 pub mod ladder;
+pub mod learning;
 pub mod live_ui;
 mod lock;
 pub mod machine;
@@ -113,12 +117,14 @@ mod session;
 pub mod setup;
 pub use harness::{FirstRequest, LEAN_HARNESSES, Reach};
 pub mod statistics;
+pub mod steward;
 mod store;
 pub mod story;
 pub mod suggest;
 pub mod sync;
 mod tail;
 pub use tail::{Tail, Writer as TailWriter};
+mod follow_up;
 pub mod thread_link;
 pub mod threads;
 mod timeline;
@@ -226,6 +232,8 @@ pub struct Message {
 #[derive(Clone, Debug, Serialize)]
 pub struct Revision {
     pub body: String,
+    #[serde(skip)]
+    pub files: Vec<String>,
     pub depth: u32,
     pub total: u32,
 }

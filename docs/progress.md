@@ -11357,6 +11357,8 @@ the disposable workspace. Counts change as the source evolves.
 
 ## Consolidation
 
+See the [current checkout report](merged-projects.md) for local changes and remaining callers.
+
 Use the exact revisions in the [inventory](../integrations/DECISIONS.md).
 All originals remain intact. Require a clean install without each source,
 an upgrade, migration of callers and verified restores before any retirement.

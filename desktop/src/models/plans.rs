@@ -1,7 +1,7 @@
 use super::scores::Update;
 use crate::{
     Action, Event, Panel, Studio,
-    controls::{CAPTION, CODE, Icon, LABEL, button, scroll},
+    controls::{CAPTION, CODE, LABEL, button, scroll},
     picker::{Choice, Input, effort_label},
     presets::Preset,
 };
@@ -30,7 +30,6 @@ pub(crate) enum Command {
 
 #[derive(Default)]
 pub(crate) struct Plans {
-    pub(super) visible: bool,
     loading: bool,
     checked: Option<Instant>,
     report: PlanReport,
@@ -58,10 +57,6 @@ impl Plans {
     /// True while the worker reads the usage report or saves a fee.
     pub(crate) fn busy(&self) -> bool {
         self.loading
-    }
-
-    pub(crate) fn hide(&mut self) {
-        self.visible = false;
     }
 }
 
@@ -96,19 +91,15 @@ impl Studio {
         omarchycode::ladder::Rate::new(self.current_plan(name), self.plan_tier(name))
     }
 
-    pub(crate) fn toggle_plans(&mut self) {
-        let plans = &mut self.selector.plans;
-        plans.visible = !plans.visible;
-        plans.editing = None;
-        plans.error = None;
-        if plans.visible {
-            self.load_scores();
-            self.request_plans(None);
-        }
+    pub(crate) fn open_plans(&mut self) {
+        self.selector.plans.editing = None;
+        self.selector.plans.error = None;
+        self.load_scores();
+        self.request_plans(None);
     }
 
     pub(crate) fn refresh_plans(&mut self, tx: &mut Tx) {
-        let comparing = self.panel == Some(Panel::Models) && self.selector.plans.visible;
+        let comparing = self.panel == Some(Panel::Plans);
         let ranking = self.prefs.auto
             || matches!(
                 self.panel,
@@ -178,7 +169,7 @@ impl Studio {
     }
 
     pub(crate) fn plan_input(&mut self, cmd: Command, tx: &mut Tx) {
-        if self.panel != Some(Panel::Models) || !self.selector.plans.visible {
+        if self.panel != Some(Panel::Plans) {
             return;
         }
         let plans = &mut self.selector.plans;
@@ -250,7 +241,7 @@ impl Studio {
             .max_by(|a, b| a.0.total_cmp(&b.0))
     }
 
-    pub(super) fn plans(&self) -> El {
+    pub(crate) fn plans(&self) -> El {
         let plans = &self.selector.plans;
         let mut list = scroll("plans").gap(10.);
         let mut rows: Vec<_> = self
@@ -282,7 +273,7 @@ impl Studio {
             list = list.child(
                 text(reason.clone())
                     .font(CAPTION)
-                    .color(self.site().error)
+                    .color(self.data.colors.error)
                     .wrap_anywhere(),
             );
         }
@@ -296,13 +287,9 @@ impl Studio {
     }
 
     fn plan_table(&self, list: El) -> El {
-        let c = self.site();
+        let c = self.data.colors;
         let plans = &self.selector.plans;
-        let mut tabs = row().center_y().gap(5.).flex_wrap().child(
-            button("show-models", "Models", c, Action::Pick(Input::Plans))
-                .child(Icon::Back.draw(14., c.text))
-                .child(text("Models").font(LABEL).color(c.text)),
-        );
+        let mut tabs = row().center_y().gap(5.).flex_wrap();
         for (key, label, metric) in [
             ("index", "Intelligence", Metric::Intelligence),
             ("usage", "T3 usage", Metric::Usage),
@@ -337,7 +324,7 @@ impl Studio {
         account: Option<&PlanUsage>,
         max: f64,
     ) -> El {
-        let c = self.site();
+        let c = self.data.colors;
         let tier = account
             .and_then(|a| a.tier.as_ref())
             .map_or_else(|| p.name.clone(), |t| format!("{} · {t}", p.name));
@@ -382,7 +369,7 @@ impl Studio {
     }
 
     fn plan_measure(&self, best: Option<(f64, Preset)>, max: f64) -> El {
-        let c = self.site();
+        let c = self.data.colors;
         let score = best.as_ref().map(|v| v.0);
         let model = best.map_or_else(
             || "No measured match".to_owned(),

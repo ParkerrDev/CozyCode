@@ -66,7 +66,7 @@ pub fn readable(ink: Color, dark: bool) -> Color {
     }
 }
 
-pub fn monogram(name: &str, size: f32, dark: bool) -> El {
+pub fn initials(name: &str, size: f32) -> String {
     let token = name
         .split(|ch: char| !ch.is_alphanumeric())
         .filter_map(|word| word.chars().next())
@@ -80,13 +80,17 @@ pub fn monogram(name: &str, size: f32, dark: bool) -> El {
     } else {
         token
     };
-    let ink = hue(name);
-    let foreground = readable(ink, dark);
-    let glyph = if initials.is_empty() {
+    if initials.is_empty() {
         "?".to_owned()
     } else {
         initials.to_uppercase()
-    };
+    }
+}
+
+pub fn monogram(name: &str, size: f32, dark: bool) -> El {
+    let ink = hue(name);
+    let foreground = readable(ink, dark);
+    let glyph = initials(name, size);
     el().w(size)
         .h(size)
         .radius(size * 0.27)

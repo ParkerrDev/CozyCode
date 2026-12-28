@@ -137,12 +137,15 @@ impl<'a> Server<'a> {
 
     /// Every tool this agent has now: the controls unless the person turned
     /// them off, and the root tools where its thread may use them.
-    fn tools(&self) -> Vec<Value> {
+    pub(crate) fn tools(&self) -> Vec<Value> {
         let mut all = if self.store.agent_control().unwrap_or(false) {
             catalog::tools().unwrap_or_default()
         } else {
             Vec::new()
         };
+        if !crate::learning::available(self.store, self.here) {
+            all.retain(|t| t.get("name").and_then(Value::as_str) != Some("memory"));
+        }
         if self.root().offered() {
             all.extend(cozycode_sudo::mcp::offered());
         }
@@ -171,11 +174,27 @@ impl<'a> Server<'a> {
     fn call(&self, name: &str, args: Value) -> Result<Value> {
         crate::check(self.store.agent_control()?, OFF)?;
         let args = if args.is_null() { json!({}) } else { args };
-        let done = self.dispatch(name, args)?;
+        let done = if name == "memory" {
+            self.memory(args)?
+        } else {
+            self.dispatch(name, args)?
+        };
         if !READS.contains(&name) {
             self.store.touch()?;
         }
         Ok(done)
+    }
+
+    fn memory(&self, args: Value) -> Result<Value> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Edit {
+            #[serde(default)]
+            changes: String,
+        }
+        let edit: Edit = arguments(args)?;
+        self.free()?;
+        self.store.shared_memory(self.here, &edit.changes)
     }
 
     fn dispatch(&self, name: &str, args: Value) -> Result<Value> {
@@ -222,10 +241,7 @@ impl<'a> Server<'a> {
             "change_setting" => self.change_setting(&arguments(args)?),
             "show_in_window" => self.show_in_window(arguments(args)?),
             "machine" => self.machine(&arguments(args)?),
-            "around" => {
-                let catalog::Nothing {} = arguments(args)?;
-                self.around()
-            }
+            "around" => self.view(&arguments(args)?),
             "say" => self.say(&arguments(args)?),
             "read_chat" => self.read_chat(&arguments(args)?),
             "quiet" => self.quiet(&arguments(args)?),

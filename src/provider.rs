@@ -120,6 +120,11 @@ fn prepare_command(req: &Request) -> Result<Command> {
     let profile = &req.profile;
     let mut cmd = executable(profile)?;
     restrict_environment(&mut cmd, req);
+    if matches!(profile.command.as_str(), "bs" | "actionshell")
+        && (req.delegated || !req.reach.free() || crate::brain::learning_policy().is_err())
+    {
+        cmd.env("BS_LEARN", "off");
+    }
     let cwd = req.roots.first().ok_or_else(missing)?;
     if let Some(tag) = req
         .watch
@@ -282,6 +287,16 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
         }
         input.push_str(command);
     }
+    prepare_input(req, rpc, cmd, input)
+}
+
+fn prepare_input(
+    req: &Request,
+    rpc: bool,
+    mut cmd: Command,
+    mut input: String,
+) -> Result<(Command, String)> {
+    let profile = &req.profile;
     let asks = !profile.args.iter().any(|v| v == FREELY);
     if profile.command == "agy" && req.reach.free() && asks {
         cmd.arg(FREELY);
@@ -295,6 +310,7 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
             input.len() < 120_000,
             "Antigravity prompt exceeds the argument limit",
         )?;
+        crate::insight::record(req, &input, false, false);
         cmd.arg(format!("--print={input}"));
         input.clear();
     }
@@ -303,7 +319,9 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
             input.len() < 120_000,
             "Brainshell prompt exceeds the argument limit",
         )?;
-        cmd.arg(format!("Task: {input}"));
+        let task = format!("Task: {input}");
+        crate::insight::record(req, &task, false, false);
+        cmd.arg(task);
         input.clear();
     }
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(
@@ -341,6 +359,7 @@ pub(crate) fn execute(
         if watch.is_some_and(|w| w.gentle) && let Some(pid)=child.id() {
             crate::commands::give_way(pid);
         }
+        if !rpc && !input.is_empty(){crate::insight::record(req,&input,false,false);}
         let emit=std::cell::RefCell::new(emit);
         let say=|out:Output<'_>|(emit.borrow_mut())(out);
         let outcome=tokio::select!{

@@ -150,8 +150,14 @@ impl Studio {
             }
             Input::Preview(source) => self.show_page(source),
             Input::ClosePage => {
-                self.chips.page = None;
-                self.focus_editor(tx);
+                let page = self.chips.page.take();
+                let editing = matches!(page.map(|p| p.source), Some(Source::Draft(f))
+                    if self.inplace.as_ref().is_some_and(|e| e.files.selected.contains(&f)));
+                if editing {
+                    tx.focus(crate::inplace::FIELD, false);
+                } else {
+                    self.focus_editor(tx);
+                }
             }
             Input::Outside(path) => {
                 if let Err(error) = tx.open_path(&path) {

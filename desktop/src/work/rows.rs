@@ -114,7 +114,7 @@ impl Studio {
             words = words.child(self.line_counts(added, removed));
         }
         if let Some(trouble) = trouble {
-            words = words.child(text(trouble).font(CAPTION).color(c.error));
+            words = words.child(text(trouble).font(CAPTION).color(c.muted));
         }
         if tool.state == ToolState::Running {
             words = words.child(el().w(5.).h(5.).radius(3.).fill(c.signal));
@@ -224,11 +224,7 @@ impl Studio {
         for run in lines.chunk_by(|a, b| !said(a) && !said(b)).take(4096) {
             match run {
                 [note] if said(note) => {
-                    let words = if note.body.output.is_empty() {
-                        &note.detail
-                    } else {
-                        &note.body.output
-                    };
+                    let words = super::note_text(note);
                     let body = self.prose(Some(thread), words, false, Marks::default());
                     list = list.child(body.key(format!("{key}-said-{first}")));
                 }
@@ -265,7 +261,7 @@ impl Studio {
         let runs = run.iter().rev().find(|t| t.state == ToolState::Running);
         let head = match runs.filter(|_| now) {
             Some(tool) => self.now_row(group, tool),
-            None => self.run_row(group, run, last.state.problem()),
+            None => self.run_row(group, run, last),
         };
         let gap = self.live.size("activity_gap");
         let mut block = col().w_full().min_w(0.).gap(gap).child(head);
@@ -308,7 +304,7 @@ impl Studio {
             .child(self.log_row(key, (sort.icon(), &label), true, words))
     }
 
-    fn run_row(&self, key: String, run: &[Tool], failed: bool) -> El {
+    fn run_row(&self, key: String, run: &[Tool], last: &Tool) -> El {
         let c = self.data.colors;
         let (icon, label) = summary(run);
         let words = row()
@@ -325,8 +321,8 @@ impl Studio {
             },
         );
         let mut words = words.children(sum.map(|(a, r)| self.line_counts(a, r)));
-        if failed {
-            words = words.child(text("failed").font(CAPTION).color(c.error));
+        if let Some(status) = trouble(last) {
+            words = words.child(text(status).font(CAPTION).color(c.muted));
         }
         row()
             .w_full()

@@ -71,6 +71,19 @@ impl Placement {
             .flatten()
     }
 
+    /// Only preview a local destination if it is still the same checkout.
+    #[must_use]
+    pub fn preview_icon(&self) -> Option<Vec<u8>> {
+        let expected = self.identity.as_deref()?;
+        let path = self.new_folder()?;
+        crate::folder::verify(path).ok()?;
+        let mark = crate::folder::mark::of(&std::fs::metadata(path).ok()?);
+        if !crate::folder::mark::same(expected, &mark) {
+            return None;
+        }
+        crate::project_icon::find(path)
+    }
+
     #[must_use]
     pub fn needs_clone(&self) -> bool {
         self.id == 0 && self.identity.is_none()
@@ -438,6 +451,30 @@ pub(super) fn relocate(db: &Connection, p: &Proposal, undo: bool) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_art_is_local_and_bound_to_the_discovered_checkout() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?.join("Bird");
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("Bird.svg"), "logo")?;
+        let mut place = Placement::from_project(
+            Project {
+                id: 0,
+                name: "Bird".into(),
+                roots: vec![root.display().to_string()],
+            },
+            None,
+        );
+        assert_eq!(place.preview_icon(), None);
+        place.identity = Some(crate::folder::mark::of(&root.metadata()?));
+        assert_eq!(place.preview_icon().as_deref(), Some(b"logo".as_slice()));
+        std::fs::rename(&root, dir.path().join("saved"))?;
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("Bird.svg"), "replacement")?;
+        assert_eq!(place.preview_icon(), None);
+        Ok(())
+    }
 
     #[test]
     fn a_readme_title_can_identify_a_renamed_checkout_without_an_origin() {

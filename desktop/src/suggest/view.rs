@@ -39,6 +39,10 @@ pub fn origin_badge(origin: Origin, whole: bool, c: Colors) -> El {
     } else {
         words.trim_end_matches(" Skill")
     };
+    source_badge(origin, words, c)
+}
+
+fn source_badge(origin: Origin, words: &str, c: Colors) -> El {
     row()
         .center()
         .gap(4.)
@@ -48,7 +52,7 @@ pub fn origin_badge(origin: Origin, whole: bool, c: Colors) -> El {
         .radius(c.soft(4.))
         .fill(c.text.alpha(if c.dark() { 0.08 } else { 0.05 }))
         .child(origin_mark(origin).draw(12., c.text.alpha(0.8)))
-        .child(text(words).font(BADGE).color(c.text))
+        .child(text(words.to_owned()).font(BADGE).color(c.text))
 }
 
 const fn list_name(kind: Kind) -> &'static str {
@@ -114,7 +118,14 @@ impl Studio {
             detail
         };
         let badge = match item.what {
-            What::Skill(_, origin) => Some(origin_badge(origin, kind == Kind::Skill, c)),
+            What::Skill(ref name, origin) => Some(
+                self.known_abilities(&self.active.provider)
+                    .and_then(|a| a.sources.get(name))
+                    .map_or_else(
+                        || origin_badge(origin, kind == Kind::Skill, c),
+                        |label| source_badge(origin, label, c),
+                    ),
+            ),
             _ => None,
         };
         button(

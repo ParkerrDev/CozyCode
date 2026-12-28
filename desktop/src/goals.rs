@@ -1,13 +1,13 @@
 //! A thread's goal: the strip over the prompt, and sending the thread on.
 use crate::{
-    Action, Studio,
+    Action, PaneAction, Studio, Target,
     controls::{CAPTION, Icon, LABEL, button, small},
     layout::Pane,
     settings::switch,
     worker::{Change, Submission},
 };
 use omarchycode::goal::{GO_ON, Goal, Rules, State, asked};
-use rune::{El, Tx, col, row, text};
+use rune::{Align, El, Side, Tx, col, el, row, text};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long to leave a goal alone after its turn could not be claimed.
@@ -21,6 +21,12 @@ pub enum Input {
     Pause(i64),
     Resume(i64),
     End(i64),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Menu {
+    Draft(Target),
+    Current(i64, i64),
 }
 
 impl Input {
@@ -168,6 +174,9 @@ impl Studio {
     }
 
     pub fn goal_input(&mut self, input: Input) {
+        if matches!(input, Input::End(_)) {
+            self.goal_menu = None;
+        }
         self.write(Change::Goal(input));
     }
 
@@ -181,7 +190,7 @@ impl Studio {
             return card;
         }
         let c = self.data.colors;
-        let words = "Goes on, turn after turn, until this is done";
+        let words = "Keep going until the goal is reached";
         card.child(
             Self::strip(pane.number)
                 .child(Icon::Goal.draw(15., c.signal))
@@ -194,7 +203,7 @@ impl Studio {
                         .shrink()
                         .min_w(0.),
                 )
-                .child(self.goal_switches(pane.target.thread, self.data.goal_rules)),
+                .child(self.goal_button(pane.number)),
         )
     }
 
@@ -202,7 +211,7 @@ impl Studio {
         row()
             .key(format!("pane-{n}/goal"))
             .w_full()
-            .min_h(30.)
+            .h(28.)
             .px(4.)
             .gap(8.)
             .center_y()
@@ -215,21 +224,30 @@ impl Studio {
             help.push_str("\n\n");
             help.push_str(&goal.note);
         }
-        col()
+        row()
+            .center_y()
             .key(format!("pane-{n}/goal-text"))
             .grow(1.)
             .shrink()
             .min_w(0.)
-            .gap(1.)
+            .gap(8.)
             .help(help)
             .child(
                 text(goal.wanted.lines().next().unwrap_or_default().to_owned())
                     .font(LABEL)
                     .color(c.text)
+                    .grow(1.)
+                    .min_w(0.)
+                    .shrink()
                     .truncate(),
             )
             .child(
                 text(self.goal_standing(goal))
+                    .max_w(if self.places.fits(n, 480.) {
+                        200.
+                    } else {
+                        106.
+                    })
                     .font(CAPTION)
                     .color(c.muted)
                     .truncate(),
@@ -239,7 +257,6 @@ impl Studio {
     fn goal_row(&self, n: u8, goal: &Goal) -> El {
         let c = self.data.colors;
         let id = goal.thread;
-        let over = goal.state != State::Active;
         let ink = match goal.state {
             State::Active | State::Reached => c.signal,
             State::Paused => c.muted,
@@ -251,13 +268,16 @@ impl Studio {
             Icon::Goal
         };
         let mut strip = Self::strip(n)
-            .min_h(38.)
             .child(mark.draw(15., ink))
             .child(self.goal_text(n, goal));
-        if goal.state != State::Reached {
-            strip = strip
-                .child(self.edit_permission(n, goal))
-                .child(self.goal_switches(Some(id), goal.rules));
+        if goal.state == State::Reached {
+            return strip.child(small(
+                format!("goal-end-{id}"),
+                "Put away",
+                Icon::X,
+                c,
+                Action::Goal(Input::End(id)),
+            ));
         }
         let act = |input| Action::Goal(input);
         if goal.state == State::Active && goal.rules.can_pause {
@@ -276,34 +296,115 @@ impl Studio {
                 act(Input::Resume(id)),
             ));
         }
-        let words = if over { "Put away" } else { "End the goal" };
-        let key = format!("goal-end-{id}");
-        strip.child(small(key, words, Icon::X, c, act(Input::End(id))))
+        strip.child(self.goal_button(n))
     }
 
-    fn edit_permission(&self, n: u8, goal: &Goal) -> El {
+    fn goal_button(&self, n: u8) -> El {
+        small(
+            format!("pane-{n}/goal-options"),
+            "Goal options",
+            Icon::Sliders,
+            self.data.colors,
+            Action::InPane(n, PaneAction::GoalOptions),
+        )
+    }
+
+    fn menu_target(&self) -> Option<Menu> {
+        let pane = &self.active;
+        if let Some(goal) = pane.target.thread.and_then(|id| self.data.goals.get(&id)) {
+            return (goal.state != State::Reached)
+                .then_some(Menu::Current(goal.thread, goal.begun));
+        }
+        asked(&pane.draft.text).map(|_| Menu::Draft(pane.target))
+    }
+
+    pub fn open_goal_menu(&mut self) {
+        self.close_menus();
+        self.goal_menu = self.menu_target();
+    }
+
+    pub fn sync_goal_menu(&mut self) {
+        if self.goal_menu.is_some() && self.goal_menu != self.menu_target() {
+            self.goal_menu = None;
+        }
+    }
+
+    fn dismiss_goal_options(&mut self, tx: &mut Tx) {
+        self.goal_menu = None;
+        self.focus_editor(tx);
+    }
+
+    pub fn goal_options(&self) -> Option<El> {
+        let target = self.goal_menu?;
+        if self.panel.is_some() || Some(target) != self.menu_target() {
+            return None;
+        }
         let c = self.data.colors;
-        let on = goal.can_edit;
-        let label = "Can edit goal";
+        let mut menu = c
+            .popover(col().key("goal-menu").w(204.).padding(5.))
+            .role("dialog")
+            .label("Goal options")
+            // Consume Escape before the window can interpret it as Stop.
+            .on_escape(Self::dismiss_goal_options)
+            .modal_tx(true, Self::dismiss_goal_options);
+        menu = match target {
+            Menu::Draft(_) => {
+                menu.child(self.goal_switches(self.active.target.thread, self.data.goal_rules))
+            }
+            Menu::Current(id, begun) => {
+                let goal = self.data.goals.get(&id)?;
+                let edit = self.goal_switch(
+                    format!("goal-edit-{id}"),
+                    (
+                        "Can edit goal",
+                        "Let the agent revise this goal. Editing starts off for each new goal.",
+                    ),
+                    goal.can_edit,
+                    Input::Editing(id, begun, !goal.can_edit),
+                );
+                let end = button(
+                    format!("goal-end-{id}"),
+                    "End goal",
+                    c,
+                    Action::Goal(Input::End(id)),
+                )
+                .w_full()
+                .help("Stop future turns for this goal")
+                .child(text("End goal").font(LABEL).color(c.text).grow(1.))
+                .child(Icon::X.draw(15., c.muted));
+                menu.child(self.goal_switches(Some(id), goal.rules))
+                    .child(edit)
+                    .child(el().w_full().h(1.).fill(c.line))
+                    .child(end)
+            }
+        };
+        Some(self.attach(
+            menu,
+            format!("pane-{}/goal-options", self.active.number),
+            (Side::Top, Align::Center, 6.),
+        ))
+    }
+
+    fn goal_switch(
+        &self,
+        key: String,
+        (label, help): (&'static str, &'static str),
+        on: bool,
+        input: Input,
+    ) -> El {
+        let c = self.data.colors;
         button(
-            format!("goal-edit-{}", goal.thread),
+            key,
             format!("{label}, {}", if on { "on" } else { "off" }),
             c,
-            Action::Goal(Input::Editing(goal.thread, goal.begun, !on)),
+            Action::Goal(input),
         )
         .role("switch")
-        .h(26.)
-        .px(5.)
-        .gap(5.)
-        .help("Allow the agent to revise this goal's text. A new goal starts with editing off.")
-        .child(if self.places.fits(n, 560.) {
-            text(label)
-                .font(CAPTION)
-                .color(if on { c.text } else { c.muted })
-        } else {
-            Icon::Edit.draw(14., if on { c.text } else { c.muted })
-        })
-        .child(row().w(27.).h(16.).center().child(switch(c, on).scale(0.8)))
+        .w_full()
+        .disabled(self.pending.write)
+        .help(help)
+        .child(text(label).font(LABEL).color(c.text).grow(1.))
+        .child(switch(c, on))
     }
 
     /// Where a goal stands, in a few words.
@@ -329,49 +430,38 @@ impl Studio {
 
     /// The two things that may stop a goal before it is reached.
     fn goal_switches(&self, thread: Option<i64>, rules: Rules) -> El {
-        let c = self.data.colors;
         let id = thread.unwrap_or_default();
-        let option = |key: &str, label: &'static str, on: bool, help: &'static str, next: Rules| {
-            button(
-                format!("goal-{key}-{id}"),
-                format!("{label}, {}", if on { "on" } else { "off" }),
-                c,
-                Action::Goal(Input::Rules(thread, next)),
-            )
-            .role("switch")
-            .h(26.)
-            .px(5.)
-            .gap(5.)
-            .help(help)
-            .child(
-                text(label)
-                    .font(CAPTION)
-                    .color(if on { c.text } else { c.muted }),
-            )
-            .child(row().w(27.).h(16.).center().child(switch(c, on).scale(0.8)))
-        };
-        row()
-            .center_y()
-            .gap(6.)
-            .child(option(
-                "pausing",
-                "Can pause",
+        col()
+            .w_full()
+            .child(self.goal_switch(
+                format!("goal-pausing-{id}"),
+                (
+                    "Can pause",
+                    "When off, the goal retries after errors and limits. Stop always pauses it.",
+                ),
                 rules.can_pause,
-                "When off, the goal retries after errors and limits. Stop always pauses it.",
-                Rules {
-                    can_pause: !rules.can_pause,
-                    ..rules
-                },
+                Input::Rules(
+                    thread,
+                    Rules {
+                        can_pause: !rules.can_pause,
+                        ..rules
+                    },
+                ),
             ))
-            .child(option(
-                "giving-up",
-                "Can give up",
+            .child(self.goal_switch(
+                format!("goal-giving-up-{id}"),
+                (
+                    "Can give up",
+                    "When off, the agent keeps trying even if it believes the goal is unreachable.",
+                ),
                 rules.can_give_up,
-                "Off: the agent keeps trying, even when it thinks this cannot be done",
-                Rules {
-                    can_give_up: !rules.can_give_up,
-                    ..rules
-                },
+                Input::Rules(
+                    thread,
+                    Rules {
+                        can_give_up: !rules.can_give_up,
+                        ..rules
+                    },
+                ),
             ))
     }
 

@@ -32,6 +32,16 @@ pub struct Attachment {
     /// What names it inside the message.
     #[serde(skip)]
     pub reference: String,
+    #[serde(skip)]
+    pub(crate) local: bool,
+}
+
+impl Attachment {
+    /// Only local snapshots can travel with a new version of a prompt.
+    #[must_use]
+    pub fn editable(&self) -> bool {
+        self.available && self.local
+    }
 }
 
 pub(super) struct Files(HashMap<String, PathBuf>);
@@ -225,7 +235,7 @@ impl Store {
 
     pub(crate) fn stored_files(db: &Connection, message: i64) -> Result<Vec<Attachment>> {
         let mut stmt = db.prepare_cached(
-            "SELECT id,name,mime,bytes,content IS NOT NULL,source FROM attachments WHERE message=? ORDER BY id LIMIT ?",
+            "SELECT id,name,mime,bytes,content IS NOT NULL,source FROM current_attachments WHERE message=? ORDER BY id LIMIT ?",
         )?;
         Ok(stmt
             .query_map(params![message, MAX_FILES], |r| {
@@ -236,6 +246,7 @@ impl Store {
                     mime: r.get(2)?,
                     bytes: r.get(3)?,
                     available: r.get(4)?,
+                    local: r.get::<_, String>(5)?.starts_with("tasto:"),
                     reference: r
                         .get::<_, String>(5)?
                         .trim_start_matches("tasto:")
@@ -249,11 +260,11 @@ impl Store {
     /// # Errors
     /// Requires archived bytes.
     pub fn attachment_content(&self, id: i64) -> Result<Vec<u8>> {
-        let data: Option<Vec<u8>> =
-            self.db()?
-                .query_row("SELECT content FROM attachments WHERE id=?", [id], |row| {
-                    row.get(0)
-                })?;
+        let data: Option<Vec<u8>> = self.db()?.query_row(
+            "SELECT content FROM current_attachments WHERE id=?",
+            [id],
+            |row| row.get(0),
+        )?;
         data.ok_or_else(|| {
             Error::Invalid("File unavailable. Import with --archive to include files".into())
         })

@@ -76,9 +76,19 @@ impl Attachment {
             ("OMARCHYCODE_THREAD", self.thread.to_string()),
             ("PBRAINCODE_HOME", self.data.to_string_lossy().into_owned()),
         ];
-        // Some clients start servers with a minimal environment. Pass only
-        // the session addresses needed by the keyring and approval dialogs.
+        // Minimal clients need the same user, history paths and desktop session.
         for key in [
+            "USER",
+            "LOGNAME",
+            "XDG_DATA_HOME",
+            "ATUIN_CONFIG_DIR",
+            "XDG_CONFIG_HOME",
+            "SHELL",
+            "HISTFILE",
+            "ZDOTDIR",
+            "COZYCODE_ATUIN_DB",
+            "COZYCODE_BASH_HISTORY",
+            "COZYCODE_ZSH_HISTORY",
             "DBUS_SESSION_BUS_ADDRESS",
             "XDG_RUNTIME_DIR",
             "WAYLAND_DISPLAY",

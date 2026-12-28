@@ -7,7 +7,7 @@ use std::{
 };
 
 /// Where a picture is looked for, the best one first.
-const PLACES: [&str; 48] = [
+const PLACES: &[&str] = &[
     "favicon.svg",
     "favicon.ico",
     "favicon.png",
@@ -56,15 +56,38 @@ const PLACES: [&str; 48] = [
     "icon.png",
     "logo.svg",
     "logo.png",
+    "public/brand/favicon.svg",
+    "static/brand/favicon.svg",
+    "brand/icons/web/favicon.svg",
+    "brand/logo/icon.svg",
+    "brand/logo/mark.svg",
+    "brand/mark.svg",
+    "brand/icon.svg",
+    "assets/mark.svg",
+    "public/icon.svg",
+    "public/icon.png",
+    "website/images/icon.svg",
+    "site/logo.svg",
+    "docs/mark.svg",
+    "plugin/mark.svg",
+    "extension/icon.svg",
+    "extension/icon.png",
+    "extension/icon-128.png",
+    "extension/static/icon-128.png",
+    "apple-touch-icon.png",
+    "public/apple-touch-icon.png",
+    "Apple/Assets.xcassets/AppIcon.appiconset/iOS.png",
 ];
 /// Pages that may name one.
-const PAGES: [&str; 6] = [
+const PAGES: &[&str] = &[
     "index.html",
     "public/index.html",
     "src/index.html",
     "web/index.html",
     "app/root.tsx",
     "src/routes/__root.tsx",
+    "templates/base.html",
+    "site/templates/base.html",
 ];
 const PICTURE: u64 = 2 * 1024 * 1024;
 const PAGE: u64 = 256 * 1024;
@@ -150,8 +173,11 @@ fn links(page: &str) -> Vec<PathBuf> {
         .filter_map(|tag| attribute(tag, "href"))
         .filter(|href| !href.contains(':') && !href.starts_with("//"))
         .filter_map(|href| href.split(['?', '#']).next())
-        .map(|href| PathBuf::from(href.trim_start_matches(['/', '.'])))
-        .filter(|path| path.components().all(|c| matches!(c, Component::Normal(_))))
+        .map(|href| PathBuf::from(href.trim_start_matches('/')))
+        .filter(|path| {
+            path.components()
+                .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+        })
         .collect()
 }
 
@@ -167,11 +193,38 @@ fn linked(root: &Path) -> Option<Vec<u8>> {
     PAGES.iter().find_map(|page| {
         let bytes = read(root, Path::new(page), PAGE)?;
         let beside = Path::new(page).parent().unwrap_or(Path::new(""));
+        let base = if beside.ends_with("templates") {
+            beside.parent().unwrap_or(beside)
+        } else {
+            beside
+        };
         links(&String::from_utf8_lossy(&bytes))
             .iter()
-            .flat_map(|link| [Path::new("public").join(link), beside.join(link)])
+            .flat_map(|link| {
+                [
+                    Path::new("public").join(link),
+                    beside.join(link),
+                    base.join("static").join(link),
+                ]
+            })
             .find_map(|path| picture(root, &path))
     })
+}
+
+// Match the checkout's own name, never a dependency or the first image in a tree.
+fn named(root: &Path) -> Option<Vec<u8>> {
+    let name = root.file_name()?.to_str()?;
+    [
+        format!("{name}.svg"),
+        format!("Brand/{name}-Mark.svg"),
+        format!("brand/{name}.svg"),
+        format!("assets/branding/{name}.png"),
+        format!("assets/branding/{name}.svg"),
+        format!("host/{name}.svg"),
+        format!("packaging/{name}.svg"),
+    ]
+    .iter()
+    .find_map(|path| picture(root, Path::new(path)))
 }
 
 /// The project's own icon as an image file's bytes, when it has one.
@@ -182,6 +235,7 @@ pub fn find(root: &str) -> Option<Vec<u8>> {
         .iter()
         .find_map(|place| picture(&root, Path::new(place)))
         .or_else(|| linked(&root))
+        .or_else(|| named(&root))
 }
 
 #[cfg(test)]
@@ -224,6 +278,52 @@ mod tests {
         }
         fs::write(dir.path().join("index.html"), page("/art/mark.svg?v=2"))?;
         assert_eq!(find(&text).as_deref(), Some(b"mark".as_slice()));
+        Ok(())
+    }
+
+    #[test]
+    fn discovers_project_art_without_searching_unrelated_checkouts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("Bird");
+        let text = root.to_string_lossy();
+        fs::create_dir_all(root.join("vendor/demo"))?;
+        fs::write(root.join("vendor/demo/icon.svg"), "demo")?;
+        assert_eq!(find(&text), None);
+        for path in [
+            "Brand/Bird-Mark.svg",
+            "Bird.svg",
+            "assets/branding/Bird.png",
+            "public/brand/favicon.svg",
+            "extension/static/icon-128.png",
+            "plugin/mark.svg",
+            "docs/mark.svg",
+        ] {
+            let file = root.join(path);
+            if let Some(parent) = file.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&file, path)?;
+            assert_eq!(find(&text).as_deref(), Some(path.as_bytes()));
+            fs::remove_file(file)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_a_site_template_icon_without_rewriting_parent_paths() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::create_dir_all(root.join("site/templates"))?;
+        fs::create_dir_all(root.join("site/static/imgs"))?;
+        fs::write(root.join("site/static/imgs/me.webp"), "me")?;
+        let page = root.join("site/templates/base.html");
+        fs::write(&page, "<link rel='icon' href='../imgs/me.webp'>")?;
+        assert_eq!(find(&root.to_string_lossy()), None);
+        fs::write(&page, "<link rel='icon' href='/imgs/me.webp'>")?;
+        assert_eq!(
+            find(&root.to_string_lossy()).as_deref(),
+            Some(b"me".as_slice())
+        );
         Ok(())
     }
 

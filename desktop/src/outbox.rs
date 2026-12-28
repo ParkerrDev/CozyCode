@@ -499,23 +499,28 @@ impl Studio {
         true
     }
 
-    /// Ctrl Shift Enter: what is written, or what waits first, goes out now.
+    /// Send the draft first. An empty prompt targets the first waiting message.
     pub fn send_now(&mut self, tx: &mut Tx) {
         if self.pending.write || self.panel.is_some() || self.waits_for_files(true) {
             return;
         }
-        let before = self.active.queue.items.len();
-        if self.active.composing() {
+        let item = if self.active.composing() {
+            let before = self.active.queue.items.len();
             self.submit();
-            if self.active.queue.items.len() <= before {
+            // A rejected or deferred draft must never promote another message.
+            self.active.queue.items.get(before)
+        } else {
+            let queue = &self.active.queue;
+            if queue.urgent {
                 return;
             }
-        }
-        let queue = &self.active.queue;
-        let item = if queue.items.len() > before {
-            queue.items.back()
-        } else {
-            queue.items.front()
+            let first = queue.items.front();
+            if first.is_some_and(|item| item.doubt.is_some()) {
+                self.note =
+                    Some("Check whether the first message arrived before sending again.".into());
+                return;
+            }
+            first
         };
         if let (Some(id), Some(tag)) = (self.active.target.thread, item.map(|item| item.tag)) {
             self.queue_input(id, tag, Input::Now, tx);

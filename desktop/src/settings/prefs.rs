@@ -85,6 +85,7 @@ pub struct Prefs {
     pub code_font: Option<String>,
     pub wrap: bool,
     pub send_multiline: bool,
+    pub send_now_first: bool,
     /// Whether `/` offers skills too. `$` always does.
     pub skills_in_slash: bool,
     pub open_at_last: bool,
@@ -131,6 +132,7 @@ impl Default for Prefs {
             code_font: None,
             wrap: true,
             send_multiline: false,
+            send_now_first: false,
             skills_in_slash: true,
             open_at_last: false,
             calls: Calls::All,

@@ -2,6 +2,11 @@
 //! hard the computer works, and what they say to each other. Agents talk in
 //! rooms of their own, one for each project and one for everyone. The person
 //! can read and write there, and nothing of it lands in a thread.
+mod inventory;
+mod shell;
+#[cfg(target_os = "linux")]
+pub(crate) use shell::name as command_name;
+mod snapshot;
 #[cfg(test)]
 mod tests;
 
@@ -69,6 +74,9 @@ pub struct Peer {
     /// Files it changed in this turn, newest first.
     pub files: Vec<String>,
     pub commands: Vec<Command>,
+    /// What the provider reports when a process cannot be attributed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub active_tools: Vec<String>,
     /// It measures until then and asked for quiet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet: Option<(i64, String)>,
@@ -116,6 +124,34 @@ fn files(db: &Connection, thread: i64, turn: &str) -> Result<Vec<String>> {
     Ok(found)
 }
 
+fn active_tools(db: &Connection, thread: i64, turn: &str) -> Result<Vec<String>> {
+    let mut stmt = db.prepare_cached(
+        "SELECT a.title,substr(coalesce(nullif(b.input,''),d.detail,''),1,4096)
+         FROM activity a LEFT JOIN tool_details d ON d.activity=a.id
+         LEFT JOIN tool_bodies b ON b.activity=a.id
+         WHERE a.thread=? AND a.source GLOB ? AND a.kind='tool_call'
+         AND a.status='interrupted' ORDER BY a.id DESC LIMIT 4",
+    )?;
+    let rows = stmt.query_map(params![thread, format!("local:{turn}:*")], |r| {
+        let tool: String = r.get(0)?;
+        let word = match tool.to_ascii_lowercase().as_str() {
+            "shell" | "bash" | "exec_command" | "terminal" | "run command" => {
+                shell::name(&r.get::<_, String>(1)?).unwrap_or_else(|| "shell".into())
+            }
+            _ => tool,
+        };
+        Ok(word)
+    })?;
+    Ok(rows
+        .flatten()
+        .filter(|s| {
+            s.len() <= 64
+                && s.split(' ')
+                    .all(|word| word == "(release)" || inventory::valid(word))
+        })
+        .collect())
+}
+
 /// Everyone at work, without the thread that asks.
 fn peers(db: &Connection, but: Option<i64>, commands: &[Command]) -> Result<Vec<Peer>> {
     let mut all = db.prepare(
@@ -160,6 +196,9 @@ fn peers(db: &Connection, but: Option<i64>, commands: &[Command]) -> Result<Vec<
                 .filter(|c| c.thread == peer.thread)
                 .cloned()
                 .collect();
+            if peer.commands.is_empty() {
+                peer.active_tools = active_tools(db, peer.thread, &turn)?;
+            }
             Ok(peer)
         })
         .collect()
@@ -196,9 +235,18 @@ fn written(out: &mut String, peer: &Peer, near: bool) {
     if near && !peer.files.is_empty() {
         let _ = write!(out, "; changed {}", peer.files.join(", "));
     }
+    if !peer.active_tools.is_empty() {
+        let _ = write!(out, "; active tools {}", peer.active_tools.join(", "));
+    }
     for command in peer.commands.iter().take(4) {
         let time = span(i64::try_from(command.seconds).unwrap_or(i64::MAX));
         let _ = write!(out, "; runs {} for {time}", command.name);
+        if command.paused {
+            out.push_str(" (paused)");
+        }
+        if command.memory_gb >= 0.1 {
+            let _ = write!(out, " ({} GB)", command.memory_gb);
+        }
         if command.cpu_percent >= 1. {
             let _ = write!(out, " at {}% of the processor", command.cpu_percent);
         }
@@ -213,11 +261,26 @@ fn written(out: &mut String, peer: &Peer, near: bool) {
     }
 }
 
+fn leftovers(out: &mut String, commands: &[Command]) {
+    for left in commands.iter().filter(|c| c.left_behind).take(4) {
+        let time = span(i64::try_from(left.seconds).unwrap_or(i64::MAX));
+        let _ = write!(
+            out,
+            "\n- left running by thread {}, whose turn is over: {} for {time}",
+            left.thread, left.name
+        );
+    }
+}
+
 fn pressure(out: &mut String, now: Strain) {
-    let word = if now.heavy() { "under strain" } else { "fine" };
+    let word = if now.heavy() {
+        "under strain"
+    } else {
+        "normal"
+    };
     let _ = write!(
         out,
-        "\nComputer: {word}, processor load {:.0}%, {} of {} GB memory free.",
+        "\nComputer: {word}, one-minute load {:.0}% of CPU capacity, {} of {} GB memory available.",
         now.load * 100.,
         now.free_gb,
         now.total_gb
@@ -326,7 +389,7 @@ fn scratch_note(days: i64) -> String {
 }
 
 /// What a turn starts with, for an agent that has our tools.
-pub(crate) fn brief(db: &Connection, thread: i64, commands: &[Command]) -> Result<Option<String>> {
+fn brief(db: &Connection, thread: i64, commands: &[Command], connected: bool) -> Result<String> {
     let mut out = scratch_note(Switch::ScratchDays.read(db)?);
     if Switch::Aware.on(db)? {
         let project: i64 =
@@ -347,8 +410,12 @@ pub(crate) fn brief(db: &Connection, thread: i64, commands: &[Command]) -> Resul
         for peer in &peers {
             written(&mut out, peer, peer.project == project);
         }
-        if let Some(now) = strain().filter(|now| now.heavy() || !peers.is_empty()) {
+        leftovers(&mut out, commands);
+        if let Some(now) = strain() {
             pressure(&mut out, now);
+        }
+        if !connected {
+            return Ok(out);
         }
         let (new, gone) = unheard(db, thread)?;
         if !new.is_empty() {
@@ -364,7 +431,7 @@ pub(crate) fn brief(db: &Connection, thread: i64, commands: &[Command]) -> Resul
             );
         }
     }
-    Ok(Some(format!("<around-you>\n{out}\n</around-you>")))
+    Ok(out)
 }
 
 /// Take a turn's quiet time away with the turn.
@@ -454,16 +521,12 @@ impl Store {
         for peer in &peers {
             written(&mut out, peer, Some(peer.project) == project);
         }
-        for left in commands.iter().filter(|c| c.left_behind) {
-            let time = span(i64::try_from(left.seconds).unwrap_or(i64::MAX));
-            let _ = write!(
-                out,
-                "\n- left running by thread {}, whose turn is over: {} for {time}",
-                left.thread, left.name
-            );
-        }
+        leftovers(&mut out, &commands);
         if let Some(now) = strain() {
             pressure(&mut out, now);
+        }
+        if let Some(id) = thread {
+            self.observations(&mut out, &db, id)?;
         }
         Ok(out)
     }

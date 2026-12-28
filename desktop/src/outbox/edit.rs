@@ -67,9 +67,9 @@ impl Studio {
             .home(thread)
             .and_then(|p| p.queue.items.iter().find(|item| item.tag == tag))
             .context(GONE)
-            .and_then(|item| body(item).map(str::to_owned));
+            .and_then(|item| body(item).map(|text| (text.to_owned(), item.files.clone())));
         match found {
-            Ok(text) => self.edit_in_place(What::Queued(thread, tag), text, tx),
+            Ok((text, files)) => self.edit_in_place(What::Queued(thread, tag), text, files, tx),
             Err(error) => self.note = Some(error.to_string()),
         }
     }
@@ -85,21 +85,30 @@ impl Studio {
         draft: &str,
         target: Option<omarchycode::DeliveryTarget>,
     ) -> Result<()> {
+        let files = self
+            .inplace
+            .as_ref()
+            .filter(|e| e.what == What::Queued(thread, tag))
+            .context(GONE)?
+            .files
+            .selected
+            .clone();
         let item = self
             .home_mut(thread)
             .and_then(|p| p.queue.item_mut(tag))
             .context(GONE)?;
         // Save alone never changes the authorized destination.
         let new = revised(item, draft)?;
-        let previous = item.delivery.clone();
+        let previous = item.clone();
+        item.files = files;
+        item.empty_draft = None;
         if let Some(target) = target {
             item.delivery = Some(target);
         }
-        let old = std::mem::replace(&mut item.prompt, new);
+        item.prompt = new;
         if let Err(error) = self.save_workspace() {
             if let Some(item) = self.home_mut(thread).and_then(|p| p.queue.item_mut(tag)) {
-                item.prompt = old;
-                item.delivery = previous;
+                *item = previous;
             }
             return Err(error.context("Could not save. Your edit is still here."));
         }

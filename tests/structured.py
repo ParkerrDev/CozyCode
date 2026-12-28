@@ -29,7 +29,9 @@ def shell():
     assert args==['rpc','--ask','--quiet','--model','local/test']
     req=json.loads(input())
     assert req['version']==1 and req['op']=='turn' and req['model']=='local/test'
-    assert req['text']==mode and bool(req['id'])
+    prompt, _, context = req['text'].partition('\n\n<around-you>')
+    assert prompt==mode and bool(req['id'])
+    assert 'Working disk' in context and 'cozycode around' in context
     if mode=='resume':
         assert req['session']=='private'
     elif mode in ('fresh','after-edit','recover'):
@@ -39,6 +41,10 @@ def shell():
         print(json.dumps(dict(version=1,id='invalid' if mode=='wrong' else req['id'],type=kind,**data)),flush=True)
 
     emit('start',session='private',model='local/test')
+    assert req['inspect']
+    emit('model_input',items=[dict(name='system',body='Test system prompt'),
+                              dict(name='user',body=req['text']),
+                              dict(name='Tool definitions',body='[]')])
     emit('progress',message='reading')
     emit('tool',name='read',brief='fixture')
     emit('tool_done',name='read',failed=False,lines=1)
@@ -90,6 +96,11 @@ def exercise(app, root, old):
         assert cli('send',tid,case)=='final '+case
         answer=json.loads(cli('messages',tid))[-1]
         assert answer['body']=='final '+case
+        path = root/'data'/'work'/tid/'.cozycode-input.json'
+        parts = json.loads(path.read_text())['parts']
+        assert parts[0] == dict(name='System prompt', body='Test system prompt')
+        assert parts[-1] == dict(name='Tool definitions', body='[]')
+        assert any(case in p['body'] for p in parts)
         if case=='resume':
             cli('edit',str(answer['id']),'edited')
     assert json.loads(cli('shell-usage',tid))==dict(input=20,output=4,cached=3,window=512,budget=80)

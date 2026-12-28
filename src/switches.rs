@@ -6,6 +6,10 @@ use rusqlite::{Connection, OptionalExtension};
 pub enum Switch {
     /// Agents are told who else works and hear what the others say.
     Aware,
+    Suggestions,
+    Capture,
+    /// Share recent, summarized shell commands on eligible turns.
+    ShellHistory,
     /// Agents and what they start give way to everything else.
     Gentle,
     /// Days a thread's scratch folder stays after its last turn. Below zero
@@ -20,8 +24,11 @@ pub enum Switch {
 }
 
 impl Switch {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
+        Self::Capture,
+        Self::Suggestions,
         Self::Aware,
+        Self::ShellHistory,
         Self::Gentle,
         Self::ScratchDays,
         Self::BuildDays,
@@ -31,7 +38,10 @@ impl Switch {
 
     fn stored(self) -> (&'static str, i64) {
         match self {
+            Self::Capture => ("capture-input", 1),
+            Self::Suggestions => ("prompt-suggestions", 1),
             Self::Aware => ("aware", 1),
+            Self::ShellHistory => ("shell-history", 0),
             Self::Gentle => ("gentle", 1),
             Self::ScratchDays => ("scratch-days", 3),
             Self::BuildDays => ("build-days", 0),

@@ -158,19 +158,7 @@ impl Studio {
         } else {
             "Not sent"
         };
-        let (label, help) = if doubtful {
-            ("Send again", "Sends it a second time if it did arrive")
-        } else {
-            ("Send now", "Stops the agent and sends this instead")
-        };
-        let send = button(key("now"), label, c, op(Input::Now))
-            .h(24.)
-            .px(8.)
-            .gap(5.)
-            .radius(c.soft(8.))
-            .help(help)
-            .child(Icon::Up.draw(12., c.accent))
-            .child(text(label).font(LABEL).color(c.accent));
+        let send = self.queued_send(id, at, tag, doubtful);
         row()
             .center_y()
             .h(26.)
@@ -181,5 +169,43 @@ impl Studio {
             .child(text(state).font(CAPTION).color(c.muted))
             .children(leave)
             .children((!sending).then_some(send))
+    }
+
+    fn queued_send(&self, id: i64, at: usize, tag: super::Tag, doubtful: bool) -> El {
+        let c = self.data.colors;
+        let (label, help) = if doubtful {
+            ("Send again", "Sends it a second time if it did arrive")
+        } else {
+            ("Send now", "Stops the current reply and sends this message")
+        };
+        let button = button(
+            format!("queued-{tag}-now"),
+            label,
+            c,
+            Action::Queue(id, tag, Input::Now),
+        )
+        .h(24.)
+        .px(8.)
+        .gap(5.)
+        .radius(c.soft(8.))
+        .help(help)
+        .child(Icon::Up.draw(12., c.accent))
+        .child(text(label).font(LABEL).color(c.accent));
+        let pane = &self.active;
+        if at != 0
+            || doubtful
+            || pane.target.thread != Some(id)
+            || pane.composing()
+            || !pane.incoming.is_empty()
+        {
+            return button;
+        }
+        let shortcut = crate::keys::parts(self.send_keys(pane.number).alternate()).join("+");
+        let button = button.help(format!("{help} ({shortcut})"));
+        if self.places.fits(pane.number, 460.) {
+            button.child(text(shortcut).font(CAPTION).color(c.muted))
+        } else {
+            button
+        }
     }
 }

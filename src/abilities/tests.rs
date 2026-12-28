@@ -221,3 +221,20 @@ fn changes_to_a_skill_or_a_server_invalidate_an_open_catalog() -> Result<()> {
     assert_ne!(changed, stamp());
     Ok(())
 }
+
+#[test]
+fn provider_duplicates_keep_the_first_dispatch_target() {
+    let mut first = skill("notes");
+    first.origin = Origin::Project;
+    let mut list = super::Abilities {
+        skills: vec![first.clone(), skill("notes"), skill("Other")],
+        ..Default::default()
+    };
+    list.identify();
+    assert_eq!(list.skills.len(), 2);
+    assert_eq!(list.skills.first(), Some(&first));
+    assert_eq!(
+        list.sources.get("notes").map(String::as_str),
+        Some("Project")
+    );
+}

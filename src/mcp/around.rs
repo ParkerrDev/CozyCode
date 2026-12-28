@@ -28,7 +28,21 @@ pub(super) struct Quiet {
     reason: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct View {
+    view: Option<String>,
+}
+
 impl Server<'_> {
+    pub(super) fn view(&self, args: &View) -> Result<Value> {
+        let view = args.view.as_deref().unwrap_or("overview");
+        if self.here.is_none() && view == "overview" {
+            return self.around();
+        }
+        self.store.awareness(self.thread(None)?, view)
+    }
+
     fn chat_room(&self, everyone: bool) -> Result<Room> {
         match self.here {
             Some(thread) if !everyone => {

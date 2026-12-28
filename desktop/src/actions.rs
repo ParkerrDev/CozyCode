@@ -286,9 +286,6 @@ impl Studio {
     }
 
     pub fn actions_view(&self, width: f32, frame: crate::frame::Frame) -> El {
-        if self.panel == Some(crate::Panel::Skills) {
-            return self.skills_view(width, frame);
-        }
         if !self.library_ui.page_mode {
             return self.action_menu();
         }
@@ -852,7 +849,7 @@ impl Studio {
         if let Use::Shell(input) = op {
             return self.shell_input(input, tx);
         }
-        if self.panel == Some(crate::Panel::Skills) {
+        if self.project_skills_open() {
             return self.use_skill(op);
         }
         if self.panel != Some(crate::Panel::Actions) {

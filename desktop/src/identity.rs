@@ -51,3 +51,30 @@ pub fn monogram(name: &str, size: f32, c: Colors) -> El {
 pub fn tone(name: &str, c: Colors) -> rune::Color {
     marks::readable(marks::hue(name), c.dark())
 }
+
+/// Keep initials legible at thread size when a checkout has no artwork.
+pub fn project_initials(name: &str, size: f32, c: Colors) -> El {
+    let letters = marks::initials(name, size);
+    let scale = if letters.chars().count() == 1 {
+        0.70
+    } else {
+        0.50
+    };
+    let ink = if c.dark() {
+        rune::Color::WHITE
+    } else {
+        rune::Color::BLACK
+    };
+    rune::el()
+        .w(size)
+        .h(size)
+        .radius(c.soft(size * 0.25))
+        .fill(marks::hue(name).alpha(0.24))
+        .center()
+        .child(
+            rune::text(letters)
+                .font(rune::TextStyle::new(size * scale, 700.))
+                .color(ink)
+                .truncate(),
+        )
+}

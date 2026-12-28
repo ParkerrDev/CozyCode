@@ -65,13 +65,26 @@ fn symbol(shop: Shop) -> Icon {
 }
 
 impl Studio {
+    pub(crate) fn browse_tools(&mut self, servers: bool, tx: &mut Tx) {
+        self.open_market();
+        self.market.find.clear();
+        let shop = if servers { Shop::Servers } else { Shop::Skills };
+        self.select_shop(shop);
+        tx.focus("market-find", false);
+    }
+
     pub fn market_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
             Input::Shop(shop) => {
-                self.market.shop = shop;
-                self.market.offers.clear();
-                self.market.error = None;
-                self.leave_offer();
+                if self.panel == Some(Panel::Market) && matches!(shop, Shop::Skills | Shop::Servers)
+                {
+                    self.go_to_section(Page::Skills, tx);
+                    self.insight_input(
+                        crate::insight::Input::Show(crate::insight::Tab::Market),
+                        tx,
+                    );
+                }
+                self.select_shop(shop);
             }
             Input::Back => self.leave_offer(),
             Input::File(at) => {
@@ -88,6 +101,14 @@ impl Studio {
         }
     }
 
+    fn select_shop(&mut self, shop: Shop) {
+        self.market.shop = shop;
+        self.market.asked = None;
+        self.market.offers.clear();
+        self.market.error = None;
+        self.leave_offer();
+    }
+
     fn leave_offer(&mut self) {
         self.market.offer = None;
         self.market.ready = None;
@@ -96,7 +117,8 @@ impl Studio {
 
     /// Goes from one offer back to the list. True when one was open.
     pub fn back_out_of_market(&mut self) -> bool {
-        let open = self.panel == Some(Panel::Market) && self.market.offer.is_some();
+        let open = (self.panel == Some(Panel::Market) || self.tools_market_open())
+            && self.market.offer.is_some();
         if open {
             self.leave_offer();
         }
@@ -105,6 +127,11 @@ impl Studio {
 
     pub fn open_market(&mut self) {
         self.leave_offer();
+        if self.panel == Some(Panel::Market)
+            && matches!(self.market.shop, Shop::Skills | Shop::Servers)
+        {
+            *self.market = State::default();
+        }
         // What was added or removed since shows right away.
         self.market.asked = None;
     }
@@ -166,18 +193,34 @@ impl Studio {
         self.read_extensions();
         match shop {
             // It is off until the person turns it on, which is right there.
-            Shop::Extensions | Shop::Servers => {
-                self.show(Panel::Settings, tx);
-                self.set_section(Page::Extensions);
+            Shop::Extensions => {
+                self.go_to_section(Page::Extensions, tx);
                 self.note = Some(format!("Added {name}. Turn it on here."));
             }
-            _ => self.note = Some(format!("Added {name}.")),
+            Shop::Servers => {
+                if self.tools_market_open() {
+                    self.insight_input(
+                        crate::insight::Input::Show(crate::insight::Tab::Servers),
+                        tx,
+                    );
+                }
+                self.note = Some(format!("Added {name}. Enable it in Skills & MCP."));
+            }
+            Shop::Skills => {
+                self.reload_catalogs(tx);
+                if self.tools_market_open() {
+                    self.set_section(Page::Skills);
+                }
+                self.note = Some(format!("Added {name}."));
+            }
+            Shop::Actions => self.note = Some(format!("Added {name}.")),
         }
     }
 
     /// Reads the shop once the person stops typing.
     pub fn poll_market(&mut self, tx: &mut Tx) {
-        if self.panel != Some(Panel::Market) || self.worker.is_none() {
+        if (self.panel != Some(Panel::Market) && !self.tools_market_open()) || self.worker.is_none()
+        {
             return;
         }
         if self.market.reading || self.market.adding {
@@ -239,6 +282,9 @@ impl Studio {
         }
         let mut tabs = segments("market-shops", c);
         for shop in Shop::ALL {
+            if self.tools_market_open() && !matches!(shop, Shop::Skills | Shop::Servers) {
+                continue;
+            }
             tabs = tabs.child(segment(
                 format!("shop-{shop:?}").to_ascii_lowercase(),
                 shop.title(),

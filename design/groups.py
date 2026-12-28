@@ -228,7 +228,7 @@ OURS = [
         ("Presets by score and cost", "None.", "Sorted by measured scores, cost and limits.", "You asked for it."),
     ]),
     ("models", "scores", "Model scores", "Artificial Analysis and Slopalytics.", "ours", [
-        ("Scores popup and pages", "None.", "Chart popup, with both sites as tabs.", "You asked for it."),
+        ("Scores in Advanced", "None.", "Measured intelligence beside each effort in the picker.", "You asked for it."),
     ]),
     ("panels", "actions", "Actions", "Shared with ActionShell.", "ours", [
         ("Actions page and popup", "Project scripts only.", "Every ActionShell action, run or added to a prompt.", "You asked for it."),

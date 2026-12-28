@@ -2,7 +2,8 @@
 //! one list for both. An action made here goes into its folder, and what is
 //! learned or edited there shows here the next time the list is read.
 pub(crate) mod review;
-pub use review::Feedback;
+mod routing;
+pub use review::{Feedback, original_request};
 
 use crate::{Result, Store, check, rpc::invalid, story::Kind};
 use serde_json::Value;
@@ -285,19 +286,31 @@ impl ActionShell {
         text
     }
 
+    pub(crate) fn descriptions(&self, limit: Duration) -> Result<String> {
+        let (ok, text) = self.ask(&["actions"], limit)?;
+        check(ok, "Could not list actions")?;
+        Ok(text)
+    }
+
+    /// Names only, without installing starters or loading each action.
+    pub(crate) fn names(&self, limit: Duration) -> Result<Vec<String>> {
+        let text = self.descriptions(limit)?;
+        Ok(text
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .filter(|name| *name != "undo")
+            .take(MAX_ACTIONS)
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Every action there is, in `ActionShell`'s order.
     /// # Errors
     /// Returns an error when the command cannot be run or read.
     pub fn list(&self) -> Result<Vec<ShellAction>> {
         self.greet();
-        let (ok, text) = self.ask(&["actions"], QUICK)?;
-        check(ok, "ActionShell could not list its actions.")?;
-        let names: Vec<&str> = text
-            .lines()
-            .filter_map(|line| line.split_whitespace().next())
-            .filter(|name| *name != "undo")
-            .take(MAX_ACTIONS)
-            .collect();
+        let list = self.names(QUICK)?;
+        let names = list.iter().map(String::as_str).collect::<Vec<_>>();
         let own: Vec<String> = parse(&self.own()).into_iter().map(|a| a.name).collect();
         let lanes = names.len().div_ceil(4).max(1);
         let read = |names: &[&str]| -> Vec<ShellAction> {
@@ -376,8 +389,12 @@ impl ActionShell {
         }
         let (ok, text) = self.ask(&["actions", "near", words], QUICK).ok()?;
         let line = text.lines().next().filter(|_| ok)?;
-        let name = line.strip_prefix("sure: ")?.split_whitespace().next()?;
-        (name != "undo").then(|| name.to_owned())
+        let candidate = line.strip_prefix("sure: ")?;
+        let name = candidate.split_whitespace().next()?;
+        if name == "undo" || !routing::supported(name, candidate, words) {
+            return None;
+        }
+        Some(name.to_owned())
     }
 
     /// What these words would do, as the action's name and a title for it.
@@ -385,12 +402,13 @@ impl ActionShell {
     #[must_use]
     pub fn means(&self, words: &str) -> Option<(String, String)> {
         let name = self.sure(words)?;
-        let (_, text) = self.ask(&["plan", "--json", "--", words], QUICK).ok()?;
+        let (ok, text) = self.ask(&["plan", "--json", "--", words], QUICK).ok()?;
+        if !ok {
+            return None;
+        }
         let plan: Value = serde_json::from_str(text.trim()).ok()?;
-        if plan
-            .get("action")
-            .and_then(Value::as_str)
-            .is_some_and(|actual| actual != name)
+        if plan.get("action").and_then(Value::as_str) != Some(&name)
+            || plan.get("ok") == Some(&Value::Bool(false))
         {
             return None;
         }
@@ -452,7 +470,10 @@ impl ActionShell {
 
     fn apply(&self, words: &str, name: &str) -> Result<String> {
         let plan = || {
-            let (_, text) = self.ask(&["plan", "--json", "--", words], QUICK).ok()?;
+            let (ok, text) = self.ask(&["plan", "--json", "--", words], QUICK).ok()?;
+            if !ok {
+                return None;
+            }
             serde_json::from_str::<Value>(text.trim()).ok()
         };
         let initial = plan();
@@ -461,11 +482,17 @@ impl ActionShell {
                 .as_ref()
                 .and_then(|p| p.get("action"))
                 .and_then(Value::as_str)
-                .is_none_or(|actual| actual == name),
+                .is_some_and(|actual| actual == name)
+                && initial.as_ref().and_then(|p| p.get("ok")) != Some(&Value::Bool(false)),
             "The action plan changed.",
         )?;
+        let expected = initial
+            .as_ref()
+            .and_then(|p| p.get("command"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let initial = initial.filter(|p| single_home_call(p, name));
-        let first = self.apply_once(words);
+        let first = self.apply_once(words, name, expected.as_deref());
         if initial.is_none() || !busy(&first) {
             return first;
         }
@@ -476,7 +503,7 @@ impl ActionShell {
             if plan() != initial {
                 return first;
             }
-            let result = self.apply_once(words);
+            let result = self.apply_once(words, name, expected.as_deref());
             if !busy(&result) {
                 return result;
             }
@@ -486,8 +513,15 @@ impl ActionShell {
         ))
     }
 
-    fn apply_once(&self, words: &str) -> Result<String> {
-        let (_, text) = self.ask(&["apply", "--json", "--", words], RUN)?;
+    fn apply_once(&self, words: &str, name: &str, expected: Option<&str>) -> Result<String> {
+        let mut command = self.command(&self.program);
+        command
+            .args(["apply", "--json", "--", words])
+            .env("BS_EXPECT_ACTION", name);
+        if let Some(preview) = expected {
+            command.env("BS_PREVIEW", preview);
+        }
+        let (ok, text) = finish(command, RUN)?;
         let answer: Value = serde_json::from_str(text.trim())
             .map_err(|_| invalid("ActionShell gave no answer that could be read."))?;
         let field = |key: &str| {
@@ -498,7 +532,7 @@ impl ActionShell {
                 .trim()
                 .to_owned()
         };
-        if answer.get("ok").and_then(Value::as_bool) == Some(true) {
+        if ok && answer.get("ok").and_then(Value::as_bool) == Some(true) {
             return Ok(field("said"));
         }
         let why = field("why");
@@ -676,7 +710,7 @@ fn busy(outcome: &Result<String>) -> bool {
 }
 
 /// Run a command to its end, or stop it and everything it started.
-fn finish(mut command: Command, limit: Duration) -> Result<(bool, String)> {
+pub(crate) fn finish(mut command: Command, limit: Duration) -> Result<(bool, String)> {
     let mut child = command
         .process_group(0)
         .stdout(Stdio::piped())
@@ -743,6 +777,7 @@ case "$1 $2" in
 "actions near") [ "$3" = "turn on the Desk lights" ] && echo "sure: light-power  lamp" || echo "nothing close" ;;
 "actions ") cat "$here/seed" "$own" | grep '^[a-z]' ;;
 "actions "*) cat "$here/seed" "$own" | awk -v n="$2" '/^[a-z]/{on=$0==n} on' | grep . ;;
+"plan "*) echo '{"ok":true,"action":"light-power"}' ;;
 "act "*) echo "$@" >> "$here/log"; echo "$2: done" ;;
 "apply "*) echo "$@" >> "$here/log"; echo '{"ok":true,"said":"Desk is on"}' ;;
 *) exit 1 ;;
@@ -751,6 +786,46 @@ esac
         std::fs::write(&program, script)?;
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))?;
         ActionShell::at(&bin, data).ok_or_else(|| invalid("no shell"))
+    }
+
+    #[test]
+    fn a_confident_playback_guess_cannot_run_a_placement_request() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let shell = shell(dir.path())?;
+        std::fs::write(
+            &shell.program,
+            r#"#!/bin/sh
+case "$1" in
+actions) printf 'sure: tv-play\ttitle=%s\n' "$3" ;;
+plan) echo '{"ok":true,"action":"tv-play"}' ;;
+apply) echo called >> "$(dirname "$0")/../log" ;;
+esac
+"#,
+        )?;
+        for words in [
+            "Put model context in the three dots in the sidebar at the bottom",
+            "Put model context in the three dots in the sidebar at the bottom left sidebar",
+            "put the button on the bottom left",
+            "open settings",
+            "start a new thread",
+            "watch the other thread",
+            "stream the test results",
+            "play around with the icons",
+        ] {
+            assert_eq!(shell.means(words), None, "{words}");
+            assert!(shell.run_match(words, "tv-play").is_err());
+            assert!(shell.run_words(words).is_err());
+        }
+        assert!(!dir.path().join("log").exists());
+        for words in [
+            "put the sixth sense on my tv",
+            "play silicon valley on my tv",
+            "put on the bear from hulu",
+            "paly seinfield on my tv",
+        ] {
+            assert_eq!(shell.sure(words).as_deref(), Some("tv-play"), "{words}");
+        }
+        Ok(())
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub struct State {
 pub enum Input {
     Now,
     Lazy(bool),
+    Library(bool),
 }
 
 pub type Reply = Result<Option<sync::State>, String>;
@@ -70,6 +71,7 @@ impl Studio {
             let done = match input {
                 Input::Now => sync::now(),
                 Input::Lazy(on) => sync::set_lazy(on),
+                Input::Library(on) => sync::library(on),
             };
             Event::Sync(done.map(Some).map_err(|e| e.to_string()))
         });
@@ -92,18 +94,106 @@ impl Studio {
         }
     }
 
+    pub(crate) fn sharing_hint(&self) -> El {
+        use crate::controls::{CAPTION, button};
+        use crate::insight::{Input as Open, Tab};
+        let c = self.data.colors;
+        let lib = self
+            .sync
+            .now
+            .as_ref()
+            .and_then(|state| state.library.as_ref());
+        let label = match lib {
+            Some(local) if !local.enabled => "Set up sharing",
+            Some(local) if !local.problems.is_empty() => "Check sharing",
+            Some(_) => "Sharing on",
+            None => "Sync settings",
+        };
+        let action = Action::Insight(Open::Show(Tab::Sync));
+        row()
+            .center_y()
+            .gap(10.)
+            .flex_wrap()
+            .child(
+                button("library-sharing", label, c, action)
+                    .h(24.)
+                    .child(rune::text(label).font(CAPTION).color(c.text)),
+            )
+            .child(
+                rune::text("Switches apply to Codex, Claude and OpenCode chats.")
+                    .font(CAPTION)
+                    .color(c.muted)
+                    .wrap(),
+            )
+    }
+
+    fn library_rows(&self, lib: &sync::Library) -> Vec<El> {
+        let c = self.data.colors;
+        let mut rows = Vec::new();
+        let title = "Share across agents";
+        let info = if lib.enabled {
+            format!(
+                "{} skill folders · {} MCP clients · {}",
+                lib.roots,
+                lib.clients,
+                lib.at.get(..16).unwrap_or(&lib.at)
+            )
+        } else {
+            "Link local skills and share compatible MCP servers on this computer.".into()
+        };
+        let mut actions = row().center_y().gap(8.);
+        if self.sync.running {
+            actions = actions.child(spinning(15., c.muted));
+        } else {
+            if lib.enabled {
+                actions = actions.child(outline(
+                    "sync-library-now",
+                    "Refresh",
+                    c,
+                    Action::Sync(Input::Library(true)),
+                ));
+            }
+            actions = actions.child(toggle(
+                "sync-library",
+                title,
+                lib.enabled,
+                c,
+                Action::Sync(Input::Library(!lib.enabled)),
+            ));
+        }
+        rows.push(Line::new("sync-library-line", title, &info).show(c, actions));
+        for (i, problem) in lib.problems.iter().take(SHOWN).enumerate() {
+            rows.push(
+                Line::new(&format!("local-issue-{i}"), "Needs a look", problem).show(c, row()),
+            );
+        }
+        rows
+    }
+
     pub fn sync_section(&self) -> Option<El> {
         let c = self.data.colors;
         let state = self.sync.now.as_ref()?;
+        let mut rows = state
+            .library
+            .as_ref()
+            .map_or_else(Vec::new, |lib| self.library_rows(lib));
+        if state.library.is_some() && !state.enrolled {
+            return Some(section(c, "On this computer", rows));
+        }
         let button = if self.sync.running {
             row().w(84.).h(30.).center().child(spinning(15., c.muted))
         } else {
             outline("sync-now", "Sync now", c, Action::Sync(Input::Now))
         };
         let standing = standing(state.last.as_ref());
-        let title = "Skills, MCP servers and rules";
-        let mut rows = vec![Line::new("sync-line", title, &standing).show(c, button)];
-        let problems = state.last.iter().flat_map(|l| &l.problems);
+        let title = "Sync with other computers";
+        rows.push(Line::new("sync-line", title, &standing).show(c, button));
+        let problems = state.last.iter().flat_map(|l| &l.problems).filter(|p| {
+            !state
+                .library
+                .as_ref()
+                .is_some_and(|lib| lib.problems.contains(p))
+        });
         for (at, problem) in problems.take(SHOWN).enumerate() {
             let key = format!("sync-problem-{at}");
             rows.push(Line::new(&key, "Needs a look", problem).show(c, row()));
@@ -121,7 +211,7 @@ impl Studio {
                 Action::Sync(Input::Lazy(!state.lazy)),
             ),
         ));
-        Some(section(c, "The same everywhere", rows))
+        Some(section(c, "Shared library", rows))
     }
 }
 
@@ -152,13 +242,22 @@ mod tests {
         rt.state.sync_reply(Ok(Some(sync::State {
             last: Some(last),
             lazy: true,
+            enrolled: true,
+            library: Some(sync::Library {
+                enabled: true,
+                clients: 4,
+                roots: 3,
+                ..sync::Library::default()
+            }),
         })));
         rt.update(|s, tx| {
             s.set_section(crate::settings::Page::Skills);
             s.show(crate::Panel::Settings, tx);
         });
         rt.frame(0.);
+        crate::check::click(&mut rt, "library-Sync")?;
         assert!(rt.state.sync_section().is_some());
+        assert!(rt.find("sync-library").is_some() && rt.find("sync-library-now").is_some());
         assert!(rt.find("sync-lazy").is_some() && rt.find("sync-now").is_some());
         Ok(())
     }

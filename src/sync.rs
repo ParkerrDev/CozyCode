@@ -12,6 +12,18 @@ pub struct State {
     pub last: Option<Last>,
     /// Servers start when an agent first uses them, not with the agent.
     pub lazy: bool,
+    pub library: Option<Library>,
+    pub enrolled: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Library {
+    pub enabled: bool,
+    pub roots: usize,
+    pub clients: usize,
+    pub at: String,
+    pub problems: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -27,10 +39,6 @@ pub struct Last {
 /// The sync, on a computer that takes part in one. The copy beside this app
 /// comes first.
 fn program() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    if !home.join(".config/agent-sync/config.json").is_file() {
-        return None;
-    }
     if std::env::var_os("OMARCHYCODE_SYNC").is_some() {
         return companion::find("agent-sync", "OMARCHYCODE_SYNC");
     }
@@ -59,7 +67,7 @@ fn ask(words: &[&str]) -> Result<String> {
     ))
 }
 
-/// How things stand. None on a computer that takes part in no sync.
+/// How things stand. None when the sync command is unavailable.
 /// # Errors
 /// Reports a sync that cannot be asked.
 pub fn state() -> Result<Option<State>> {
@@ -85,4 +93,12 @@ pub fn now() -> Result<State> {
 pub fn set_lazy(on: bool) -> Result<State> {
     ask(&["lazy", if on { "on" } else { "off" }])?;
     now()
+}
+
+/// Refresh local installations or pause automatic sharing without contacting peers.
+/// # Errors
+/// Reports an unavailable or busy sync adapter.
+pub fn library(enabled: bool) -> Result<State> {
+    ask(&["library", if enabled { "on" } else { "off" }])?;
+    state()?.ok_or_else(|| invalid("Cannot read local sharing settings"))
 }

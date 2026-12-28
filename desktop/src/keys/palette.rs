@@ -42,7 +42,7 @@ impl Studio {
     /// The lines that match what is typed, best first: a title that starts
     /// with it comes before one that merely has it.
     pub fn palette(&self) -> Vec<Entry> {
-        let (send, newline) = self.send_keys();
+        let bindings = self.send_keys(self.active.number).bindings();
         let fixed = |title: &'static str, keys: &str| Entry {
             title,
             group: "Keys",
@@ -56,7 +56,7 @@ impl Studio {
             id: Some(c.id),
         });
         let mut list: Vec<Entry> = commands
-            .chain([fixed("Send", send), fixed("New line", newline)])
+            .chain(bindings.map(|(title, keys)| fixed(title, keys)))
             .chain(FIXED.iter().map(|(title, _, keys)| fixed(title, keys)))
             .chain([
                 fixed("Cite selection", "mod+shift+e"),

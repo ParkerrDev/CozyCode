@@ -642,11 +642,11 @@ impl Studio {
             );
         }
         card.child(
-            button("score-source", title, c, Action::Show(Panel::Models))
-                .help(scores.info().unwrap_or_else(|| title.to_owned()))
-                .px(0.)
+            row()
+                .key("score-summary")
+                .center_y()
                 .h(26.)
-                .child(Icon::Models.draw(14., c.muted))
+                .help(scores.info().unwrap_or_else(|| title.to_owned()))
                 .child(
                     text(title.to_owned())
                         .font(CAPTION)
@@ -659,25 +659,13 @@ impl Studio {
 
     fn picker_footer(&self, choice: Option<&Choice>, narrow: bool) -> El {
         let c = self.data.colors;
-        let mut bar = row()
-            .gap(4.)
-            .px(12.)
-            .h(44.)
-            .center_y()
-            .child(small(
-                "pick-model",
-                "Model scores",
-                Icon::Models,
-                c,
-                Action::Show(Panel::Models),
-            ))
-            .child(small(
-                "picker-usage",
-                "Providers and usage",
-                Icon::Settings,
-                c,
-                Action::Show(Panel::Settings),
-            ));
+        let mut bar = row().gap(4.).px(12.).h(44.).center_y().child(small(
+            "picker-usage",
+            "Providers and usage",
+            Icon::Settings,
+            c,
+            Action::Show(Panel::Settings),
+        ));
         if !narrow {
             bar = bar.child(
                 small(

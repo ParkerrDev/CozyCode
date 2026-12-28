@@ -776,3 +776,12 @@ fn local_project_without_git_needs_its_manifest_at_apply() -> Result<()> {
     assert!(manifest.is_file());
     Ok(())
 }
+
+#[test]
+fn explicit_skill_and_slash_invocations_only() {
+    for name in ["$organize-threads", "/organize-threads"] {
+        assert!(super::triggered(&format!("  {name}\nBy topic")));
+        assert!(!super::triggered(&format!("Discuss {name}")));
+        assert!(!super::triggered(&format!("{name}-other")));
+    }
+}

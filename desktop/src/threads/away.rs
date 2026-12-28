@@ -5,7 +5,7 @@ use super::{Input, cards::Face, clock, rows::Tone};
 use crate::{
     Action, Studio,
     controls::{CAPTION, Icon, LABEL, button, turning},
-    identity::{self, monogram},
+    identity::{self, project_initials},
 };
 use omarchycode::away::{Guest, Origin};
 use omarchycode_remote::{Away, Elsewhere};
@@ -118,7 +118,7 @@ impl Studio {
             || (when.unwrap_or_default(), c.muted),
             |(words, ink)| (words.to_owned(), ink),
         );
-        let project = (!t.loose).then(|| (monogram(&t.project, 14., c), t.project.clone()));
+        let project = (!t.loose).then(|| (project_initials(&t.project, 14., c), t.project.clone()));
         let face = Face {
             icon: None,
             project,

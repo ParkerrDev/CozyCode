@@ -65,6 +65,12 @@ impl Studio {
     }
 
     pub fn withdraw_send(&mut self, id: i64, turn: String) {
+        if self.home(id).is_some_and(|pane| {
+            (pane.composing() || !pane.incoming.is_empty()) && pane.queue.recovery_full()
+        }) {
+            self.note = Some("Clear space in the queue before undoing this send.".into());
+            return;
+        }
         if let Some(job) = self.jobs.get(&id) {
             if job.live.turn.as_ref() != Some(&turn) {
                 return;
@@ -79,19 +85,50 @@ impl Studio {
     }
 
     pub fn confirm_removal(&mut self, thread: i64, id: i64, version: i64, branch: Option<i64>) {
-        if self.pending.delete_message.take() == Some(id) {
+        let confirmed = self.pending.delete_message.take() == Some(id);
+        if branch.is_none() || confirmed {
             self.write(Change::DeleteMessage(thread, id, version, branch));
         }
     }
 
-    pub fn removed_message(&mut self, thread: i64) {
+    pub fn reconcile_deletions(&mut self) {
+        self.pending.deletions.retain(|id, deletion| {
+            self.data.overview.threads.iter().any(|t| t.id == *id)
+                && self
+                    .data
+                    .histories
+                    .get(id)
+                    .is_none_or(|h| deletion.matches(h.stamp))
+        });
+    }
+
+    pub fn undo_delete(&mut self, thread: i64) {
+        if self.active.target.thread == Some(thread)
+            && let Some(deletion) = self.pending.deletions.get(&thread)
+        {
+            self.write(Change::RestoreMessage(thread, deletion.clone()));
+        }
+    }
+
+    fn history_changed(&mut self, thread: i64) {
         self.find.invalidate(thread);
         self.reports.remove(&thread);
+        self.pending.deletions.remove(&thread);
+    }
+
+    pub fn removed_message(&mut self, thread: i64, deletion: omarchycode::Deletion) {
+        self.history_changed(thread);
+        self.pending.deletions.insert(thread, deletion);
         self.note = Some("Deleted from conversation. File changes remain.".into());
     }
 
+    pub fn restored_message(&mut self, thread: i64) {
+        self.history_changed(thread);
+        self.note = Some("Deletion undone.".into());
+    }
+
     pub fn restore_send(&mut self, thread: i64, input: crate::worker::Submission) {
-        self.removed_message(thread);
+        self.history_changed(thread);
         self.position_page(thread, None);
         let workspace = self.data.workspace;
         let Some(pane) = self.home_or_new(thread) else {
@@ -119,6 +156,9 @@ impl Studio {
     pub fn composer_escape(&mut self, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         if event.key != rune::Key::Escape || self.panel.is_some() {
             return false;
+        }
+        if self.pending.delete_message.take().is_some() {
+            return true;
         }
         // Escape while dictating throws the recording away and nothing else.
         if self.speech.dictation.recording() {

@@ -207,7 +207,7 @@ impl Studio {
         let title = thread.map_or(name, |t| self.display_title(t)).to_owned();
         Look {
             icon: Some(Icon::Chats.symbol()),
-            image: thread.and_then(|t| self.threads.marks.pixels(t)),
+            image: thread.and_then(|t| self.threads.marks.pixels(t, self.data.colors.dark())),
             ink: tone::ink(tone::THREAD, self.data.colors),
             help: thread.map_or_else(|| title.clone(), |t| self.thread_words(t, &title)),
             label: title,

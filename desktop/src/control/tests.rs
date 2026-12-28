@@ -6,7 +6,7 @@ use omarchycode::{Store, mcp::PAGES};
 #[test]
 fn every_page_an_agent_can_name_opens() {
     for name in PAGES {
-        let own = matches!(name, "new_thread" | "activity");
+        let own = matches!(name, "new_thread" | "activity" | "organize_threads");
         assert!(own || place(name).is_some(), "{name}");
     }
 }
@@ -64,5 +64,34 @@ fn a_thread_moved_by_an_agent_is_moved_in_its_pane() -> Result<()> {
     });
     let pane = rt.state.panes().find(|p| p.target.thread == Some(thread));
     assert_eq!(pane.context("pane")?.target.project, 77);
+    Ok(())
+}
+
+#[test]
+fn organizer_from_a_prompt_preserves_the_current_draft() -> Result<()> {
+    use crate::tests::{pump_until, workspace};
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("Keep this draft");
+    rt.frame(0.);
+    rt.update(|s, tx| {
+        s.show_asked(
+            &Show {
+                page: Some("organize_threads".into()),
+                organizer_request: Some("Keep issue numbers".into()),
+                ..Show::default()
+            },
+            tx,
+        );
+    });
+    pump_until(&mut rt, |s| s.active.organizing())?;
+    assert_eq!(
+        rt.state.active.draft.text,
+        "$organize-threads\nKeep issue numbers"
+    );
+    assert!(rt.state.jobs.is_empty());
+    crate::check::click(&mut rt, "thread-1")?;
+    assert_eq!(rt.state.active.draft.text, "Keep this draft");
     Ok(())
 }

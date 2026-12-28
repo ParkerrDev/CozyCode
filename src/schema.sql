@@ -894,3 +894,17 @@ CREATE TABLE IF NOT EXISTS organization_places(
  thread INTEGER PRIMARY KEY REFERENCES organization_undo(thread) ON DELETE CASCADE,
  original INTEGER NOT NULL, placement TEXT NOT NULL
 );
+
+-- One row per changed file, keeping the original bytes and order across undo.
+CREATE TABLE IF NOT EXISTS file_edits(
+ attachment INTEGER NOT NULL REFERENCES attachments ON DELETE CASCADE,
+ revision INTEGER REFERENCES revisions ON DELETE CASCADE,
+ redo INTEGER REFERENCES redo_edits ON DELETE CASCADE,
+ added INTEGER NOT NULL CHECK(added IN (0,1)),
+ CHECK((revision IS NULL) != (redo IS NULL)),
+ PRIMARY KEY(attachment,added)
+) WITHOUT ROWID;
+CREATE VIEW IF NOT EXISTS current_attachments AS
+ SELECT a.* FROM attachments a WHERE NOT EXISTS(
+  SELECT 1 FROM file_edits f WHERE f.attachment=a.id AND f.added=(f.redo IS NOT NULL)
+ );

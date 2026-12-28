@@ -1,9 +1,10 @@
 use crate::{
     Action, Pane, PaneAction, Panel, Studio,
     controls::{
-        BODY, CAPTION, Icon, LABEL, button, cup, named, queue_circle, send_circle, small,
+        BODY, CAPTION, Icon, LABEL, button, named, queue_circle, send_circle, small, steaming_cup,
         stop_circle, tool, tool_frame,
     },
+    keys::followup::Intent,
 };
 use rune::{
     Curve, Cx, Easing, Edge, El, Key, ScrollSpec, TextStyle, Transition, col, el, row, text,
@@ -17,7 +18,7 @@ use omarchycode::extensions::Place;
 const PROMPT_HINT: &str = "Ask anything. @ files, $ skills, / commands, ! actions";
 /// The start screen's heading, as T3 Code sets it.
 const HEADING: TextStyle = TextStyle::new(30., 400.).tracking(-0.75);
-/// Panes from this width on also show the model scores and the fallback order.
+/// Panes from this width on also show the fallback order.
 const ROOMY: f32 = 515.;
 
 /// What a conversation without a title is called.
@@ -38,13 +39,16 @@ impl Studio {
         crate::clock::follow(cx.uses_24_hour_time());
         crate::clock::place(self.data.sidebar.offset);
         let (width, height) = cx.window_size();
-        self.selector.web.scale.set(cx.env().scale);
+        self.pictures.scale.set(cx.env().scale);
         self.observe_prompt_edges(cx);
         self.pictures.begin_media();
         self.reserve_choices();
         self.reserve_replies();
         self.holds.begin((width, height), scale);
         let frame = Frame::read(cx);
+        self.pictures
+            .animate_icons
+            .set(!frame.reduced_motion && !self.effects.away && self.options.now.panel_ms > 0);
         let layout = self.workspace(width, height - frame.top, frame);
         frame
             .finish(self.with_part(self.with_selection(layout, cx), cx), c)
@@ -108,17 +112,45 @@ impl Studio {
             );
         }
         let page = self.panel.filter(|p| !self.popup(*p));
-        let (main, content_frame) = self.window_header(width, rail, page, frame);
         let available = width - if rail { self.rail_width(frame) } else { 0. };
         let side = self.side_panel(frame, available, page.is_none());
         let taken = side.as_ref().map_or(0., |_| self.splits.inspector());
+        let tiled = page.is_none() && self.show_tiles(available - taken, height);
+        self.finding.narrow.set(width < 900.);
+        let (main, content_frame) = if tiled {
+            let column = col().key("main").grow(1.).shrink().min_w(0.).h_full();
+            (
+                column
+                    .pl(if rail { 0. } else { frame.leading })
+                    .pr(frame.trailing),
+                frame,
+            )
+        } else {
+            self.window_header(width, rail, page, frame)
+        };
+        let bar = if tiled { 0. } else { TOOLBAR_HEIGHT };
         let content = if let Some(panel) = page {
             self.panel_view(panel, available, content_frame)
         } else {
-            self.grid(available - taken, height - TOOLBAR_HEIGHT)
+            self.grid(available - taken, height - bar)
         };
         let layout = root.child(main.child(content)).children(side);
         let rows = rail || page == Some(Panel::Navigation);
+        self.workspace_popups(
+            layout,
+            (width, height),
+            rows,
+            (width - available, frame.top + bar + 8.),
+        )
+    }
+
+    fn workspace_popups(
+        &self,
+        layout: El,
+        (width, height): (f32, f32),
+        rows: bool,
+        (left, top): (f32, f32),
+    ) -> El {
         let popups = self
             .with_popup(layout, width, height)
             .children(self.stash_menu())
@@ -128,19 +160,16 @@ impl Studio {
             .children(self.models_menu().or_else(|| self.attach_menu()))
             .children(self.details_card())
             .children(self.suggest_menu())
+            .children(self.goal_options())
             .children(self.usage_popup().filter(|_| rows))
-            .children(self.scores_over())
             .children(self.notice_popup().filter(|_| rows))
             .children(self.tools_menu().filter(|_| rows));
         let popups = self.thread_popups(popups, rows, (width, height));
         self.with_pictures(self.with_chips(popups, width, height), width, height)
-            .children(
-                self.password_card(frame.top + TOOLBAR_HEIGHT + 8.)
-                    .or_else(|| self.twofa_card(frame.top + TOOLBAR_HEIGHT + 8.)),
-            )
+            .children(self.password_card(top).or_else(|| self.twofa_card(top)))
             .children(self.holds.finish())
             .children(self.cue_badges())
-            .children(self.toast(width - available, frame.top + TOOLBAR_HEIGHT + 8.))
+            .children(self.toast(left, top))
     }
 
     /// What just happened, over the page and any dialog. Nothing makes room
@@ -275,9 +304,17 @@ impl Studio {
         }
         let stage = col()
             .key(format!("pane-{number}/stage"))
-            .on_layout_tx(move |s: &mut Self, [_, _, _, h], tx| {
+            .on_layout_tx(move |s: &mut Self, [_, _, w, h], tx| {
+                let lane = (w - 2. * s.live.size("chat_padding")).min(s.column_width());
+                let changed = s
+                    .pane(number)
+                    .and_then(|p| p.target.thread)
+                    .is_some_and(|id| {
+                        let side = &mut s.reading.entry(id).or_default().side_actions;
+                        std::mem::replace(side, lane >= 592.) != *side
+                    });
                 let kept = s.stages.entry(number).or_default();
-                if (*kept - h).abs() < 0.5 {
+                if !changed && (*kept - h).abs() < 0.5 {
                     tx.live_only();
                 } else {
                     *kept = h;
@@ -394,6 +431,11 @@ impl Studio {
                     Action::Close(n),
                 ));
         }
+        let header = if multiple {
+            header.window_drag()
+        } else {
+            header
+        };
         col().w_full().padding(4.).child(header)
     }
 
@@ -426,7 +468,7 @@ impl Studio {
         };
         let (state, color) = match status {
             "running" => ("Working", c.signal),
-            "failed" => ("Failed", c.error),
+            "failed" => ("Failed", c.muted),
             "stopped" => ("Stopped", c.muted),
             "new" => ("Draft", c.muted),
             _ => ("Idle", c.muted),
@@ -468,7 +510,15 @@ impl Studio {
         col()
             .center()
             .gap(15.)
-            .child(cup(46.))
+            .child(
+                steaming_cup(
+                    "new-thread-steam",
+                    46.,
+                    c.dark(),
+                    self.pictures.animate_icons.get(),
+                )
+                .label_static("CozyCode"),
+            )
             .child(text(title).font(HEADING).color(c.text))
             .children(
                 (pane.target == crate::Target::blank(pane.target.project))
@@ -559,8 +609,11 @@ impl Studio {
         let job = self.jobs.get(&id);
         let busy = job.is_some() || self.thread(id).is_some_and(|t| t.status == "running");
         stream = stream.children(self.saved_rows(pane, id, batch, busy));
-        if !busy && batch.before.is_none() {
-            stream = self.collect_button(id, messages.last(), stream);
+        if batch.before.is_none() {
+            stream = stream.children(self.finishing_work(pane, id));
+            if !busy {
+                stream = self.collect_button(id, messages.last(), stream);
+            }
         }
         if let Some(job) = job.filter(|_| batch.before.is_none()) {
             stream = self.live_messages(pane, job, messages.last(), stream);
@@ -613,30 +666,112 @@ impl Studio {
         if batch.older.is_none() {
             rows.extend(self.switches_after(id, 0));
         }
+        let mut prompts = Vec::new();
         for message in batch.messages.iter().take(128) {
-            rows.extend(self.compaction_rows(id, message.id));
-            rows.extend(self.fresh_row(id, message.id));
-            let bubble = self
+            let mut before = self.compaction_rows(id, message.id);
+            before.extend(self.fresh_row(id, message.id));
+            let mark = self
                 .goal_mark(message)
-                .or_else(|| self.task_mark_line(message))
-                .unwrap_or_else(|| self.bubble(pane, message, busy));
-            rows.push(Self::observe_message(id, message.id, bubble));
+                .or_else(|| self.task_mark_line(message));
+            let plain = mark.is_none() && self.groups_prompt(batch, message);
+            if !plain || !before.is_empty() {
+                rows.extend(self.prompt_group(pane, id, &mut prompts, busy));
+            }
+            rows.extend(before);
+            if plain {
+                prompts.push(message);
+            } else {
+                let bubble = mark.unwrap_or_else(|| self.bubble(pane, message, busy));
+                rows.push(Self::observe_message(id, message.id, bubble));
+            }
+            let mut after = Vec::new();
             if let Some(transfer) = batch.transfers.get(&message.id)
                 && self.shows_handoff(transfer)
             {
-                rows.push(self.handoff_row(message.id, transfer));
+                after.push(self.handoff_row(message.id, transfer));
             }
-            rows.extend(self.story_rows(id, Some(message.id)));
-            rows.extend(
+            after.extend(self.story_rows(id, Some(message.id)));
+            after.extend(
                 batch
                     .decisions
                     .iter()
                     .filter(|(prompt, _, _)| *prompt == message.id)
                     .map(|(_, ticket, record)| self.answer_card(ticket, record)),
             );
-            rows.extend(self.switches_after(id, message.id));
+            after.extend(self.switches_after(id, message.id));
+            if !after.is_empty() {
+                rows.extend(self.prompt_group(pane, id, &mut prompts, busy));
+                rows.extend(after);
+            }
         }
+        rows.extend(self.prompt_group(pane, id, &mut prompts, busy));
         rows
+    }
+
+    fn groups_prompt(
+        &self,
+        history: &crate::worker::History,
+        message: &omarchycode::Message,
+    ) -> bool {
+        message.role == "user"
+            && message.citations.is_empty()
+            && message.attachments.is_empty()
+            && self.inplace.is_none()
+            && !message.edited
+            && !message.can_redo
+            && !history.versions.contains_key(&message.id)
+            && self.model_switch_note(history, message).is_none()
+    }
+
+    /// Only adjacent prompts share the tighter inside corners and four point gap.
+    fn prompt_group(
+        &self,
+        pane: &Pane,
+        id: i64,
+        prompts: &mut Vec<&omarchycode::Message>,
+        busy: bool,
+    ) -> Option<El> {
+        let count = prompts.len();
+        if count < 2 {
+            let message = prompts.pop()?;
+            return Some(Self::observe_message(
+                id,
+                message.id,
+                self.bubble(pane, message, busy),
+            ));
+        }
+        let c = self.data.colors;
+        let side = self.reading.get(&id).is_some_and(|r| r.side_actions);
+        let mut group = col().w_full().max_w(self.column_width()).gap(4.);
+        for (at, m) in prompts.drain(..).enumerate().take(128) {
+            let next = at.saturating_add(1) < count;
+            let round = c.round(16.);
+            let join = c.round(6.);
+            let corners = [
+                round,
+                if at == 0 { round } else { join },
+                if next { join } else { round },
+                round,
+            ];
+            let marks = self.find.marks(Row::Saved(m.id), m.version);
+            let words = self.said_words(&m.body, marks, pane, Some(m.id));
+            let body = self.user_surface(words).corners(corners);
+            let mut line = col()
+                .key(format!("message-{}", m.id))
+                .hover_group()
+                .w_full()
+                .gap(4.);
+            let tools = self.turn_actions(pane, m, busy);
+            let right = || row().w_full().justify_end().center_y();
+            line = if side && next {
+                line.child(right().gap(8.).child(tools).child(body))
+            } else {
+                line.child(right().child(el().w(28.)).child(body))
+                    .child(right().h(26.).child(tools))
+            };
+            group = group.child(Self::observe_message(id, m.id, line));
+        }
+        Some(group)
     }
 
     fn live_messages(
@@ -662,14 +797,9 @@ impl Studio {
             }
         };
         if self.unseen(id, job, last) {
-            let mut prompt = self
+            let prompt = self
                 .user_bubble(&job.input.prompt, live(Row::Prompt), pane, None)
                 .key(format!("live-prompt-{id}"));
-            if !self.is_away(pane)
-                && let Some(turn) = self.active_send(id)
-            {
-                prompt = prompt.child(self.withdraw_button(id, turn, true));
-            }
             stream = stream.child(prompt);
         }
         stream = stream.child(self.working(pane, id, job));
@@ -738,6 +868,23 @@ impl Studio {
         block
     }
 
+    fn bubble_files(&self, n: u8, message: &omarchycode::Message, editing: bool) -> Option<El> {
+        if message.attachments.is_empty() {
+            return None;
+        }
+        if !editing {
+            return Some(self.sent_files(n, message));
+        }
+        // Imported records may only have archive metadata, without a local snapshot.
+        let archived = |a: &omarchycode::Attachment| !a.editable();
+        if !message.attachments.iter().any(archived) {
+            return None;
+        }
+        let mut archive = message.clone();
+        archive.attachments.retain(archived);
+        Some(self.sent_files(n, &archive))
+    }
+
     fn bubble(&self, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {
         let id = message.id;
         let user = message.role == "user";
@@ -762,15 +909,17 @@ impl Studio {
             .max_w(self.column_width())
             .w_full()
             .gap(if user { 4. } else { 6. });
-        let line = if message.attachments.is_empty() {
-            line
-        } else {
-            line.child(self.sent_files(pane.number, message))
-        };
-        if let Some(editor) = self.message_editor(message) {
+        let editor = self.message_editor(message);
+        let line = line.children(self.bubble_files(pane.number, message, user && editor.is_some()));
+        if let Some(editor) = editor {
             line.child(editor)
         } else if user {
             self.quoted_bubble(line, pane, message).child(head)
+        } else if error && message.body == "Stopped" {
+            let line = self
+                .saved_work(line, pane.target.thread, message, actions)
+                .children(self.reply_readout(pane.target.thread, id));
+            self.with_review_button(line, pane, message)
         } else {
             let historical = self.historical_limit(pane, message);
             let body = self.prose(
@@ -780,7 +929,7 @@ impl Studio {
                 self.response_marks(pane.target.thread, message),
             );
             let line = self
-                .saved_work(line, pane.target.thread, message)
+                .saved_work(line, pane.target.thread, message, None)
                 .child(Self::selectable_reply(body, pane, message))
                 .children(self.sign_in_again(pane, message))
                 .child(actions.unwrap_or_else(el))
@@ -797,34 +946,65 @@ impl Studio {
             return el();
         };
         let id = message.id;
-        if !busy && self.pending.delete_message == Some(id) {
-            return self.confirm_delete(thread, message);
+        let branch = self
+            .data
+            .histories
+            .get(&thread)
+            .and_then(|h| h.versions.get(&id))
+            .map(|v| v.through);
+        if !busy
+            && self.pending.delete_message == Some(id)
+            && let Some(through) = branch
+        {
+            return self.confirm_delete(thread, message, through);
         }
         let mut actions = self.message_actions(pane, message, busy);
         if !busy && self.inplace.is_none() {
+            let (label, action) = if branch.is_some() {
+                ("Delete version", Action::ConfirmDelete(Some(id)))
+            } else {
+                (
+                    "Delete message",
+                    Action::DeleteMessage(thread, id, message.version, None),
+                )
+            };
             actions = actions.child(tool(
                 format!("delete-message-{id}"),
-                "Delete message",
+                label,
                 Icon::Trash,
                 self.data.colors,
-                Action::ConfirmDelete(Some(id)),
+                action,
             ));
         }
-        if self.is_latest(pane, id) {
-            if !busy && message.work.is_some() {
-                actions = self.review_reply(actions, pane, message);
-            }
-            if let Some(turn) = self
-                .data
-                .histories
-                .get(&thread)
-                .and_then(|h| h.undo_turn.as_deref())
-                && (!busy || (message.role == "user" && self.active_send(thread) == Some(turn)))
-            {
-                actions = actions.child(self.withdraw_button(thread, turn, busy));
-            }
+        if self.is_latest(pane, id) && !busy && message.work.is_some() {
+            actions = self.review_reply(actions, pane, message);
         }
         actions
+    }
+
+    /// Keep undo reachable while the last reply scrolls out of view.
+    pub(crate) fn conversation_undo(&self) -> Option<El> {
+        let pane = &self.active;
+        let thread = pane.target.thread?;
+        if self.is_away(pane) || self.inplace.is_some() {
+            return None;
+        }
+        let busy = self.thread_running(thread);
+        if !busy && self.pending.deletions.contains_key(&thread) {
+            return Some(named(
+                format!("undo-delete-{thread}"),
+                "Undo delete",
+                Icon::UndoEdit,
+                self.data.colors,
+                Action::RestoreMessage(thread),
+            ));
+        }
+        let turn = if busy {
+            self.active_send(thread)?
+        } else {
+            self.data.histories.get(&thread)?.undo_turn.as_deref()?
+        };
+        Some(self.withdraw_button(thread, turn, busy))
     }
 
     fn active_send(&self, thread: i64) -> Option<&str> {
@@ -840,45 +1020,52 @@ impl Studio {
         } else {
             "Undo last send"
         };
-        tool(
+        small(
             format!("undo-send-{thread}"),
             label,
             Icon::UndoEdit,
             self.data.colors,
             Action::Withdraw(thread, turn.to_owned()),
         )
-        .help("Restore the prompt to your draft and remove this turn. File changes remain.")
+        .help(format!(
+            "{label}. Restore the prompt to your draft and remove this turn. File changes remain."
+        ))
     }
 
-    fn confirm_delete(&self, thread: i64, message: &omarchycode::Message) -> El {
+    fn confirm_delete(&self, thread: i64, message: &omarchycode::Message, through: i64) -> El {
         let id = message.id;
-        let branch = self
-            .data
-            .histories
-            .get(&thread)
-            .and_then(|h| h.versions.get(&id))
-            .map(|v| v.through);
-        let label = if branch.is_some() {
-            "Delete version and all following messages"
-        } else {
-            "Delete message"
-        };
         let c = self.data.colors;
+        let label = "Delete version and following messages";
         row()
             .center_y()
+            .flex_wrap()
             .gap(6.)
-            .child(button(
-                "cancel-delete-message",
-                "Cancel",
-                c,
-                Action::ConfirmDelete(None),
-            ))
-            .child(button(
-                format!("confirm-delete-{id}"),
-                label,
-                c,
-                Action::DeleteMessage(thread, id, message.version, branch),
-            ))
+            .child(
+                button(
+                    "cancel-delete-message",
+                    "Cancel",
+                    c,
+                    Action::ConfirmDelete(None),
+                )
+                .h(26.)
+                .child(text("Cancel").font(CAPTION).color(c.text)),
+            )
+            .child(
+                button(
+                    format!("confirm-delete-{id}"),
+                    label,
+                    c,
+                    Action::DeleteMessage(thread, id, message.version, Some(through)),
+                )
+                .help(label)
+                .h(26.)
+                .child(Icon::Trash.draw(13., c.error))
+                .child(
+                    text("Delete version and all that follows")
+                        .font(CAPTION)
+                        .color(c.error),
+                ),
+            )
     }
 
     /// T3 Code's row: ghost buttons 2 apart, revealed on hover, kept for the latest reply.
@@ -1032,25 +1219,27 @@ impl Studio {
         pane: &Pane,
         message: Option<i64>,
     ) -> El {
-        let c = self.data.colors;
         row()
             .w_full()
             .max_w(self.column_width())
             .justify_end()
             .child(el().w(28.))
-            .child(
-                col()
-                    .shrink()
-                    .min_w(0.)
-                    .max_w((self.column_width() * 0.8).min(900.))
-                    .padding(12.)
-                    .radius(c.round(16.))
-                    .fill(c.bubble)
-                    .child(self.said_words(source, marks, pane, message)),
-            )
+            .child(self.user_surface(self.said_words(source, marks, pane, message)))
     }
 
-    /// Enter sends. Shift with it, or the setting for it, breaks the line.
+    fn user_surface(&self, words: El) -> El {
+        let c = self.data.colors;
+        col()
+            .shrink()
+            .min_w(0.)
+            .max_w((self.column_width() * 0.8).min(900.))
+            .padding(12.)
+            .radius(c.round(16.))
+            .fill(c.bubble)
+            .child(words)
+    }
+
+    /// Only the focused prompt handles follow-up shortcuts.
     fn prompt_key(&mut self, n: u8, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
         if self.active.number == n && self.suggest_key(ev, tx) {
             return true;
@@ -1069,16 +1258,22 @@ impl Studio {
         if ev.key != Key::Enter {
             return false;
         }
-        if ev.mods.shift && ev.mods.cmd {
-            self.activate(n);
-            self.send_now(tx);
-        } else if ev.mods.shift || (!ev.mods.cmd && self.enter_breaks(n)) {
-            if let Some(pane) = self.pane_mut(n) {
-                pane.draft.insert("\n");
-                self.draft_changed(tx);
+        let Some(pane) = self.pane(n) else {
+            return false;
+        };
+        let keys = self.send_keys(n);
+        let draft = pane.composing() || !pane.incoming.is_empty();
+        let intent = keys.enter(ev.mods.cmd, ev.mods.shift, draft && self.can_queue(pane));
+        match intent {
+            Intent::Submit | Intent::Now if tx.key_repeat() || ev.mods.alt => (),
+            Intent::Now => self.act(Action::InPane(n, PaneAction::SendNow), tx),
+            Intent::Submit => self.act(Action::InPane(n, PaneAction::Send), tx),
+            Intent::Line => {
+                if let Some(pane) = self.pane_mut(n) {
+                    pane.draft.insert("\n");
+                    self.draft_changed(tx);
+                }
             }
-        } else {
-            self.act(Action::InPane(n, PaneAction::Send), tx);
         }
         true
     }
@@ -1101,10 +1296,8 @@ impl Studio {
             .key(pane.prompt())
             .label("Prompt")
             .placeholder(
-                self.live
-                    .look
-                    .placeholder
-                    .as_deref()
+                self.predicted_placeholder(pane)
+                    .or(self.live.look.placeholder.as_deref())
                     .or_else(|| self.extend.hint())
                     .unwrap_or(PROMPT_HINT)
                     .to_owned(),
@@ -1143,7 +1336,8 @@ impl Studio {
                 .w_full()
                 .gap(6.)
                 .children(mark)
-                .child(prompt.min_w(0.).shrink()),
+                .child(prompt.min_w(0.).shrink())
+                .children(self.prompt_hint(pane)),
         )
     }
 
@@ -1249,7 +1443,6 @@ impl Studio {
     }
 
     fn prompt_tools(&self, pane: &Pane) -> El {
-        let c = self.data.colors;
         let n = pane.number;
         let roomy = self.places.fits(n, ROOMY);
         let start = if pane.organizing() {
@@ -1260,14 +1453,6 @@ impl Studio {
         let mut tools = start.key(format!("pane-{n}/tools")).child(el().grow(1.));
         for part in self.live.order("model_tools") {
             tools = match part {
-                "scores" if roomy && !self.extend.hides("scores") => {
-                    tools.child(crate::models::site::analysis_button(
-                        format!("pane-{n}/model"),
-                        "Model scores",
-                        c,
-                        Action::InPane(n, PaneAction::Show(Panel::Models)),
-                    ))
-                }
                 "model" => tools.child(self.model_trigger(pane)),
                 "fallback" if roomy && !self.is_away(pane) => {
                     tools.child(self.fallback_trigger(pane))
@@ -1292,11 +1477,11 @@ impl Studio {
                 Action::InPane(n, PaneAction::Stop(worker)),
             ));
             if self.can_queue(pane) && pane.composing() {
-                row().center_y().gap(8.).child(stop).child(queue_circle(
-                    format!("pane-{n}/queue"),
-                    c,
-                    Action::InPane(n, PaneAction::Send),
-                ))
+                row()
+                    .center_y()
+                    .gap(8.)
+                    .child(stop)
+                    .child(self.follow_up_button(n))
             } else {
                 stop
             }
@@ -1312,17 +1497,54 @@ impl Studio {
             self.idle_send_button(pane)
         }
     }
+
+    fn follow_up_button(&self, n: u8) -> El {
+        let c = self.data.colors;
+        let keys = self.send_keys(n);
+        let queue = Action::InPane(n, PaneAction::Send);
+        let now = Action::InPane(n, PaneAction::SendNow);
+        let modifier = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl"
+        };
+        let primary = crate::keys::parts(keys.submit()).join("+");
+        let alternate = crate::keys::parts(keys.alternate()).join("+");
+        let (button, other, help) = if keys.now_first {
+            (
+                send_circle(format!("pane-{n}/now"), true, c, now).label("Send now"),
+                queue,
+                format!(
+                    "Send now ({primary}) stops the reply. Queue with {alternate} or {modifier}+click."
+                ),
+            )
+        } else {
+            (
+                queue_circle(format!("pane-{n}/queue"), c, queue),
+                now,
+                format!(
+                    "Queue ({primary}). Send now with {alternate} or {modifier}+click to stop the reply."
+                ),
+            )
+        };
+        button
+            .help(help)
+            .on_press_with(rune::Mods::CMD, move |s: &mut Self, tx: &mut rune::Tx| {
+                s.act(other.clone(), tx);
+            })
+    }
+
     fn idle_send_button(&self, pane: &Pane) -> El {
         let c = self.data.colors;
         let n = pane.number;
-        let enabled =
-            !pane.draft.text.trim().is_empty() || !pane.files.is_empty() || !pane.quotes.is_empty();
+        let shortcut = crate::keys::parts(self.send_keys(n).submit()).join("+");
         send_circle(
             format!("pane-{n}/send"),
-            enabled,
+            pane.composing(),
             c,
             Action::InPane(n, PaneAction::Send),
         )
+        .help(format!("Send ({shortcut})"))
     }
 
     /// The composer's glass, with its outline.
@@ -1361,6 +1583,7 @@ impl Studio {
     }
 
     fn composer(&self, pane: &Pane, multiple: bool) -> El {
+        let n = pane.number;
         let card = self.prompt_card(pane, multiple);
         let card = card.children(self.draft_files(pane));
         let card = if pane.quotes.is_empty() {
@@ -1381,14 +1604,31 @@ impl Studio {
             .children(self.selection_row(pane, false));
         let card = self
             .action_hint(pane, card)
-            .on_key_preview(|s: &mut Self, e, tx| s.stash_key(e, tx) || s.composer_escape(e, tx))
+            .on_key_preview(move |s: &mut Self, e, tx| {
+                s.stash_key(e, tx)
+                    || (s.active.number == n && s.hint_key(e, tx))
+                    || s.composer_escape(e, tx)
+            })
             .child(
                 self.stretched(pane, col().w_full())
                     .child(self.prompt_editor(pane, multiple))
                     .child(self.tall_button(pane)),
             )
             .child(self.prompt_tools(pane));
-        let card = self.stretched(pane, card);
+        self.composer_dock(pane, multiple, self.stretched(pane, card))
+    }
+
+    fn composer_dock(&self, pane: &Pane, multiple: bool, card: El) -> El {
+        let mut stash = self.stash_tab(pane).filter(|_| !self.extend.hides("stash"));
+        let tasks = self.task_strip(pane, &mut stash);
+        let stash = stash.map(|tab| tab.pin(None, Some(0.), Some(18.), None));
+        let inset = if stash.is_none() {
+            0.
+        } else if multiple {
+            16.
+        } else {
+            14.
+        };
         self.stretched(pane, col())
             .center_y()
             .w_full()
@@ -1396,18 +1636,17 @@ impl Studio {
             .pt(if multiple { 4. } else { 8. })
             .pb(if multiple { 10. } else { 16. })
             .gap(5.)
-            .children(self.task_strip(pane))
+            .children(tasks)
             .children(self.prompt_panels(pane))
             .children(self.pending_card(pane))
             .child(
                 self.stretched(pane, col())
                     .center_y()
                     .w_full()
-                    .children(
-                        self.stash_tab(pane, multiple)
-                            .filter(|_| !self.extend.hides("stash")),
-                    )
-                    .child(self.under_banner(pane, card)),
+                    .max_w(self.column_width())
+                    .pt(inset)
+                    .child(self.under_banner(pane, card))
+                    .children(stash),
             )
             .children(self.place_strip(pane))
     }
@@ -1429,7 +1668,6 @@ impl Studio {
             panel,
             Panel::Welcome
                 | Panel::Settings
-                | Panel::Skills
                 | Panel::Navigation
                 | Panel::Pulls
                 | Panel::Issues
@@ -1437,8 +1675,7 @@ impl Studio {
                 | Panel::Storage
                 | Panel::Talk
                 | Panel::Market
-        ) && (!matches!(panel, Panel::Actions | Panel::Catalog | Panel::Models)
-            || !self.library_ui.page_mode)
+        ) && (!matches!(panel, Panel::Actions | Panel::Catalog) || !self.library_ui.page_mode)
     }
 
     fn with_popup(&self, layout: El, width: f32, height: f32) -> El {
@@ -1458,11 +1695,7 @@ impl Studio {
             let menu = (panel == Panel::Presets).then(|| self.preset_menu());
             return shown.children(menu.flatten());
         }
-        let c = if panel == Panel::Models {
-            self.scores_colors()
-        } else {
-            self.data.colors
-        };
+        let c = self.data.colors;
         let (anchor, mw, mut mh) = panel_size(panel);
         match panel {
             Panel::NewThread => mh = self.chooser_height(),
@@ -1503,12 +1736,12 @@ fn panel_size(panel: Panel) -> (&'static str, f32, f32) {
     match panel {
         Panel::Catalog => ("prompts", 300., 340.),
         Panel::Actions => ("actions", 320., 340.),
-        Panel::Models => ("model", 730., 364.),
         Panel::Quit | Panel::Discard | Panel::Update | Panel::Fresh => ("", 400., 208.),
         Panel::NewThread => ("", 490., 510.),
         Panel::Project => ("", 520., 480.),
         Panel::Folder => ("", 490., 330.),
         Panel::Stash => ("", 620., 400.),
+        Panel::Insight => ("", 720., 644.),
         Panel::Typed => ("", 900., 600.),
         Panel::Refine => ("", 960., 620.),
         Panel::Manage => ("", 520., 300.),

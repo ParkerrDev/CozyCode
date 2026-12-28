@@ -41,6 +41,7 @@ mod identity;
 mod inbox;
 mod inline;
 mod inplace;
+mod insight;
 mod inspector;
 mod instep;
 mod keep;
@@ -123,11 +124,10 @@ enum Panel {
     Organize,
     Combine,
     Actions,
-    /// The instructions this project taught, reached from Settings.
-    Skills,
     Welcome,
     Catalog,
     Stash,
+    Insight,
     Providers,
     Picker,
     Presets,
@@ -140,7 +140,7 @@ enum Panel {
     Navigation,
     Project,
     Folder,
-    Models,
+    Plans,
     Changes,
     Recovery,
     Github,
@@ -174,6 +174,7 @@ enum Action {
     Withdraw(i64, String),
     DeleteMessage(i64, i64, i64, Option<i64>),
     ConfirmDelete(Option<i64>),
+    RestoreMessage(i64),
     Work(i64, i64),
     WorkRow(String),
     Speech(speech::Input),
@@ -217,6 +218,7 @@ enum Action {
     Goal(goals::Input),
     Task(tasks::Input),
     Lab(lab::Input),
+    Insight(insight::Input),
     Storage(storage::Input),
     Welcome(welcome::Input),
     Activity(activity::Input),
@@ -382,10 +384,10 @@ struct Studio {
     access: access::State,
     questions: questions::State,
     sync: sync::State,
-    /// Goals are left alone until then.
     tasks: Box<tasks::State>,
     auto: auto::State,
     lab: lab::State,
+    insight: Box<insight::State>,
     upkeep: ask::Upkeep,
     storage: storage::State,
     activity: Box<activity::State>,
@@ -397,6 +399,8 @@ struct Studio {
     refine: Box<refine::State>,
     extend: Box<extend::State>,
     market: Box<market::State>,
+    goal_menu: Option<goals::Menu>,
+    /// Goals are left alone until then.
     goals_wait: Option<std::time::Instant>,
     twofa: Box<twofa::State>,
     habits: habits::State,
@@ -425,6 +429,7 @@ enum RequestState {
 #[derive(Default)]
 struct Pending {
     delete_message: Option<i64>,
+    deletions: BTreeMap<i64, omarchycode::Deletion>,
     draft_save: omarchycode::DraftSave,
     read: RequestState,
     layout: RequestState,
@@ -646,7 +651,9 @@ impl Studio {
         self.keep_awake();
         changed |= self.expire_note(tx);
         self.sync_stash();
+        self.sync_goal_menu();
         self.sync_suggest();
+        self.predict_prompt();
         changed |= self.poll_side_chat(tx) | self.style_drafts();
         self.sync_notices();
         if self.pending.open.is_some() {
@@ -675,13 +682,11 @@ impl Studio {
         self.poll_marks(tx);
         self.refresh_limits(tx);
         self.refresh_plans(tx);
-        self.refresh_source(tx);
         self.poll_turns(tx)
             | self.poll_draft_save(tx)
             | self.poll_speech()
             | self.poll_finders(tx)
             | self.poll_shell(tx)
-            | self.poll_web(tx)
             | self.sync_task_page()
             | self.poll_auto(tx)
             | self.poll_lab(tx)
@@ -870,6 +875,9 @@ impl Studio {
             return true;
         }
         let action = match event.key {
+            Key::Escape if self.panel.is_none() && self.pending.delete_message.take().is_some() => {
+                return true;
+            }
             Key::Escape
                 if self.panel.is_none()
                     && event.mods == rune::Mods::default()
@@ -940,7 +948,7 @@ impl Studio {
 
     fn copy_message(&mut self, id: i64, tx: &mut Tx) {
         if let Some(message) = self.message_by_id(id) {
-            tx.copy(message.body.clone());
+            tx.copy(self.message_copy_text(message));
             let delay = std::time::Duration::from_millis(1500);
             self.pending.copied = std::time::Instant::now()
                 .checked_add(delay)
@@ -1127,6 +1135,7 @@ impl Studio {
             Action::Launch(app) => self.launch(app),
             Action::Evidence(rev) => self.inspect_evidence(rev),
             Action::InspectRevision(name) => self.pick_action(name),
+            Action::RestoreMessage(thread) => self.undo_delete(thread),
             Action::Withdraw(id, turn) => self.withdraw_send(id, turn),
             Action::ConfirmDelete(id) => self.pending.delete_message = id,
             Action::DeleteMessage(thread, id, version, branch) => {
@@ -1167,9 +1176,6 @@ impl Studio {
             Action::Page(panel) => {
                 self.show(panel, tx);
                 self.library_ui.page_mode = self.panel == Some(panel);
-                if self.panel == Some(Panel::Models) {
-                    self.load_shown(tx);
-                }
             }
             Action::Decide(id, ticket, allow) => self.decide(id, ticket, allow),
             Action::Clear => self.note = None,
@@ -1188,7 +1194,7 @@ impl Studio {
     fn agent_action(&mut self, action: Action, tx: &mut Tx) {
         match action {
             Action::Suggest(input) => self.suggest_input(input, tx),
-            Action::Abilities(input) => self.abilities_input(input),
+            Action::Abilities(input) => self.abilities_input(input, tx),
             Action::Habits(input) => self.habits_input(input),
             Action::Keep(input) => self.keep_input(input, tx),
             Action::Twofa(input) => self.twofa_input(input, tx),
@@ -1198,6 +1204,7 @@ impl Studio {
             Action::Goal(input) => self.goal_input(input),
             Action::Task(input) => self.task_input(input, tx),
             Action::Lab(input) => self.write(Change::Lab(input)),
+            Action::Insight(input) => self.insight_input(input, tx),
             Action::Auto => self.toggle_auto(tx),
             Action::Sync(input) => self.sync_input(input),
             Action::InStep(input) => self.t3_link_input(input),
@@ -1346,7 +1353,7 @@ impl Studio {
             return;
         }
         let Some(worker) = &self.worker else { return };
-        match worker.refresh(self.windows()) {
+        match worker.refresh(self.windows(), self.interrupted_work()) {
             Ok(()) => self.pending.read = RequestState::Active,
             Err(e) => self.note = Some(e.to_string()),
         }
@@ -1489,7 +1496,7 @@ impl Studio {
 
     fn finished(&mut self, id: i64, error: Option<String>, tx: &mut Tx) {
         self.pictures.forget_media();
-        let Some(job) = self.jobs.remove(&id) else {
+        let Some(mut job) = self.jobs.remove(&id) else {
             return;
         };
         if job.input.listens {
@@ -1508,6 +1515,9 @@ impl Studio {
         {
             self.refresh();
             return;
+        }
+        if (job.stopping() || error.is_some()) && job.live.began() && job.live.turn.is_some() {
+            self.work.retain_stream(id, &mut job.live);
         }
         self.finished_switches(id);
         let goal = self.goal_after_turn(id);
@@ -1562,6 +1572,15 @@ impl Studio {
         }
     }
 
+    fn update_accounts(&mut self, data: &Data) {
+        if self.data.profiles != data.profiles {
+            self.selector.available.clear();
+            self.selector.catalog_at = None;
+            self.selector.failed.clear();
+            self.accounts.forget();
+        }
+    }
+
     fn loaded(&mut self, result: Result<Box<Data>, String>, tx: &mut Tx) {
         if std::mem::take(&mut self.pending.read) == RequestState::Stale {
             self.refresh();
@@ -1576,12 +1595,7 @@ impl Studio {
                 {
                     self.active.provider = data.default_provider();
                 }
-                if self.data.profiles != data.profiles {
-                    self.selector.available.clear();
-                    self.selector.catalog_at = None;
-                    self.selector.failed.clear();
-                    self.accounts.forget();
-                }
+                self.update_accounts(&data);
                 let revision = |d: &Data| d.interface.as_ref().ok().map(|p| p.revision);
                 let updated = revision(&data) > revision(&self.data);
                 if !updated {
@@ -1594,6 +1608,7 @@ impl Studio {
                     self.find.invalidate(id);
                 }
                 self.data = *data;
+                self.reconcile_deletions();
                 self.follow_selections();
                 self.tasks.stale();
                 self.lab.stale();
@@ -1610,7 +1625,7 @@ impl Studio {
                 self.read_message_skills();
                 self.resume_quote(true);
                 self.reconcile_live_source();
-                self.open_unanswered();
+                self.work.refreshed();
                 if updated {
                     self.restore_interface();
                 }
@@ -1661,9 +1676,10 @@ impl Studio {
             }
             Done::Files(applied) => self.files_applied(applied),
             Done::Withdrawn(thread, input) => self.restore_send(thread, *input),
-            Done::DeletedMessage(thread) => self.removed_message(thread),
+            Done::DeletedMessage(thread, deletion) => self.removed_message(thread, deletion),
+            Done::RestoredMessage(thread) => self.restored_message(thread),
             Done::Branch(t, start) => self.open_branch(*t, start, tx),
-            Done::Organizer(t) => self.open_organizer(*t, tx),
+            Done::Organizer(t, draft) => self.open_organizer(*t, draft, tx),
             Done::Collected(project, reply) => self.use_reply(project, &reply, tx),
             Done::SelectedVersion(thread, next, before) => {
                 self.selected_version(thread, next, before, tx);

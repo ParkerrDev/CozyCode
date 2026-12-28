@@ -496,7 +496,9 @@ impl Studio {
         };
         let words = run.draft.words.clone();
         let name = run.name.clone();
-        if self.start_shell(run, move |tool| (true, tool.run_match(&words, &name))) {
+        if self.start_shell(run, move |tool| {
+            (name != "sequence", tool.run_match(&words, &name))
+        }) {
             self.shell.hint = None;
             self.shell.asked = None;
             self.shell.held = None;
@@ -508,7 +510,10 @@ impl Studio {
     /// A single short line with no attachments or other commands.
     fn action_words<'a>(&self, pane: &'a Pane) -> Option<&'a str> {
         let words = pane.draft.text.trim();
+        // Follow-ups belong to this conversation. Waiting on a local
+        // match would also lose the priority of a Send now shortcut.
         let plain = pane.number == self.active.number
+            && !self.can_queue(pane)
             && pane.files.is_empty()
             && pane.quotes.is_empty()
             && !words.is_empty()
@@ -1335,8 +1340,10 @@ mod tests {
             s.jobs.is_empty() && s.home(1).is_some_and(|p| p.queue.is_empty())
         })?;
         let sent = std::fs::read_to_string(asked)?;
+        assert!(!sent.contains("Action failed · "));
+        assert!(sent.contains(&format!("{words}\n\nA local action failed.")));
         for part in [
-            words,
+            "carry out the original request",
             "tv-off",
             "Device missing",
             "Action matched.",

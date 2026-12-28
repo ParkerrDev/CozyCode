@@ -39,4 +39,4 @@ Run `bin/activate undo` to remove the desktop integration. See [Apple silicon se
 
 On x86-64 Linux, CozyCode uses [Metal](kern/README.md) by default for supported commands and table workspaces. Rust handles existing SQLite workspaces and provides the fallback. Check the installed engine with `cozycode engine`.
 
-[Live interface changes](docs/live-development.md) · [Desktop updates](docs/desktop-updates.md) · [Local checks](GUIDE.md#verify) · [Record the demo](docs/website.md)
+[Merged projects](docs/merged-projects.md) · [Live interface changes](docs/live-development.md) · [Desktop updates](docs/desktop-updates.md) · [Local checks](GUIDE.md#verify) · [Record the demo](docs/website.md)

@@ -28,10 +28,6 @@ pub struct Selector {
     pub defaults: Defaults,
     pub plans: crate::models::plans::Plans,
     pub scores: crate::models::scores::Scores,
-    pub sources: crate::models::sources::Sources,
-    pub index: crate::models::index::State,
-    pub slop: crate::models::slop::State,
-    pub web: crate::models::web::State,
     loading: bool,
     pub(crate) catalog_at: Option<std::time::Instant>,
     /// The user asked for the list being read, so its outcome is worth a message.
@@ -76,14 +72,6 @@ pub enum Input {
     Add(String),
     Remove(String, String),
     Refresh,
-    Sources(crate::models::sources::Step),
-    /// The Artificial Analysis chart.
-    Index(crate::models::index::Step),
-    /// The Slopalytics charts.
-    Slop(crate::models::slop::Step),
-    /// The sites drawn in the page.
-    Web(crate::models::web::Step),
-    Plans,
     Plan(crate::models::plans::Command),
 }
 
@@ -245,7 +233,7 @@ impl Studio {
     fn transfers_to(&self, provider: &str) -> bool {
         matches!(
             self.panel,
-            Some(Panel::Picker | Panel::Presets | Panel::Models)
+            Some(Panel::Picker | Panel::Presets | Panel::Plans)
         ) && self.can_transfer_to(provider)
     }
 
@@ -656,11 +644,6 @@ impl Studio {
                 self.note = None;
             }
             Input::Plan(cmd) => return self.plan_input(cmd, tx),
-            Input::Plans => return self.toggle_plans(),
-            Input::Sources(step) => return self.source_step(step, tx),
-            Input::Index(step) => return self.index_step(step, tx),
-            Input::Slop(step) => return self.slop_step(step, tx),
-            Input::Web(step) => return self.web_step(&step, tx),
             Input::Refresh => return self.refresh_models(),
             Input::Legacy(name) => return self.fold_legacy(name),
             Input::All => {

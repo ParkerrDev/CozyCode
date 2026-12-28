@@ -279,6 +279,7 @@ struct Words {
     resumed: String,
     command: Option<String>,
     shared: crate::Shared,
+    layout: crate::insight::Layout,
 }
 
 pub(crate) struct Request {
@@ -313,8 +314,19 @@ impl Request {
 
     /// Earlier messages come along with this one, some from before a password
     /// in them was saved.
-    fn checked(&mut self) -> Result<()> {
+    fn checked(&mut self, store: &Store) -> Result<()> {
+        // Read the machine only after releasing the workspace writer.
+        if let Ok(Some(note)) = store.surroundings(self) {
+            self.text.push_str(&note);
+            if let Some(watch) = &mut self.watch {
+                watch.layout.surround(0, note.len());
+                watch.prompt.push_str(&note);
+            }
+        }
         self.text = self.gate.outgoing(&self.text, "")?.0;
+        if let Some(watch) = &mut self.watch {
+            watch.prompt = self.gate.outgoing(&watch.prompt, "")?.0;
+        }
         if let Some(command) = &mut self.command {
             *command = self.gate.outgoing(command, "")?.0;
         }
@@ -536,7 +548,7 @@ impl Store {
         let mut tail = crate::TailWriter::new(self, thread, &turn);
         let mut reported = Reported::new();
         let mut flushed = std::time::Instant::now();
-        let outcome = request.checked().and_then(|()| {
+        let outcome = request.checked(self).and_then(|()| {
             provider::execute(&request, cancel, |event| {
                 reported.observe(event, request.lean);
                 log.follow(event, |words| request.gate.reply(words, "", &mut emit));
@@ -636,6 +648,9 @@ impl Store {
             emit(Output::Progress(&format!(
                 "Could not save action feedback. {error}"
             )));
+        }
+        if outcome.is_ok() {
+            let _scheduled = self.schedule_review(request, turn, prompt);
         }
         self.fire(ended, Some(thread));
         if self.counts().is_ok_and(|(_, running)| running == 0) {
@@ -758,7 +773,8 @@ impl Store {
         db: &Connection,
         (thread, parent): (i64, Option<i64>),
         profile: &Profile,
-    ) -> Result<(Lab, Option<crate::mcp::Attachment>, Option<String>)> {
+        asked: &str,
+    ) -> Result<(Lab, Option<crate::mcp::Attachment>, crate::insight::Notes)> {
         // A delegated task gets what its thread was asked to pass on.
         let lab = if parent.is_some() {
             Lab::default()
@@ -772,16 +788,22 @@ impl Store {
         };
         // Only an agent with our tools can keep a list or answer the others.
         let mut notes = Vec::new();
+        let asked = crate::actionshell::review::unpack(asked, &mut notes);
         if control.is_some() && crate::mcp::reaches(&profile.command) {
-            notes.extend(crate::tasks::brief(db, thread, &profile.command)?);
-            // What others run is only a help: a turn starts without it too.
-            let commands = self
-                .commands(std::time::Duration::from_millis(120))
-                .unwrap_or_default();
-            notes.extend(crate::around::brief(db, thread, &commands)?);
+            notes.extend(crate::tasks::brief(db, thread, &profile.command)?.map(|s| ("Tasks", s)));
         }
-        notes.extend(self.extension_words(db)?);
-        let notes = (!notes.is_empty()).then(|| notes.join("\n\n"));
+        if !lab.on
+            && parent.is_none()
+            && let Ok(Some(memory)) =
+                crate::learning::brief(self, db, thread, &profile.command, asked)
+        {
+            notes.push(("Shared memory", memory));
+        }
+        notes.extend(
+            self.extension_words(db)?
+                .into_iter()
+                .map(|s| ("Extension", s)),
+        );
         Ok((lab, control, notes))
     }
 
@@ -791,29 +813,36 @@ impl Store {
         at: (i64, Option<i64>),
         (profile, root): (&Profile, Option<&String>),
         asked: &str,
-        (lab, notes): (&Lab, Option<String>),
+        (lab, mut notes): (&Lab, crate::insight::Notes),
     ) -> Result<Words> {
         let spoken =
             root.map(|root| crate::abilities::speak(profile, std::path::Path::new(root), asked));
         let (said, command) = spoken.map_or((asked.to_owned(), None), |s| (s.text, s.command));
-        let told = |text: &str| -> Result<String> {
-            let mut text = crate::goal::brief(db, at.0, text)?.into_owned();
-            for extra in [
-                crate::actionshell::review::instructions(asked),
-                notes.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                text.push_str("\n\n");
-                text.push_str(extra);
-            }
-            Ok(text)
+        if let Some(goal) = crate::goal::brief(db, at.0, "")?.strip_prefix("\n\n") {
+            notes.insert(0, ("Goal", goal.into()));
+        }
+        let told = |text: &str| {
+            notes.iter().fold(text.to_owned(), |mut out, (_, extra)| {
+                out.push_str("\n\n");
+                out.push_str(extra);
+                out
+            })
         };
-        let (text, shared) = context(db, at, (&told(&said)?, asked), lab)?;
+        let body = told(&said);
+        let (text, shared) = context(db, at, (&body, asked), lab)?;
+        let size = text.len();
+        let text = lab.asking(text);
+        let layout = crate::insight::Layout::new(
+            size.saturating_sub(body.len()),
+            said.len(),
+            asked.len(),
+            &notes,
+            text.len().saturating_sub(size),
+        );
         Ok(Words {
-            text: lab.asking(text),
-            resumed: told(asked)?,
+            text,
+            layout,
+            resumed: told(asked),
             command,
             shared,
         })
@@ -876,7 +905,8 @@ impl Store {
         }
         let asked = crate::goal::begin(db, thread, prompt)?;
         crate::tasks::begin(db, thread, asked)?;
-        let (lab, control, notes) = self.given(db, (thread, parent), &profile)?;
+        let (lab, control, notes) = self.given(db, (thread, parent), &profile, asked)?;
+        let asked = crate::actionshell::original_request(asked);
         let read = crate::mentions::for_agent(asked);
         let at = (thread, parent);
         let session = Session::for_turn(db, thread, &profile, &lab, &read)?;
@@ -890,7 +920,15 @@ impl Store {
         let turn = crate::work::start(db, thread, message)?;
         let inbox = crate::alerts::inbox::Inbox::open(db, thread)?;
         let text = inbox.as_ref().map(|v| v.include(&words.text));
+        let mut layout = words.layout;
+        layout.surround(
+            text.as_ref()
+                .map_or(0, |t| t.len().saturating_sub(words.text.len())),
+            0,
+        );
         let text = text.unwrap_or(words.text);
+        let mut watch = crate::turn::Watch::new(self, thread, &turn, &words.resumed, inbox)?;
+        watch.layout = layout;
         let request = Request {
             lean: Self::lean_in(db, &profile.command)?
                 || (lab.has(Trick::Lean) && crate::harness::supports(&profile.command)),
@@ -902,13 +940,7 @@ impl Store {
             files,
             link_pulls: true,
             delegated: parent.is_some(),
-            watch: Some(crate::turn::Watch::new(
-                self,
-                thread,
-                &turn,
-                &words.resumed,
-                inbox,
-            )?),
+            watch: Some(watch),
             profile,
             roots,
             text,
@@ -929,6 +961,11 @@ fn history_item(row: &rusqlite::Row<'_>) -> Result<String> {
     let opening: String = row.get(1)?;
     let ending: String = row.get(2)?;
     let shortened: bool = row.get(3)?;
+    let opening = if role == "user" && ending.is_empty() && !shortened {
+        crate::actionshell::original_request(&opening)
+    } else {
+        &opening
+    };
     let mut text = format!("{role}: {opening}");
     let remaining = HISTORY_BYTES.saturating_sub(text.len()).saturating_sub(1);
     if shortened || ending.len() > remaining {
@@ -1071,4 +1108,89 @@ fn earlier(
         });
     }
     Ok(past)
+}
+
+impl Store {
+    /// Rehearse the same assembly without accepting a prompt, consuming
+    /// one-shot settings or marking another agent's message as read.
+    /// # Errors
+    /// Reports unavailable threads, workspace errors and password checks.
+    pub fn preview_input(&self, thread: i64, draft: &str) -> Result<crate::insight::Reading> {
+        let mut writer = self.writer()?;
+        let db = writer.transaction()?;
+        let (_, parent, profile, roots) = self.destination(&db, thread, None)?;
+        let asked = crate::goal::begin(&db, thread, draft)?;
+        crate::tasks::begin(&db, thread, asked)?;
+        let (lab, control, notes) = self.given(&db, (thread, parent), &profile, asked)?;
+        let asked = crate::actionshell::original_request(asked);
+        let read = crate::mentions::for_agent(asked);
+        let words = Self::words(
+            &db,
+            (thread, parent),
+            (&profile, roots.first()),
+            &read,
+            (&lab, notes),
+        )?;
+        let inbox = crate::alerts::inbox::Inbox::open(&db, thread)?;
+        let req = Request {
+            lean: Self::lean_in(&db, &profile.command)?
+                || (lab.has(Trick::Lean) && crate::harness::supports(&profile.command)),
+            reach: Self::thread_reach_in(&db, thread)?,
+            without: crate::tools::Withheld::of(&db, &profile.command)?.for_thread(),
+            command: words.command,
+            control,
+            session: Session::New,
+            files: None,
+            link_pulls: true,
+            delegated: parent.is_some(),
+            watch: None,
+            profile,
+            roots,
+            text: words.text,
+            thread,
+            patience: None,
+            gate: Gate::default(),
+        };
+        db.rollback()?;
+        self.preview_parts(&req, &words.layout, inbox)
+    }
+    fn preview_parts(
+        &self,
+        req: &Request,
+        layout: &crate::insight::Layout,
+        inbox: Option<crate::alerts::inbox::Inbox>,
+    ) -> Result<crate::insight::Reading> {
+        use crate::insight::{Reading, part};
+        let mut parts = Vec::new();
+        if req.roots.len() > 1 {
+            parts.push(part(
+                "Project folders",
+                &format!(
+                    "Project folders: {}\n\n",
+                    serde_json::to_string(&req.roots)?
+                ),
+            ));
+        }
+        if let Some(inbox) = inbox.filter(|i| !i.initial.is_empty()) {
+            parts.push(part("Inbox", &inbox.include("")));
+        }
+        parts.extend(layout.split(&req.text, false));
+        if let Some(note) = self.observe_input(req, true)? {
+            crate::insight::environment(&mut parts, &note);
+        }
+        if let Some(command) = &req.command {
+            parts.push(part("Command", command));
+        }
+        let body: String = parts.iter().map(|p| p.body.as_str()).collect();
+        let (clean, names) = self.gate()?.outgoing(&body, "")?;
+        if !names.is_empty() {
+            parts = vec![part("Protected request", &clean)];
+        }
+        Ok(Reading {
+            provider: crate::insight::provider(&req.profile),
+            parts,
+            reported: None,
+            resumed: false,
+        })
+    }
 }

@@ -99,7 +99,7 @@ impl Studio {
             Place::Nowhere => (),
             Place::Thread(id) => self.pending.open = Some(*id),
             Place::Usage => self.open_limits(tx),
-            Place::Models => self.act(Action::Page(Panel::Models), tx),
+            Place::Models => self.act(Action::Show(Panel::Picker), tx),
             Place::Updates => {
                 self.show(Panel::Settings, tx);
                 self.set_section(Page::About);
@@ -129,6 +129,7 @@ impl Studio {
             | std::mem::take(&mut self.top.details)
             | std::mem::take(&mut self.top.menu).is_some()
             | self.shelf.open.take().is_some()
+            | self.goal_menu.take().is_some()
             | std::mem::take(&mut self.files_ui.menu).is_some()
             | std::mem::take(&mut self.devices.computers.menu)
             | self.close_models()

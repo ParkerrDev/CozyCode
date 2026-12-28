@@ -984,6 +984,23 @@ fn quote_and_fork_a_saved_response_while_the_next_turn_runs() -> Result<()> {
 }
 
 #[test]
+fn new_thread_mug_keeps_steam_when_the_sidebar_is_hidden() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    assert!(rt.find("cup-steam").is_some());
+    crate::check::capture_review()(&mut rt, "new-thread")?;
+    assert!(rt.find("new-thread-steam").is_some());
+    rt.set_viewport((760., 700.), 1.);
+    rt.frame(0.);
+    assert!(rt.find("cup-steam").is_none());
+    assert!(rt.find("new-thread-steam").is_some());
+    rt.set_system_reduced_motion(true);
+    rt.frame(0.);
+    assert!(!rt.state.pictures.animate_icons.get());
+    Ok(())
+}
+
+#[test]
 fn undo_send_restores_the_draft_in_the_same_thread_and_never_resends() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = workspace(&dir, 1)?;
@@ -1120,8 +1137,25 @@ fn editing_and_sending_keeps_the_pane_draft_and_both_paths() -> Result<()> {
     click(&mut rt, "version-next-1")?;
     settle_write(&mut rt)?;
     assert_eq!(store.turn_anchors(1)?, [3]);
+    check_version_removal(&mut rt, &store)?;
     assert_eq!(rt.state.active.draft.text, "unrelated draft");
     assert_eq!(store.snapshot()?.threads.len(), 1);
+    Ok(())
+}
+
+fn check_version_removal(rt: &mut Runtime<Studio>, store: &Store) -> Result<()> {
+    click(rt, "delete-message-3")?;
+    click(rt, "cancel-delete-message")?;
+    assert!(rt.find("message-3").is_some());
+    click(rt, "delete-message-3")?;
+    click(rt, "confirm-delete-3")?;
+    settle_write(rt)?;
+    assert!(rt.find("message-3").is_none() && rt.find("message-4").is_none());
+    assert_eq!(store.turn_anchors(1)?, [1]);
+    click(rt, "undo-delete-1")?;
+    settle_write(rt)?;
+    assert_eq!(store.turn_anchors(1)?, [3]);
+    assert!(rt.find("message-4").is_some() && rt.find("version-previous-3").is_some());
     Ok(())
 }
 
@@ -1142,6 +1176,7 @@ fn rejected_resend_reopens_the_prompt_and_retry_can_restore_the_old_reply() -> R
     let (edit, prompt, _, _) = store.prepare_edit(1, 1, 0, "revised")?;
     let mut input = crate::worker::Submission::plain(prompt, target);
     input.edit = Some(edit);
+    input.files.push(store.stage_bytes("keep.txt", b"retry")?);
     store.edit(2, "reply changed before dispatch")?;
     rt.update(|s, tx| s.launch_turn(1, input, tx));
     pump_until(&mut rt, |s| s.jobs.is_empty())?;
@@ -1160,6 +1195,11 @@ fn rejected_resend_reopens_the_prompt_and_retry_can_restore_the_old_reply() -> R
     pump_until(&mut rt, |s| {
         s.jobs.is_empty() && s.message_by_id(3).is_some()
     })?;
+    let files = store.attachments(3)?;
+    assert_eq!(
+        files.first().context("retried attachment")?.name,
+        "keep.txt"
+    );
     assert!(rt.find("version-next-3").is_none());
     click(&mut rt, "version-previous-3")?;
     settle_write(&mut rt)?;
@@ -1173,18 +1213,26 @@ fn rejected_resend_reopens_the_prompt_and_retry_can_restore_the_old_reply() -> R
 }
 
 #[test]
-fn deleting_a_reply_requires_confirmation_and_keeps_the_prompt() -> Result<()> {
+fn deleting_a_reply_immediately_hides_it_and_undo_restores_it() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = fixture(&dir, 1, 1)?;
     rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("draft stays");
+    rt.frame(0.);
     click(&mut rt, "delete-message-2")?;
-    click(&mut rt, "cancel-delete-message")?;
-    assert!(rt.find("message-2").is_some());
-    click(&mut rt, "delete-message-2")?;
-    click(&mut rt, "confirm-delete-2")?;
     settle_write(&mut rt)?;
     assert!(rt.find("message-2").is_none());
     assert!(rt.find("message-1").is_some());
+    let store = Store::at(dir.path())?;
+    assert_eq!(store.messages(1)?.len(), 1);
+    click(&mut rt, "clear")?;
+    crate::check::capture_review()(&mut rt, "undo-delete")?;
+    click(&mut rt, "undo-delete-1")?;
+    settle_write(&mut rt)?;
+    assert!(rt.find("message-2").is_some());
+    assert!(rt.find("undo-delete-1").is_none());
+    assert_eq!(store.messages(1)?.last().context("reply")?.body, "Reply 1");
+    assert_eq!(rt.state.active.draft.text, "draft stays");
     Ok(())
 }
 

@@ -94,8 +94,9 @@ impl Studio {
         let room = width - if rail { self.splits.rail() } else { 0. };
         header
             .child(el().grow(1.))
+            .children(self.conversation_undo())
             .children(self.extension_buttons(Place::Top))
-            .children((!rail).then(|| self.update_pill()))
+            .children(self.update_pill().filter(|_| !rail))
             .children(
                 self.tasks_button(&self.active)
                     .filter(|_| self.others.is_empty()),
@@ -451,6 +452,16 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_split_restores_the_project_bar() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 2)?;
+        assert!(rt.find("toolbar").is_none());
+        click(&mut rt, "pane-2/close")?;
+        assert!(rt.find("toolbar").is_some() && rt.find("split").is_some());
+        Ok(())
+    }
+
+    #[test]
     fn a_new_thread_splits_from_the_top_bar() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let mut rt = workspace(&dir, 1)?;
@@ -460,22 +471,26 @@ mod tests {
         });
         rt.frame(0.);
         assert_eq!(rt.state.active.target.thread, None);
-        for panes in 2..=4 {
-            click(&mut rt, "split")?;
+        click(&mut rt, "split")?;
+        for panes in 3..=4 {
+            assert!(rt.find("toolbar").is_none());
+            assert!(rt.find("details").is_none());
+            rt.update(|s, tx| s.act(Action::Split, tx));
+            rt.frame(0.);
             assert_eq!(rt.state.panes().count(), panes);
         }
         for pane in 1..=4 {
             let own = format!("pane-{pane}/split");
             assert!(rt.find(&own).is_none(), "a pane has its own button");
         }
-        // With no room left it stays where it is and says why nothing opens.
+        // The shortcut still explains why a fifth pane cannot open.
         assert_eq!(rt.state.note, None);
-        click(&mut rt, "split")?;
+        rt.update(|s, tx| s.act(Action::Split, tx));
         assert_eq!(rt.state.panes().count(), 4);
         assert!(rt.state.note.is_some(), "it does not say why");
         rt.update(|s, tx| s.close_pane(4, tx));
         rt.frame(0.);
-        click(&mut rt, "split")?;
+        rt.update(|s, tx| s.act(Action::Split, tx));
         assert_eq!(rt.state.panes().count(), 4);
         Ok(())
     }

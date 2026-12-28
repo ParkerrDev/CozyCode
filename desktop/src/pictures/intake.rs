@@ -93,7 +93,7 @@ impl Pane {
 
 /// What a paste is.
 #[derive(Debug, PartialEq)]
-pub(super) enum Paste {
+pub(crate) enum Paste {
     Text,
     Files,
     Image,
@@ -157,7 +157,7 @@ fn only_names(text: &str, files: &[PathBuf]) -> bool {
     })
 }
 
-pub(super) fn sorted(content: &ClipboardContent) -> Paste {
+pub(crate) fn sorted(content: &ClipboardContent) -> Paste {
     let text = content.text();
     if !content.files().is_empty() {
         return if only_names(text, content.files()) {
@@ -326,7 +326,7 @@ pub(super) struct Landed {
 }
 
 /// `before` images have a number already, and `held` is what the draft has.
-fn stage_all(
+pub(crate) fn stage_all(
     store: &Store,
     found: Vec<Incoming>,
     before: usize,
@@ -383,7 +383,11 @@ impl Studio {
                 let text = Incoming::Text(content.text().to_owned());
                 self.attach_incoming(n, vec![text]);
             }
-            Paste::Text => return Self::paste_other(n, content, tx),
+            Paste::Text => {
+                return Self::paste_other(content, tx, move |s, item| {
+                    s.attach_incoming(n, vec![item]);
+                });
+            }
         }
         true
     }
@@ -400,7 +404,11 @@ impl Studio {
     }
 
     /// An image that is not offered as PNG has to be asked for by name.
-    fn paste_other(n: u8, content: &ClipboardContent, tx: &mut Tx) -> bool {
+    pub(crate) fn paste_other(
+        content: &ClipboardContent,
+        tx: &mut Tx,
+        accept: impl Fn(&mut Self, Incoming) + 'static,
+    ) -> bool {
         if !content.is_empty() {
             return false;
         }
@@ -413,7 +421,7 @@ impl Studio {
         };
         tx.read_clipboard_format(mime, move |s: &mut Self, data, _| {
             if let Some(data) = data {
-                s.attach_incoming(n, vec![Incoming::Data(data, ending)]);
+                accept(s, Incoming::Data(data, ending));
             }
         });
         true

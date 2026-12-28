@@ -181,6 +181,18 @@ impl Studio {
         list.child(card(c, cards.collect::<Vec<_>>()))
     }
 
+    pub(crate) fn server_extensions(&self) -> Option<El> {
+        let items = self
+            .extend
+            .all
+            .iter()
+            .filter(|e| !e.manifest.servers.is_empty())
+            .map(|e| self.extension_card(e))
+            .collect::<Vec<_>>();
+        (!items.is_empty())
+            .then(|| crate::settings::rows::section(self.data.colors, "MCP extensions", items))
+    }
+
     fn extension_card(&self, e: &Extension) -> El {
         let c = self.data.colors;
         let open = self.extend.open.as_ref() == Some(&e.id);

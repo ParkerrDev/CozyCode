@@ -218,6 +218,24 @@ fn chat_samples(
     store: &Store,
     capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
 ) -> Result<()> {
+    let fresh = tempfile::tempdir()?;
+    let (shelf, _) = fixture(&fresh, "black")?;
+    let mut draft = conversation(&fresh, (1420., 900.))?;
+    let project = draft.state.active.target.project;
+    for note in [
+        "Read the issue",
+        "Compare the layouts",
+        "Check the keyboard",
+        "Test the picker",
+        "Run the suite",
+    ] {
+        shelf.save_draft(project, note)?;
+    }
+    attach_worker(&mut draft, &shelf);
+    draft.update(|s, _| s.sync_stash());
+    crate::check::wait_until(&mut draft, |s| s.draft_ids().count() >= 5)?;
+    capture(&mut draft, "stash-pill", 1420, 900)?;
+    context_samples(&mut draft, capture)?;
     crate::check::act(rt, crate::Action::Find(crate::find::Input::Open));
     rt.paste("draft");
     rt.frame(0.);
@@ -407,7 +425,7 @@ fn review_sample(rt: &mut Runtime<Studio>) -> Result<()> {
             })
             .collect();
         s.show(Panel::Organize, tx);
-        s.library_reply(Ok(crate::library::Reply::Preview(plan)));
+        s.library_reply(Ok(crate::library::Reply::preview(plan)));
         tx.settle();
     });
     rt.frame(0.);
@@ -957,48 +975,11 @@ fn preset_samples(
     capture(rt, "picker", 1420, 900)?;
     rt.update(|s, tx| {
         s.dismiss(tx);
-        tx.settle();
-    });
-    rt.frame(0.);
-    source_samples(rt, capture)?;
-    rt.update(Studio::dismiss);
-    analysis::analysis_samples(rt, capture)?;
-    rt.update(|s, tx| {
-        s.dismiss(tx);
         s.prefs.presets = previous;
         s.selector.available = catalog;
         tx.settle();
     });
     rt.frame(0.);
-    Ok(())
-}
-
-/// Hugging Face on the model page, and a comparison popup.
-fn source_samples(
-    rt: &mut Runtime<Studio>,
-    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
-) -> Result<()> {
-    use omarchycode::ModelSource;
-    crate::check::page(rt, Panel::Models);
-    capture(rt, "analysis-page", 1420, 900)?;
-    click(rt, "source-HuggingFace")?;
-    rt.update(|s, tx| {
-        let source = ModelSource::HuggingFace;
-        s.accept_listing(source, Ok(crate::models::fixture::listing()));
-        tx.settle();
-    });
-    rt.frame(0.);
-    capture(rt, "huggingface-page", 1420, 900)?;
-    click(rt, "column-6")?;
-    click(rt, "source-row-1")?;
-    click(rt, "source-compare")?;
-    click(rt, "source-row-0")?;
-    capture(rt, "huggingface-compare", 1420, 900)?;
-    rt.update(|s, tx| {
-        s.selector.sources.reset();
-        tx.settle();
-    });
-    click(rt, "source-Analysis")?;
     Ok(())
 }
 
@@ -1155,8 +1136,7 @@ fn plans_sample(
     let mut rt = crate::check::open(&dir, (1420., 900.))?;
     rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
     rt.frame(0.);
-    crate::check::page(&mut rt, Panel::Models);
-    click(&mut rt, "source-plans")?;
+    crate::check::act(&mut rt, crate::Action::Show(Panel::Plans));
     crate::check::wait_until(&mut rt, |s| !s.selector.plans.busy())?;
     click(&mut rt, "plans-usage")?;
     click(&mut rt, "plans-net")?;
@@ -1212,4 +1192,64 @@ fn history_track_previews_and_jumps_with_a_pointer() -> Result<()> {
     );
     anyhow::ensure!(rt.find("turn-preview").is_none());
     Ok(())
+}
+
+fn context_samples(
+    draft: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    draft.update(|s, tx| {
+        s.panel = Some(crate::Panel::Insight);
+        s.insight.sample();
+        tx.settle();
+    });
+    draft.frame(0.);
+    draft.frame(0.);
+    capture(draft, "context", 1420, 900)?;
+    crate::insight::capture_library(draft, capture)?;
+    draft.update(|s, tx| {
+        s.section = crate::settings::Page::Context;
+        s.insight.sample_controls();
+        tx.settle();
+    });
+    draft.frame(0.);
+    draft.frame(0.);
+    capture(draft, "context-manage", 1420, 900)?;
+    draft.set_viewport((710., 700.), 1.);
+    draft.update(|s, tx| {
+        s.panel = None;
+        let id = s.active.target.thread;
+        if let Some(thread) = id {
+            let tasks = [
+                "Review the request",
+                "Check keyboard navigation",
+                "Test the layout",
+            ]
+            .into_iter()
+            .zip(1..=3)
+            .map(|(title, n)| omarchycode::tasks::Task {
+                id: n,
+                project: 1,
+                thread: id,
+                goal: None,
+                broad: false,
+                title: title.into(),
+                detail: String::new(),
+                state: match n {
+                    1 => omarchycode::tasks::State::Done,
+                    2 => omarchycode::tasks::State::Doing,
+                    _ => omarchycode::tasks::State::Todo,
+                },
+                finished: None,
+                fresh: false,
+            })
+            .collect();
+            s.data.tasks.insert(thread, tasks);
+        }
+        tx.settle();
+    });
+    for _ in 0..4 {
+        draft.frame(0.04);
+    }
+    capture(draft, "tasks-stash", 710, 700)
 }

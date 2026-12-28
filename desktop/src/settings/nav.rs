@@ -9,7 +9,7 @@ use crate::{
 use rune::{El, Key, TextStyle, col, el, row, text, text_input};
 
 /// Each setting's page, title and the words that also find it.
-const INDEX: [(Page, &str, &str); 86] = [
+const INDEX: [(Page, &str, &str); 91] = [
     (
         Page::About,
         "Factory reset",
@@ -60,7 +60,7 @@ const INDEX: [(Page, &str, &str); 86] = [
     (
         Page::Chat,
         "Agents know about each other",
-        "aware chat threads others busy",
+        "aware chat threads others busy shell history atuin bash zsh",
     ),
     (
         Page::Diagnostics,
@@ -93,11 +93,31 @@ const INDEX: [(Page, &str, &str); 86] = [
         "leak exposed gate check redact protection",
     ),
     (Page::Passwords, "Exposed", "leaked password alert breach"),
-    (Page::Skills, "MCP servers", "tools plugins connectors"),
+    (
+        Page::Context,
+        "Instructions",
+        "agents.md claude.md rules edit",
+    ),
+    (
+        Page::Context,
+        "Memory",
+        "personal preferences knowledge edit",
+    ),
+    (
+        Page::Context,
+        "Sharing",
+        "learning capture history snapshot awareness",
+    ),
+    (Page::Skills, "Sync", "reload lazy tools agent sync"),
+    (
+        Page::Skills,
+        "MCP servers",
+        "tools plugins connectors remove delete",
+    ),
     (
         Page::Skills,
         "Skills",
-        "slash commands instructions plugins",
+        "slash commands instructions plugins remove delete unlink",
     ),
     (
         Page::Skills,
@@ -172,6 +192,11 @@ const INDEX: [(Page, &str, &str); 86] = [
     (Page::Appearance, "Code font", "size mono typography diff"),
     (Page::Appearance, "Word wrap", "long lines code"),
     (Page::Chat, "Send shortcut", "enter ctrl new line composer"),
+    (
+        Page::Chat,
+        "Follow-ups",
+        "queue send now interrupt steer enter",
+    ),
     (
         Page::Chat,
         "Show skills in slash menu",
@@ -348,7 +373,7 @@ impl Studio {
         let c = self.data.colors;
         for (i, (heading, pages)) in Page::GROUPS.into_iter().enumerate() {
             if i > 0 {
-                rows = rows.child(el().h(12.));
+                rows = rows.child(el().h(10.));
             }
             if !heading.is_empty() {
                 rows = rows.child(
@@ -372,13 +397,20 @@ impl Studio {
         let active = page == self.section;
         let tone = if active { c.text } else { c.muted };
         let mut tab = button(page.key(), label, c, Action::Section(page))
-            .h(32.)
+            .h(30.)
             .gap(9.);
         if active {
             tab = tab.fill(c.text.alpha(0.09));
         }
         tab.child(symbol.draw(16., tone))
             .child(text(label).font(LABEL).color(tone).shrink().truncate())
+    }
+
+    fn search_destination(page: Page, title: &'static str) -> Action {
+        if matches!(page, Page::Skills | Page::Context) {
+            return Action::Insight(crate::insight::Input::Setting(page, title));
+        }
+        Action::Section(page)
     }
 
     fn nav_results(&self, mut rows: El, query: &str) -> El {
@@ -395,18 +427,23 @@ impl Studio {
         for (i, (page, title)) in found.into_iter().enumerate().take(40) {
             let (label, symbol) = page.info();
             rows = rows.child(
-                button(format!("found-{i}"), title, c, Action::Section(page))
-                    .h(44.)
-                    .gap(9.)
-                    .child(symbol.draw(16., c.muted))
-                    .child(
-                        col()
-                            .shrink()
-                            .min_w(0.)
-                            .gap(1.)
-                            .child(text(title).font(LABEL).color(c.text).truncate())
-                            .child(text(label).font(CAPTION).color(c.muted).truncate()),
-                    ),
+                button(
+                    format!("found-{i}"),
+                    title,
+                    c,
+                    Self::search_destination(page, title),
+                )
+                .h(44.)
+                .gap(9.)
+                .child(symbol.draw(16., c.muted))
+                .child(
+                    col()
+                        .shrink()
+                        .min_w(0.)
+                        .gap(1.)
+                        .child(text(title).font(LABEL).color(c.text).truncate())
+                        .child(text(label).font(CAPTION).color(c.muted).truncate()),
+                ),
             );
         }
         rows
@@ -448,13 +485,13 @@ impl Studio {
             .grow(1.)
             .shrink()
             .on_edit(|s: &mut Self| &mut s.settings_filter)
-            .on_input_key(|s: &mut Self, ev, _| {
+            .on_input_key(|s: &mut Self, ev, tx| {
                 if ev.key != Key::Enter {
                     return false;
                 }
                 let query = s.settings_filter.text.trim().to_lowercase();
-                if let Some((page, _)) = search(&query).first() {
-                    s.set_section(*page);
+                if let Some(&(page, title)) = search(&query).first() {
+                    s.act(Self::search_destination(page, title), tx);
                 }
                 true
             });

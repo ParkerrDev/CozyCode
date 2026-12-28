@@ -53,9 +53,9 @@ fn named(label: String, id: String, detail: &str, what: What) -> Item {
 
 const fn scope(origin: Origin) -> Option<&'static str> {
     Some(match origin {
-        Origin::Personal => "personal skill",
+        Origin::Personal => "local skill",
         Origin::Project => "project skill",
-        Origin::App => "app skill",
+        Origin::App => "plugin skill",
         Origin::System => "system skill",
         Origin::Provider => return None,
     })

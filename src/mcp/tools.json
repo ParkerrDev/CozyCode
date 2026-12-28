@@ -15,8 +15,26 @@
     }
   },
   {
+    "name": "memory",
+    "description": "Read shared memory or skill NAME. One change per line. add user TEXT, patch memory OLD => NEW, remove user OLD. One store per call.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "reload_tools",
-    "description": "Refresh MCP tools and skills after installing or editing them in this conversation.",
+    "description": "Refresh MCP tools and skills after changes.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -117,7 +135,7 @@
   },
   {
     "name": "read_thread",
-    "description": "The messages of a thread and its side threads.",
+    "description": "Thread and side thread messages.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -231,7 +249,7 @@
   },
   {
     "name": "undo_organizing",
-    "description": "Take back the titles and groups of the last update_threads.",
+    "description": "Undo the last update_threads titles and groups.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -321,7 +339,7 @@
   },
   {
     "name": "send_message",
-    "description": "Send a message to another thread that is not running.",
+    "description": "Message an idle thread.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -410,7 +428,7 @@
   },
   {
     "name": "list_tasks",
-    "description": "A thread's task list as it is now. With project: its goals, open tasks and what is done.",
+    "description": "Thread tasks or project goals, open tasks and progress.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -544,7 +562,7 @@
   },
   {
     "name": "list_providers",
-    "description": "Every account with its usage limits and resets, which is preferred, the fallback order and the presets.",
+    "description": "Account usage, resets, preference, fallback and presets.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -608,7 +626,7 @@
   },
   {
     "name": "list_models",
-    "description": "The models an account can run, with their reasoning efforts.",
+    "description": "Account models and reasoning efforts.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -633,7 +651,7 @@
   },
   {
     "name": "model_scores",
-    "description": "Intelligence, speed and price of models as measured by Artificial Analysis. Use it to choose models for presets and fallback.",
+    "description": "Artificial Analysis model scores for presets and fallback.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -653,7 +671,7 @@
   },
   {
     "name": "set_presets",
-    "description": "The stops on the model slider, fastest first, up to 8. An empty list goes back to the automatic ones.",
+    "description": "Up to 8 models, fastest first. Empty resets to automatic.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -846,7 +864,7 @@
   },
   {
     "name": "show_in_window",
-    "description": "Open threads side by side in the person's window, or one of its pages. Only when it helps the person: it changes what they look at.",
+    "description": "Show threads side by side or open a page. Changes the user's view. Use only when helpful.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -876,6 +894,7 @@
             "market",
             "extensions",
             "new_thread",
+            "organize_threads",
             "settings",
             "settings:providers",
             "settings:models",
@@ -892,6 +911,10 @@
             "settings:skills",
             "settings:diagnostics"
           ]
+        },
+        "organizer_request": {
+          "type": "string",
+          "description": "Optional grouping or naming preferences for the unsent organize_threads draft, up to 4 KiB."
         }
       },
       "required": [],
@@ -963,11 +986,15 @@
   },
   {
     "name": "around",
-    "description": "The other agents at work: what each does, changed and runs, and how hard the computer works.",
+    "description": "Live threads, commands, load and crashes. Optional shell history or capabilities.",
     "inputSchema": {
       "type": "object",
-      "properties": {},
-      "required": [],
+      "properties": {
+        "view": {
+          "type": "string",
+          "enum": ["overview", "history", "capabilities"]
+        }
+      },
       "additionalProperties": false
     },
     "annotations": {
@@ -1003,7 +1030,7 @@
   },
   {
     "name": "read_chat",
-    "description": "What agents said, 40 messages at a time. New ones reach you by themselves.",
+    "description": "Agent messages, 40 per page. New ones arrive automatically.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1051,7 +1078,7 @@
   },
   {
     "name": "leftovers",
-    "description": "The disk's free space and what agents left on it.",
+    "description": "Free space and files left by agents.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -1106,7 +1133,7 @@
   },
   {
     "name": "routines",
-    "description": "What runs by the clock: a prompt in a new thread, or a command.",
+    "description": "Scheduled threads and commands.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1152,7 +1179,7 @@
   },
   {
     "name": "marketplace",
-    "description": "Find extensions, skills, MCP servers and actions, see what one does, add one the person asked for.",
+    "description": "Find and inspect extensions, skills, MCP servers and actions. Install on request.",
     "inputSchema": {
       "type": "object",
       "properties": {

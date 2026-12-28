@@ -9,6 +9,7 @@ hot = ["rune/hot"]
 
 [dependencies]
 unicode-segmentation = "1"
+tiktoken-rs = "0.12.1"
 ring = "0.17"
 hex = "0.4"
 percent-encoding = "2"

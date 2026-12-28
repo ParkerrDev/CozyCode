@@ -10,7 +10,6 @@ use std::{collections::BTreeMap, ops::Range};
 /// Words read in one draft, and chips made from them.
 const WORDS: usize = 4096;
 const CHIPS: usize = 64;
-const ORGANIZE: &str = "$organize-threads";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -91,7 +90,7 @@ pub fn chip(id: &str, c: Colors) -> PillStyle {
 fn kind(first: bool, word: &str) -> Option<Kind> {
     match word {
         _ if !first => None,
-        ORGANIZE => Some(Kind::Organize),
+        _ if omarchycode::organize::triggered(word) => Some(Kind::Organize),
         omarchycode::goal::COMMAND => Some(Kind::Goal),
         _ => omarchycode::local_prompt(word).then_some(Kind::Command),
     }

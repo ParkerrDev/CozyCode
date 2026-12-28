@@ -172,7 +172,7 @@ impl Studio {
         let c = self.data.colors;
         let source = self.selector.scores.info().unwrap_or_default();
         let help = format!(
-            "{facts}\nNet estimates use your saved fee and T3 usage. Set fees in Model scores > Your plans > Net value.\n{source}"
+            "{facts}\nNet estimates use your saved fee and T3 usage. Set fees in Settings > Usage > Cost > Your plans > Net value.\n{source}"
         );
         text(facts)
             .key("preset-facts")

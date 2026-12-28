@@ -9,7 +9,7 @@ use omarchycode::{DraftFile, mentions};
 use rune::{El, TextEdit, TextStyle, Tx, col, el, row, text};
 
 /// Takes every chip of a file out of the text, each with one space beside it.
-pub(super) fn unnamed(draft: &mut TextEdit, reference: &str) {
+pub(crate) fn unnamed(draft: &mut TextEdit, reference: &str) {
     let mut found: Vec<_> = draft
         .pills()
         .filter(|(_, id)| {

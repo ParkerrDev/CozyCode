@@ -1,5 +1,5 @@
-use crate::{Event, Studio, picker::Choice};
-use omarchycode::{Board, Comparison, Standing, Variant, model_slug};
+use crate::{Event, Studio};
+use omarchycode::{Board, Comparison, Standing, Variant};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -7,10 +7,6 @@ use std::{
 
 pub(crate) enum Update {
     Board(Result<Comparison, String>),
-    Listing(
-        omarchycode::ModelSource,
-        Result<omarchycode::SourceListing, String>,
-    ),
     Plans(Result<omarchycode::PlanReport, String>),
 }
 
@@ -133,7 +129,6 @@ impl Studio {
     pub(crate) fn accept_scores(&mut self, update: Update) {
         let result = match update {
             Update::Plans(report) => return self.accept_plans(report),
-            Update::Listing(source, listing) => return self.accept_listing(source, listing),
             Update::Board(result) => result,
         };
         let scores = &mut self.selector.scores;
@@ -151,47 +146,5 @@ impl Studio {
         }
         self.refresh_presets();
         self.sight_lists();
-    }
-
-    /// The model and effort of an account that a published row measured.
-    fn compatible(
-        &self,
-        profile: &omarchycode::Profile,
-        variant: &Variant,
-    ) -> Option<(String, Option<String>)> {
-        let (model, level) = variant.identity()?;
-        let fits = |choice: &Choice| {
-            model_slug(&choice.id) == model
-                && if level.is_empty() {
-                    choice.levels.is_empty()
-                } else {
-                    choice.levels.contains(&level)
-                }
-        };
-        let mut matches = self
-            .catalog_for(profile)
-            .into_iter()
-            .filter(fits)
-            .filter(|m| !self.hides(m));
-        let choice = matches.next()?;
-        if matches.next().is_some() {
-            return None;
-        }
-        Some((choice.id, (!level.is_empty()).then_some(level)))
-    }
-
-    /// The account, model and effort that run what a row measured: with the
-    /// account in use when it can, else another one of yours.
-    pub(super) fn runs(&self, variant: &Variant) -> Option<(String, String, Option<String>)> {
-        let mine = |p: &&omarchycode::Profile| p.name == self.active.provider;
-        let profiles = &self.data.profiles;
-        let rest = profiles
-            .iter()
-            .filter(|p| !mine(p) && self.can_pick(&p.name));
-        let mut order = profiles.iter().filter(mine).chain(rest).take(64);
-        order.find_map(|p| {
-            let (model, level) = self.compatible(p, variant)?;
-            Some((p.name.clone(), model, level))
-        })
     }
 }

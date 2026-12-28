@@ -92,6 +92,7 @@ pub(crate) struct Watch {
     pub completed: std::cell::OnceCell<(String, String, Option<String>)>,
     pub turn: String,
     pub prompt: String,
+    pub layout: crate::insight::Layout,
     pub(crate) db: Connection,
     pub(crate) id: i64,
     pub inbox: Option<crate::alerts::inbox::Inbox>,
@@ -120,6 +121,7 @@ impl Watch {
             id,
             turn: turn.to_owned(),
             prompt: prompt.to_owned(),
+            layout: crate::insight::Layout::default(),
             inbox,
             // Without it plain sudo asks for a password nobody can type, and
             // the root tools still work.

@@ -87,6 +87,13 @@ impl Studio {
         true
     }
 
+    pub fn show_tiles(&self, width: f32, height: f32) -> bool {
+        !self.others.is_empty()
+            && !self.expanded
+            && width - 20. - GUTTER >= MIN_WIDTH * 2.
+            && (self.others.len() == 1 || height - 18. - GUTTER >= MIN_HEIGHT * 2.)
+    }
+
     pub fn grid(&self, width: f32, height: f32) -> El {
         let horizontal = width - 20. - GUTTER;
         let vertical = height - 18. - GUTTER;

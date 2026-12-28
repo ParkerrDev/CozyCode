@@ -73,13 +73,17 @@ pub fn integration(args: &[String]) -> Result<()> {
         return Err(Command::new(app).arg("sudo").args(words).exec().into());
     }
     let name = match command {
-        "sync" | "lazy" | "browser" | "shared" | "chat" | "openair" | "brainshell" => command,
+        "sync" | "lazy" | "steward" | "browser" | "shared" | "chat" | "openair" | "brainshell" => {
+            command
+        }
         _ => "Integration",
     };
     let result = tools().and_then(|path| {
         let mut child = Command::new(path);
         child.args(args);
-        if args.iter().any(|a| a == "mcp") || matches!(name, "lazy" | "brainshell" | "chat") {
+        if args.iter().any(|a| a == "mcp")
+            || matches!(name, "lazy" | "brainshell" | "chat" | "steward")
+        {
             return Err(child.exec().into());
         }
         Ok(child.status()?)

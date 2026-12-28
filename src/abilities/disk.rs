@@ -16,9 +16,9 @@ const DEPTH: usize = 12;
 
 /// The header of a `SKILL.md`.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Header {
-    pub(super) name: Option<String>,
-    pub(super) detail: String,
+pub(crate) struct Header {
+    pub(crate) name: Option<String>,
+    pub(crate) detail: String,
     /// The agent uses it on its own, and people do not call it.
     pub(super) hidden: bool,
 }
@@ -41,7 +41,7 @@ fn unquoted(value: &str) -> String {
 }
 
 /// Reads the few plain YAML keys used here, with folded and literal blocks.
-pub(super) fn header(text: &str) -> Option<Header> {
+pub(crate) fn header(text: &str) -> Option<Header> {
     let body = text.trim_start_matches('\u{feff}').strip_prefix("---")?;
     let (top, _) = body.split_once("\n---")?;
     let mut keys: BTreeMap<&str, String> = BTreeMap::new();
@@ -87,6 +87,9 @@ pub(super) fn header(text: &str) -> Option<Header> {
 }
 
 fn read(path: &Path) -> Option<Header> {
+    if !path.is_file() {
+        return None;
+    }
     let mut text = String::new();
     let mut bytes = Vec::new();
     File::open(path)

@@ -83,6 +83,13 @@ fn request(req: &Request) -> Result<Call> {
     );
     let mut body = json!({"version":1,"id":id,"op":"turn","text":text});
     let fields = body.as_object_mut().ok_or_else(missing)?;
+    if req.watch.as_ref().is_some_and(|w| {
+        crate::switches::Switch::Capture
+            .on(&w.db)
+            .unwrap_or_default()
+    }) {
+        fields.insert("inspect".into(), json!(true));
+    }
     if req.session == crate::run::Session::Resume
         && let Some(watch) = &req.watch
         && let Some(session) = watch.resume(&scope)?
@@ -173,6 +180,11 @@ impl Stream {
                         .ok_or_else(|| invalid("Incomplete token counts"))?;
                     stats.insert(key.into(), json!(n));
                 }
+                if self.usage.is_none()
+                    && let Some(count) = v.get("input").and_then(Value::as_u64)
+                {
+                    emit(Output::Context(count));
+                }
                 self.usage = Some(Value::Object(stats).to_string());
             }
             _ => return Err(invalid("Unsupported shell event")),
@@ -246,6 +258,9 @@ async fn stream(
     input
         .write_all(format!("{}\n", call.body).as_bytes())
         .await?;
+    if let Some(text) = call.body.get("text").and_then(Value::as_str) {
+        crate::insight::record(req, text, true, call.body.get("session").is_some());
+    }
     let mut state = Stream::default();
     let mut lines = BufReader::new(out.take(33_554_433)).lines();
     for _ in 0..=262_144 {
@@ -265,6 +280,9 @@ async fn stream(
             continue;
         }
         match kind {
+            "model_input" if call.body.get("inspect") == Some(&json!(true)) => {
+                let _saved = crate::insight::shell_input(req, &event, &call.body);
+            }
             "permission" => {
                 let allow = permission(req, label(&event, "what")?, &mut emit).await?;
                 let response = json!({"id":call.id,"version":1,"op":"approve","allow":allow});

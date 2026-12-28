@@ -135,7 +135,7 @@ fn the_row_has_t3s_sizes_tones_and_wording() -> Result<()> {
     failed_and_sent(&mut rt, id)
 }
 
-/// A failed send turns the icon and label red. A sent row names every model
+/// A failed send names the failure in muted text. A sent row names every model
 /// the context covered, comma separated, and how much it shared.
 fn failed_and_sent(rt: &mut Runtime<Studio>, id: i64) -> Result<()> {
     let colors = rt.state.data.colors;
@@ -160,10 +160,10 @@ fn failed_and_sent(rt: &mut Runtime<Studio>, id: i64) -> Result<()> {
     });
     rt.frame(0.);
     ensure!(
-        same(info(rt, "handoff-2-label")?.text_color, colors.error),
-        "failed is not red"
+        same(info(rt, "handoff-2-label")?.text_color, colors.muted),
+        "failure should use the normal handoff tone"
     );
-    ensure!(text(rt, "handoff-2-label")? == "Context handoff");
+    ensure!(text(rt, "handoff-2-label")? == "Context handoff failed");
     ensure!(text(rt, "handoff-4-label")? == "Context handoff");
     let names = [
         text(rt, "handoff-4-from-0-name")?,

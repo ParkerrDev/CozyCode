@@ -9,7 +9,7 @@ use crate::{
         computers::{Act, act},
         here,
     },
-    identity::{monogram, tone},
+    identity::{project_initials, tone},
     layout::Pane,
     settings::rows::outline,
 };
@@ -140,7 +140,7 @@ impl Studio {
             let (mark, words) = if p.loose {
                 (Icon::Chat.draw(14., c.muted), "No project")
             } else {
-                (monogram(&p.name, 14., c), p.name.as_str())
+                (project_initials(&p.name, 14., c), p.name.as_str())
             };
             let ink = if p.loose { c.text } else { tone(&p.name, c) };
             button(

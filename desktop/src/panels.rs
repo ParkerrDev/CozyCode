@@ -16,6 +16,9 @@ pub fn with_footer(fields: El, actions: El) -> El {
 
 impl Studio {
     pub fn form_open(&self) -> bool {
+        if self.insight.is_editing() {
+            return true;
+        }
         self.github_composing()
             || matches!(
                 self.panel,
@@ -67,13 +70,13 @@ impl Studio {
         self.reset_search();
         self.library_ui.page_mode = false;
         self.experiments.open = false;
+        if self.context_open() {
+            self.close_insight();
+        }
         self.panel = Some(panel);
         self.prepare_panel(panel, tx);
-        if panel == Panel::Models {
-            self.selector.plans.hide();
-            self.selector.sources.reset();
-            self.selector.index.close();
-            self.load_shown(tx);
+        if panel == Panel::Plans {
+            self.open_plans();
         }
     }
     /// Settings reads what its open page shows, as choosing the page would.
@@ -145,15 +148,15 @@ impl Studio {
 
     /// Starts what a panel reads from outside when it opens.
     fn read_panel(&mut self, panel: Panel) {
+        if panel == Panel::Insight {
+            self.start_insight();
+        }
         if panel == Panel::Tree {
             self.tree = crate::branches::Tree::default();
             self.load_tree(0);
         }
         if panel == Panel::Actions {
             self.load_actions();
-        }
-        if panel == Panel::Skills {
-            self.load_skills();
         }
         if panel == Panel::Inbox {
             self.open_inbox();
@@ -184,6 +187,9 @@ impl Studio {
     }
 
     pub fn dismiss(&mut self, tx: &mut Tx) {
+        if self.context_open() && self.back_from_insight(tx) {
+            return;
+        }
         if self.close_menus() || self.shrink_first(tx) {
             return;
         }
@@ -193,12 +199,11 @@ impl Studio {
         if self.back_out_of_presets(tx) || self.back_out_of_forge() || self.back_out_of_market() {
             return;
         }
+        if self.context_open() {
+            self.close_insight();
+        }
         if self.panel == Some(Panel::Refine) {
             self.leave_refine();
-        }
-        if self.panel == Some(Panel::Skills) {
-            self.leave_skills(tx);
-            return;
         }
         if self.panel == Some(Panel::Actions) && self.experiments.open {
             self.experiments.open = false;
@@ -327,7 +332,7 @@ impl Studio {
             Panel::Organize => ("Organize threads", self.organize_view()),
             Panel::Combine => ("Merge conversations", self.combine_view()),
             Panel::Welcome => return self.welcome_page(),
-            Panel::Actions | Panel::Skills => return self.actions_view(width, frame),
+            Panel::Actions => return self.actions_view(width, frame),
             Panel::Tree => ("Conversation history", self.tree_view()),
             Panel::Recovery => ("File history", self.recovery_view()),
             Panel::Tasks => {
@@ -346,6 +351,7 @@ impl Studio {
                 ("Edit saved prompt", self.draft_editor())
             }
             Panel::Stash => return self.stash_board(),
+            Panel::Insight => ("Model context", self.insight_view(width)),
             Panel::Catalog if self.popup(panel) => return self.catalog_menu(),
             Panel::Catalog => ("Prompt catalog", self.catalog()),
             Panel::Picker | Panel::Presets | Panel::Fallback | Panel::Access => {
@@ -356,7 +362,7 @@ impl Studio {
             Panel::Folder => ("Project folders", self.form(panel)),
             Panel::NewThread => ("Choose a project", self.thread_chooser()),
             Panel::Project => ("New project", self.project_form()),
-            Panel::Models => return self.scores_panel(frame),
+            Panel::Plans => ("Your plans", self.plans()),
             Panel::Help => return self.palette_view(),
             Panel::Quit => ("Close CozyCode?", self.quit_view()),
             Panel::Update => ("Update ready to install", self.update_question()),
@@ -571,7 +577,7 @@ impl Studio {
                     "Change model",
                     Icon::Models,
                     c,
-                    Action::Show(Panel::Models),
+                    Action::Show(Panel::Picker),
                 ));
         }
         for provider in self.data.overview.providers.iter().take(64) {

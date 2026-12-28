@@ -239,6 +239,13 @@ impl Studio {
         let id = t.id;
         let mut items = Vec::new();
         if let Some(n) = self.thread_pane(id) {
+            if self.origin(id).is_none() {
+                items.push(Item::new(
+                    "context",
+                    "Model context",
+                    Action::InPane(n, crate::PaneAction::Show(crate::Panel::Insight)),
+                ));
+            }
             if n != self.active.number {
                 items.push(Item::of("focus", "Focus pane", Input::Beside(id)));
             }

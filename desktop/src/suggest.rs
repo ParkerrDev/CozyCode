@@ -1,6 +1,7 @@
 //! T3 Code's composer menu: `@` files, folders, projects and threads, `/`
 //! commands and skills, `$` or `:` skills, `#` pull requests.
 mod items;
+mod next;
 mod pick;
 mod pulls;
 mod slash;
@@ -61,6 +62,7 @@ pub struct Item {
 
 #[derive(Clone)]
 pub enum Input {
+    Accept((i64, i64, i64), String, String),
     Pick(String),
     /// Put a skill into the prompt from another page.
     Skill(String),
@@ -85,6 +87,7 @@ const fn mark(trigger: &Trigger) -> (Kind, usize) {
 
 #[derive(Default)]
 pub struct State {
+    next: next::Next,
     root: Option<String>,
     entries: Vec<Entry>,
     reading: bool,

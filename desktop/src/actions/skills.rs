@@ -1,6 +1,6 @@
 use super::Use;
 use crate::{
-    Action, Event, Panel, Studio,
+    Action, Event, Studio,
     controls::{BODY, CAPTION, Icon, LABEL, TITLE, button, primary, scroll, small},
 };
 use omarchycode::skills::{Op, Page, Review, Skill, Source};
@@ -35,12 +35,6 @@ impl Studio {
         self.request_skill(&Op::Status);
     }
 
-    pub(crate) fn leave_skills(&mut self, tx: &mut Tx) {
-        self.library.skills = None;
-        self.show(Panel::Settings, tx);
-        self.set_section(crate::settings::Page::Skills);
-    }
-
     pub(super) fn use_skill(&mut self, op: &Use) {
         match op {
             Use::Skill(op) => self.request_skill(op),
@@ -73,7 +67,7 @@ impl Studio {
             return;
         }
         let Some(worker) = &self.worker else { return };
-        if self.busy() {
+        if self.busy() && !matches!(op, Op::Status) {
             self.note = Some("Wait for this conversation to finish.".into());
             return;
         }
@@ -110,7 +104,7 @@ impl Studio {
     pub(crate) fn skills_loaded(&mut self, loaded: Loaded, tx: &mut Tx) {
         // The conversation shows what changed, even with this panel closed.
         self.refresh();
-        if self.panel != Some(Panel::Skills)
+        if !self.project_skills_open()
             || self.library.generation != loaded.generation
             || self.active.target.thread != Some(loaded.thread)
         {
@@ -153,27 +147,19 @@ impl Studio {
         self.dismiss(tx);
     }
 
-    pub(crate) fn skills_view(&self, width: f32, frame: crate::frame::Frame) -> El {
+    pub(crate) fn skills_view(&self) -> El {
         let none = PanelState::default();
         let state = self.library.skills.as_ref().unwrap_or(&none);
-        let bar = self.skill_header(state, frame);
-        self.skill_content(state, width, bar)
-    }
-
-    fn skill_header(&self, state: &PanelState, frame: crate::frame::Frame) -> El {
         let c = self.data.colors;
-        frame
-            .band(row())
-            .pr(frame.trailing)
+        if self.library.thread.is_none() {
+            return text("Open a local project thread to review its learned skills.")
+                .font(LABEL)
+                .color(c.muted)
+                .wrap();
+        }
+        let bar = row()
             .center_y()
             .gap(8.)
-            .child(small(
-                "skills-back",
-                "Back to Settings",
-                Icon::Back,
-                c,
-                Action::Dismiss,
-            ))
             .child(text("Learned in this project").font(TITLE).color(c.text))
             .child(
                 text(self.library.root.clone())
@@ -192,10 +178,11 @@ impl Studio {
                     invoke(Op::Status),
                 )
                 .disabled(state.waiting.is_some()),
-            )
+            );
+        self.skill_content(state, bar)
     }
 
-    fn skill_content(&self, state: &PanelState, width: f32, bar: El) -> El {
+    fn skill_content(&self, state: &PanelState, bar: El) -> El {
         let c = self.data.colors;
         let page = col()
             .w_full()
@@ -203,7 +190,6 @@ impl Studio {
             .grow(1.)
             .min_h(0.)
             .gap(12.)
-            .padding(if width < 760. { 16. } else { 28. })
             .child(bar);
         if let Some(info) = state.waiting {
             return page.child(text(info).font(BODY).color(c.muted));

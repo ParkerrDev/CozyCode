@@ -235,7 +235,7 @@ impl Studio {
         };
         let image = whole.map(|(image, _)| image).or_else(small);
         let room = (width * 0.92, height * 0.9 - HEAD);
-        let density = self.selector.web.scale.get().max(1.);
+        let density = self.pictures.scale.get().max(1.);
         let (w, h) = match (whole, image.and_then(rune::Image::size)) {
             (Some(_), Some([w, h])) => {
                 let points = |n: u32| f32::from(u16::try_from(n).unwrap_or(u16::MAX)) / density;

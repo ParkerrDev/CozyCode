@@ -1,5 +1,6 @@
 //! What agents left on the disk: how much room it takes, what is safe to
 //! clear, and what only the person can tell.
+mod steward;
 use crate::{
     Action, Studio,
     controls::{CAPTION, Icon, LABEL, TITLE, button, primary, scroll, small, spinning},
@@ -31,6 +32,9 @@ type Chosen = Vec<(PathBuf, Kind)>;
 
 #[derive(Clone)]
 pub enum Input {
+    Steward,
+    RefreshSteward,
+    AskSteward,
     Look,
     Stop,
     /// Asks before clearing, or takes the question back.
@@ -49,6 +53,7 @@ struct Look {
 
 #[derive(Default)]
 pub struct State {
+    reports: steward::Reports,
     found: Option<(i64, Found)>,
     room: Option<Room>,
     look: Option<Arc<Look>>,
@@ -112,6 +117,13 @@ fn named(verdict: Verdict) -> &'static str {
 impl Studio {
     pub fn storage_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
+            Input::Steward => self.steward_report(false),
+            Input::RefreshSteward => self.steward_report(true),
+            Input::AskSteward => {
+                self.panel = None;
+                self.launch_draft("Use the prune skill to review Steward’s largest open cleanup suggestions. Explain what I can safely remove and what I would lose. Leave everything in place.".into());
+                self.focus_editor(tx);
+            }
             Input::Look => self.look_for_leftovers(tx),
             Input::Stop => {
                 if let Some(look) = &self.storage.look {
@@ -136,6 +148,7 @@ impl Studio {
 
     /// What the last look found, and a new look when that is old.
     pub fn open_storage(&mut self) {
+        self.storage.reports.open = false;
         self.storage.ask = None;
         self.ask(
             |store| Ok((store.leftovers()?, store.room()?)),
@@ -223,6 +236,9 @@ impl Studio {
             .gap(18.)
             .child(self.storage_room())
             .child(self.storage_safe());
+        if cfg!(target_os = "linux") {
+            list = list.child(self.steward_section());
+        }
         if let Some((_, found)) = &self.storage.found {
             for verdict in [Verdict::Safe, Verdict::Look, Verdict::Busy] {
                 list = list.children(self.storage_group(found, verdict));

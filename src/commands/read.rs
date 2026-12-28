@@ -138,7 +138,24 @@ fn roots(all: &All) -> Vec<i32> {
         .filter(|(pid, p)| top(pid) && ours(p.parent))
         .map(|(pid, _)| *pid)
         .collect();
-    let shell = |p: &Process| SHELLS.contains(&p.name.as_str());
+    // A shell can replace itself with the build program via exec.
+    let shell = |p: &Process| {
+        SHELLS.contains(&p.name.as_str())
+            || matches!(
+                p.name.as_str(),
+                "cargo"
+                    | "go"
+                    | "cmake"
+                    | "make"
+                    | "ninja"
+                    | "xcodebuild"
+                    | "swift-build"
+                    | "gradle"
+                    | "mvn"
+                    | "zig"
+                    | "rustc"
+            )
+    };
     let mut found: Vec<i32> = all.keys().copied().filter(top).collect();
     found.retain(|pid| !agents.contains(pid));
     for (pid, p) in all {
@@ -161,45 +178,30 @@ fn roots(all: &All) -> Vec<i32> {
     found
 }
 
-fn plain(word: &str) -> bool {
-    word.len() <= 24
-        && word.starts_with(|c: char| c.is_ascii_lowercase())
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-'))
-}
-
-/// The program's name and what it was told to do, when that is one plain word.
+/// Share the same command vocabulary as history. In particular, never
+/// include arbitrary positional parameters, even when they are plain words.
 fn called(pid: i32, name: &str) -> String {
     let line = read(&format!("/proc/{pid}/cmdline"), 4096).unwrap_or_default();
-    let words: Vec<String> = line
+    let words = line
         .split(|b| *b == 0)
-        .take(3)
-        .map(|w| String::from_utf8_lossy(w).into_owned())
-        .collect();
-    let file = |word: &str| {
-        let name = Path::new(word).file_name()?.to_str()?;
-        (!name.contains(char::is_whitespace) && name.len() <= 40).then(|| name.to_owned())
-    };
-    let own = words
+        .take(32)
+        .map(|word| String::from_utf8_lossy(word))
+        .collect::<Vec<_>>();
+    let Some(program) = words
         .first()
-        .and_then(|w| file(w))
-        .unwrap_or_else(|| name.to_owned());
-    let Some(next) = words.get(1).filter(|w| !w.is_empty()) else {
-        return own;
+        .and_then(|w| Path::new(w.as_ref()).file_name())
+        .and_then(|w| w.to_str())
+    else {
+        return name.to_owned();
     };
-    let script = matches!(
-        own.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'),
-        "python" | "node" | "bun" | "deno" | "ruby" | "perl"
-    );
-    if script && next.contains(['/', '.']) && !next.starts_with('-') {
-        return file(next).unwrap_or(own);
-    }
-    if plain(next) {
-        format!("{own} {next}")
-    } else {
-        own
-    }
+    let op = words.get(1).map_or("", |w| w.as_ref());
+    let release = program == "cargo"
+        && words
+            .iter()
+            .take_while(|v| *v != "--")
+            .any(|v| v == "--release");
+    let mode = if release { " --release" } else { "" };
+    crate::around::command_name(&format!("{program} {op}{mode}")).unwrap_or_else(|| name.to_owned())
 }
 
 fn named(all: &All, family: &[i32]) -> String {

@@ -141,6 +141,136 @@ fn send_now_stops_the_agent_and_goes_first() -> Result<()> {
     Ok(())
 }
 
+fn enter(mods: Mods) -> KeyEvent {
+    KeyEvent {
+        key: Key::Enter,
+        mods,
+    }
+}
+
+#[test]
+fn ctrl_enter_sends_normally_in_an_idle_pane() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 2)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "pane-2/prompt")?;
+    rt.paste("keep");
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("send");
+    rt.frame(0.);
+    rt.key(enter(Mods::CMD));
+    pump_until(&mut rt, |s| s.active.draft.text.is_empty())?;
+    done(&mut rt, &dir, &["send"])?;
+    assert_eq!(rt.state.pane(2).context("other")?.draft.text, "keep");
+    Ok(())
+}
+
+#[test]
+fn enter_queues_and_ctrl_enter_prioritizes_the_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = working(&dir, Some(SLOW))?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("later");
+    rt.key(enter(Mods::NONE));
+    rt.frame(0.);
+    assert_eq!(waiting(&rt), ["later"]);
+    assert!(!rt.state.jobs.get(&1).context("original")?.stopping());
+    rt.paste("urgent");
+    rt.frame(0.);
+    rt.key(enter(Mods::CMD));
+    pump_until(&mut rt, |s| {
+        s.jobs.get(&1).is_some_and(|j| j.input.prompt == "urgent")
+    })?;
+    assert_eq!(waiting(&rt), ["later"]);
+    Ok(())
+}
+
+#[test]
+fn ctrl_enter_with_an_empty_editor_promotes_only_the_first() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = working(&dir, Some(SLOW))?;
+    enqueue(&mut rt, "first")?;
+    enqueue(&mut rt, "second")?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.repeat_key(enter(Mods::CMD));
+    rt.key(enter(Mods::NONE));
+    rt.frame(0.);
+    assert!(!rt.state.jobs.get(&1).context("original")?.stopping());
+    rt.key(enter(Mods::CMD));
+    pump_until(&mut rt, |s| {
+        s.jobs.get(&1).is_some_and(|j| j.input.prompt == "first")
+    })?;
+    assert_eq!(waiting(&rt), ["second"]);
+    Ok(())
+}
+
+#[test]
+fn command_send_keeps_its_normal_shortcut_and_newlines() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = working(&dir, Some(SLOW))?;
+    rt.state.display.chat.command_send = true;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("line");
+    rt.key(enter(Mods::NONE));
+    rt.frame(0.);
+    assert_eq!(rt.state.active.draft.text, "line\n");
+    rt.key(enter(Mods::CMD));
+    rt.frame(0.);
+    assert_eq!(waiting(&rt), ["line\n"]);
+    rt.paste("urgent");
+    rt.key(enter(Mods::CMD | Mods::SHIFT));
+    pump_until(&mut rt, |s| {
+        s.jobs.get(&1).is_some_and(|j| j.input.prompt == "urgent")
+    })?;
+    assert_eq!(waiting(&rt), ["line\n"]);
+    Ok(())
+}
+
+#[test]
+fn send_now_default_can_queue_with_a_modified_click() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = working(&dir, Some(SLOW))?;
+    rt.state.options.now.send_now_first = true;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("later");
+    rt.frame(0.);
+    let (x, y) = rt.find("pane-1/now").context("Send now")?;
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods::CMD));
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+    rt.frame(0.);
+    assert_eq!(waiting(&rt), ["later"]);
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("first");
+    rt.key(enter(Mods::NONE));
+    pump_until(&mut rt, |s| {
+        s.jobs.get(&1).is_some_and(|j| j.input.prompt == "first")
+    })?;
+    assert_eq!(waiting(&rt), ["later"]);
+    Ok(())
+}
+
+#[test]
+fn a_full_queue_does_not_interrupt_or_promote_the_wrong_message() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = working(&dir, Some(SLOW))?;
+    click(&mut rt, "pane-1/prompt")?;
+    for _ in 0..super::LIMIT {
+        rt.paste("later");
+        rt.key(enter(Mods::NONE));
+        rt.frame(0.);
+    }
+    rt.paste("urgent");
+    rt.key(enter(Mods::CMD));
+    rt.frame(0.);
+    assert_eq!(rt.state.active.draft.text, "urgent");
+    assert_eq!(waiting(&rt).len(), super::LIMIT);
+    assert!(!rt.state.jobs.get(&1).context("original")?.stopping());
+    Ok(())
+}
+
 #[test]
 fn ctrl_shift_enter_sends_what_is_written_over_the_running_turn() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -638,5 +768,44 @@ fn a_failed_action_joins_the_line_without_consuming_the_draft() -> Result<()> {
         &["original", "already queued", "review failed action"],
     )?;
     assert_eq!(rt.state.active.draft.text, "still writing");
+    Ok(())
+}
+
+#[test]
+fn queued_attachment_edit_is_atomic_and_preserves_the_composer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = working(&dir, Some(SLOW))?;
+    enqueue(&mut rt, "next")?;
+    press(&mut rt, 0, "edit")?;
+    let path = dir.path().join("example.txt");
+    std::fs::write(&path, "example")?;
+    crate::pictures::tests::paste(
+        &mut rt,
+        rune::ClipboardContent::default().with_files([path]),
+    );
+    pump_until(&mut rt, |s| {
+        s.inplace
+            .as_ref()
+            .is_some_and(|edit| edit.files.selected.len() == 1)
+    })?;
+    let session = rt.state.session.take();
+    click(&mut rt, "in-place-save")?;
+    let queued = |rt: &Runtime<Studio>| {
+        rt.state
+            .active
+            .queue
+            .items
+            .front()
+            .map(|item| item.files.len())
+    };
+    assert_eq!(queued(&rt), Some(0));
+    assert!(rt.state.editing_unsaved());
+    rt.state.session = session;
+    click(&mut rt, "in-place-save")?;
+    assert!(rt.state.inplace.is_none() && rt.state.active.files.is_empty());
+    assert_eq!(queued(&rt), Some(1));
+    drop(rt);
+    let rt = open(&dir, (1420., 900.))?;
+    assert_eq!(queued(&rt), Some(1));
     Ok(())
 }

@@ -420,13 +420,17 @@ fn link_skills(home: &Path, folder: &Path, active: bool) -> Result<()> {
         if !skill.path().join("SKILL.md").is_file() {
             continue;
         }
-        for place in [".claude/skills", ".codex/skills", ".agents/skills"] {
+        for place in crate::market::SKILLS {
             let place = home.join(place);
             let link = place.join(skill.file_name());
             let ours = std::fs::read_link(&link).is_ok_and(|to| to.starts_with(&own));
             if ours && !active {
                 std::fs::remove_file(&link)?;
-            } else if active && place.is_dir() && link.symlink_metadata().is_err() {
+            } else if active
+                && place.parent().is_some_and(Path::is_dir)
+                && link.symlink_metadata().is_err()
+            {
+                std::fs::create_dir_all(&place)?;
                 std::os::unix::fs::symlink(skill.path(), link)?;
             }
         }

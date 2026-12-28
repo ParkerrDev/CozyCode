@@ -46,7 +46,22 @@ pub struct Tool {
 /// Antigravity have no way to leave one out of a single run.
 #[must_use]
 pub fn optional(command: &str) -> bool {
-    matches!(command, "claude" | "codex" | "opencode")
+    OPTIONAL.contains(&command)
+}
+
+const OPTIONAL: [&str; 3] = ["claude", "codex", "opencode"];
+
+impl Tool {
+    /// One choice for every harness with per-run tool controls, including
+    /// accounts that may be added later.
+    #[must_use]
+    pub fn shared(kind: Kind, name: &str) -> [Self; 3] {
+        OPTIONAL.map(|agent| Self {
+            agent: agent.to_owned(),
+            kind,
+            name: name.to_owned(),
+        })
+    }
 }
 
 /// What one run leaves out.
@@ -83,6 +98,14 @@ impl Withheld {
             }
         }
         self
+    }
+
+    pub(crate) fn permits(&self, kind: Kind, name: &str) -> bool {
+        let off = match kind {
+            Kind::Server => &self.servers,
+            Kind::Skill => &self.skills,
+        };
+        !off.iter().any(|item| item == name)
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -266,6 +289,22 @@ mod tests {
         assert!(store.tools_off()?.is_empty());
         let never = tool("grok", Kind::Server, "maps");
         assert!(store.set_tools(&[(never, false)]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn shared_choice_leaves_other_kinds_alone() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let batch = |on| Tool::shared(Kind::Skill, "maps").map(|t| (t, on));
+        store.set_tools(&batch(false))?;
+        for agent in OPTIONAL {
+            let off = Withheld::of(&store.db()?, agent)?;
+            assert!(!off.permits(Kind::Skill, "maps"));
+            assert!(off.permits(Kind::Server, "maps"));
+        }
+        store.set_tools(&batch(true))?;
+        assert!(store.tools_off()?.is_empty());
         Ok(())
     }
 

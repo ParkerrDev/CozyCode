@@ -1,9 +1,5 @@
-//! Render captures of the model charts: the composer's popup and the page.
-//! The numbers only look like the published ones. None is real.
-use crate::{Studio, check::click, picker::Input};
-use anyhow::Result;
+//! Synthetic measurements for the model picker and usage previews.
 use omarchycode::{Comparison, Task, Variant};
-use rune::Runtime;
 
 /// Name, maker, ID, score, dollars per task, and whether it is open.
 type Row = (
@@ -349,83 +345,4 @@ pub fn board() -> Comparison {
         variants: ROWS.into_iter().map(variant).collect(),
         warning: None,
     }
-}
-
-fn theme(rt: &mut Runtime<Studio>, name: &'static str) {
-    rt.update(move |s, tx| {
-        s.data.colors = crate::theme::Colors::current(name);
-        tx.settle();
-    });
-    rt.frame(0.);
-}
-
-fn step(rt: &mut Runtime<Studio>, input: Input) {
-    rt.update(move |s, tx| {
-        s.act(crate::Action::Pick(input), tx);
-        tx.settle();
-    });
-    rt.frame(0.);
-}
-
-type Capture<'a> = &'a mut dyn FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>;
-
-/// Both sites' charts in the popup, with what opens over them.
-pub fn analysis_samples(rt: &mut Runtime<Studio>, capture: Capture<'_>) -> Result<()> {
-    let colors = rt.state.data.colors;
-    for (look, name) in [("light", "index-light"), ("black", "index")] {
-        theme(rt, look);
-        click(rt, "pane-1/model")?;
-        rt.update(|s, tx| {
-            s.accept_scores(crate::models::scores::Update::Board(Ok(board())));
-            tx.settle();
-        });
-        rt.frame(0.);
-        capture(rt, name, 1420, 900)?;
-        rt.update(Studio::dismiss);
-        rt.frame(0.);
-    }
-    click(rt, "pane-1/model")?;
-    click(rt, "index-models")?;
-    capture(rt, "index-picker", 1420, 900)?;
-    rt.update(|s, tx| {
-        s.selector.index.close();
-        tx.settle();
-    });
-    rt.frame(0.);
-    click(rt, "bar-gpt-6-3-astra")?;
-    capture(rt, "index-model", 1420, 900)?;
-    rt.update(|s, tx| {
-        s.selector.index.close();
-        tx.settle();
-    });
-    rt.frame(0.);
-    click(rt, "index-view-Country")?;
-    capture(rt, "index-country", 1420, 900)?;
-    click(rt, "index-view-Creator")?;
-    slop_samples(rt, capture)?;
-    rt.update(move |s, tx| {
-        s.data.colors = colors;
-        tx.settle();
-    });
-    rt.frame(0.);
-    Ok(())
-}
-
-fn slop_samples(rt: &mut Runtime<Studio>, capture: Capture<'_>) -> Result<()> {
-    use crate::models::slop::{Chart, Step};
-    click(rt, "popup-Slopalytics")?;
-    capture(rt, "slopalytics", 1420, 900)?;
-    step(rt, Input::Slop(Step::Pareto));
-    click(rt, "slop-models")?;
-    capture(rt, "slopalytics-models", 1420, 900)?;
-    step(rt, Input::Slop(Step::Menu));
-    step(rt, Input::Slop(Step::Chart(Chart::CostTask)));
-    capture(rt, "slopalytics-cost", 1420, 900)?;
-    theme(rt, "light");
-    step(rt, Input::Slop(Step::Chart(Chart::Cost)));
-    capture(rt, "slopalytics-light", 1420, 900)?;
-    click(rt, "popup-Analysis")?;
-    rt.update(Studio::dismiss);
-    rt.frame(0.);
-    Ok(())
 }

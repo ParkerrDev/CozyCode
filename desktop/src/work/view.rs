@@ -15,6 +15,15 @@ pub(super) fn time(seconds: u64) -> String {
     }
 }
 
+fn work_label(stopped: bool, duration: u64) -> String {
+    match (stopped, duration) {
+        (true, 0) => "You stopped this response".into(),
+        (true, _) => format!("You stopped after {}", time(duration)),
+        (false, 0) => "Worked for under a second".into(),
+        (false, _) => format!("Worked for {}", time(duration)),
+    }
+}
+
 fn working_status(job: &Job) -> String {
     if job.stopping() {
         "Stopping…".to_owned()
@@ -101,19 +110,52 @@ impl Studio {
     }
 
     pub fn working(&self, pane: &Pane, id: i64, job: &Job) -> El {
-        let live = &job.live;
-        // Only the messages stay when calls are hidden.
-        let calls = self.shows_calls(live.issues);
-        let mut block = col()
+        let block = col()
             .key(format!("live-work-{id}"))
             .max_w(self.column_width())
             .w_full()
             .gap(10.)
             .child(self.header(id, job));
+        self.stream_parts(block, (pane, id), &job.live, Some(job))
+            .children(self.activity_line(id, job))
+    }
+
+    pub fn finishing_work(&self, pane: &Pane, id: i64) -> Option<El> {
+        let live = self.work.finishing.get(&id)?;
+        let history = self.data.histories.get(&id)?;
+        if history.messages.iter().any(|m| {
+            m.work
+                .as_ref()
+                .is_some_and(|w| Some(&w.turn) == live.turn.as_ref())
+        }) {
+            return None;
+        }
+        let block = col()
+            .key(format!("finishing-{id}"))
+            .max_w(self.column_width())
+            .w_full()
+            .gap(10.);
+        Some(self.stream_parts(block, (pane, id), live, None))
+    }
+
+    fn stream_parts(
+        &self,
+        mut block: El,
+        (pane, id): (&Pane, i64),
+        live: &super::Live,
+        job: Option<&Job>,
+    ) -> El {
+        let calls = self.shows_calls(live.issues);
         for (at, part) in live.parts().iter().enumerate() {
             match part {
                 Part::Said(words) if words.trim().is_empty() => (),
                 Part::Said(words) => {
+                    let Some(job) = job else {
+                        let body =
+                            self.prose(Some(id), words, false, crate::find::Marks::default());
+                        block = block.child(body.key(format!("finishing-said-{id}-{at}")));
+                        continue;
+                    };
                     let body = self.prose(Some(id), words, false, self.live_marks(id, job, at));
                     block = block.child(if live.writes(at) {
                         Self::selectable_stream(body, pane, id, job)
@@ -122,13 +164,19 @@ impl Studio {
                     });
                 }
                 Part::Calls(run) if calls => {
-                    let key = format!("live-tools-{id}");
-                    block = block.child(self.calls(id, (&key, 0), run, live.writes(at)));
+                    let phase = if job.is_some() { "live" } else { "finishing" };
+                    let key = format!("{phase}-tools-{id}");
+                    block = block.child(self.calls(
+                        id,
+                        (&key, 0),
+                        run,
+                        job.is_some() && live.writes(at),
+                    ));
                 }
                 Part::Calls(_) => (),
             }
         }
-        block.children(self.activity_line(id, job))
+        block
     }
 
     /// What it does when neither a message nor a running call shows it.
@@ -164,6 +212,7 @@ impl Studio {
             c,
             Action::Work(thread, message),
         )
+        .expanded(open)
         .help(if open {
             "Hide what it said and did on the way"
         } else {
@@ -186,50 +235,81 @@ impl Studio {
         .child(turning(open, 14., tone))
     }
 
-    pub fn saved_work(&self, line: El, thread: Option<i64>, m: &Message) -> El {
-        let (Some(work), Some(id)) = (&m.work, thread) else {
-            return line;
-        };
+    fn work_heading(&self, m: &Message, disclosure: Option<i64>, label: String, open: bool) -> El {
         let c = self.data.colors;
-        let total = usize::try_from(work.tools).unwrap_or(usize::MAX);
-        let duration = u64::from(work.elapsed_ms) / 1000;
-        let calls = total != 0 && self.shows_calls(work.issues);
-        let more = calls || work.notes;
-        if self.quiet() || !more && duration < 2 {
+        let head = row()
+            .key(format!("work-{}", m.id))
+            .center_y()
+            .gap(6.)
+            .w_full();
+        if let Some(id) = disclosure {
+            head.child(self.show_tools((id, m.id), label, open))
+        } else {
+            head.child(
+                text(label)
+                    .font(LABEL)
+                    .color(c.muted)
+                    .min_w(0.)
+                    .shrink()
+                    .truncate(),
+            )
+        }
+    }
+
+    pub fn saved_work(
+        &self,
+        line: El,
+        thread: Option<i64>,
+        m: &Message,
+        stopped_actions: Option<El>,
+    ) -> El {
+        let c = self.data.colors;
+        let stopped = stopped_actions.is_some();
+        let duration = m
+            .work
+            .as_ref()
+            .map_or(0, |work| u64::from(work.elapsed_ms) / 1000);
+        let calls = m
+            .work
+            .as_ref()
+            .is_some_and(|w| w.tools > 0 && self.shows_calls(w.issues));
+        let more = calls || m.work.as_ref().is_some_and(|w| w.notes);
+        let show = more && thread.is_some() && (!self.quiet() || m.role == "error");
+        if !stopped && !show && (self.quiet() || duration < 2) {
             return line;
         }
-        let label = match (m.role == "error" && m.body == "Stopped", duration) {
-            (true, 0) => "You stopped this response".into(),
-            (true, _) => format!("You stopped after {}", time(duration)),
-            (false, 0) => "Worked for under a second".into(),
-            (false, _) => format!("Worked for {}", time(duration)),
-        };
-        let details = self.work.expanded.get(&m.id).filter(|_| more);
-        let mut head = row().key(format!("work-{}", m.id)).center_y().gap(6.);
-        head = if more {
-            head.child(self.show_tools((id, m.id), label, details.is_some()))
+        let label = work_label(stopped, duration);
+        let page = thread.and_then(|id| self.data.histories.get(&id));
+        let turn = m.work.as_ref().map(|work| &work.turn);
+        let saved = turn
+            .and_then(|key| page?.interrupted.get(key))
+            .map(|d| Some(d.as_ref()));
+        let requested = self.work.expanded.get(&m.id).map(Option::as_ref);
+        let details = saved
+            .or(requested)
+            .filter(|_| show && turn.is_none_or(|key| !self.work.collapsed.contains(key)));
+        let head = self.work_heading(m, thread.filter(|_| show), label, details.is_some());
+        let edits = m
+            .work
+            .as_ref()
+            .filter(|_| !self.quiet())
+            .and_then(|work| page?.edits.get(&work.turn));
+        let head = head
+            .children(edits.map(|e| self.line_counts(e.added, e.removed)))
+            .children(stopped_actions);
+        let line = line.child(if stopped {
+            head.min_h(26.)
         } else {
-            head.child(text(label).font(LABEL).color(c.muted))
+            turn_head(head, c)
+        });
+        let (Some(id), Some(details)) = (thread, details) else {
+            return line;
         };
-        if work.issues > 0 {
-            let plural = if work.issues == 1 { "" } else { "s" };
-            let note = format!("{} issue{plural}", work.issues);
-            head = head.child(text(note).font(CAPTION).color(c.error));
-        }
-        let edits = self
-            .data
-            .histories
-            .get(&id)
-            .and_then(|h| h.edits.get(&work.turn))
-            .map(|e| self.line_counts(e.added, e.removed));
-        head = head.children(edits);
-        let line = line.child(turn_head(head, c));
-        let Some(details) = details else { return line };
         let body = match details {
             Some(Ok(items)) => self.sequence(id, &format!("calls-{}", m.id), items, calls),
-            Some(Err(error)) => text(error.clone()).font(LABEL).color(c.error).wrap(),
+            Some(Err(error)) => text(error.clone()).font(LABEL).color(c.muted).wrap(),
             None => text("Loading…").font(LABEL).color(c.muted),
         };
-        line.child(col().w_full().pb(8.).child(body))
+        line.child(body)
     }
 }

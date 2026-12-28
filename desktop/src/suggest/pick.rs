@@ -10,6 +10,7 @@ const UNREAD: &str =
 impl Studio {
     pub fn suggest_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
+            Input::Accept(turn, prefix, rest) => self.accept_hint(turn, &prefix, &rest, tx),
             Input::Pick(id) => self.pick_suggestion(&id, tx),
             Input::Skill(name) => {
                 self.panel = None;

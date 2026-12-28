@@ -120,6 +120,9 @@ Usage: cozycode [COMMAND]
   brain pick THREAD MENU NUMBER --consent   Run one listed Action
   brain run|explain THREAD TEXT --consent   Use or explain a shared action
   brain actions|history|stats THREAD --consent  Review shared records
+  around [overview|history|capabilities]  Refresh this agent’s context
+  shell-history [on|off]         Share recent command summaries with full-access agents
+  learning [on|off|memory|notices brief|verbose|quiet|pending|approve N|reject N]
   brain undo THREAD REVISION --consent      Revert a learned record
   brain memory|skills THREAD [QUERY] --consent
   brain skill THREAD status|propose REPLY [NAME REVISION]|approve TICKET|discard TICKET --consent
@@ -149,6 +152,7 @@ Usage: cozycode [COMMAND]
   attachments MESSAGE           List files on a message
   export-file ID NEW_PATH       Save one archived file
   tool list                     List integrations
+  steward [COMMAND]             Screen time, disk, agents and cleanup proposals (Linux)
   remote KEY_FILE [OPTIONS]     Start the paired client gateway
   inbox suggest omarchy|cozycode COMPONENT   Queue a suspected bug locally
   inbox list [--all] | show ID | draft ID | open [ID] | dismiss ID COUNT
@@ -251,7 +255,7 @@ fn run() -> Result<()> {
             return workspace_cli::run(rest.get(1..).unwrap_or_default());
         }
         "tool" => return inbox::integration(rest),
-        "sync" | "lazy" => return inbox::integration(&args),
+        "sync" | "lazy" | "steward" => return inbox::integration(&args),
         "mcp" => serve_agents()?,
         "setup" => setup_cli::setup(rest)?,
         "reset" => setup_cli::reset(rest)?,
@@ -588,6 +592,29 @@ fn tail_input(limit: usize) -> Result<String> {
     ensure!(body.len() <= limit, "Input too long");
     Ok(body)
 }
+fn awareness(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
+    Ok(match cmd {
+        "around" => {
+            let id = env::var("OMARCHYCODE_THREAD")
+                .context("Run inside a CozyCode thread")?
+                .parse()?;
+            ensure!(args.len() <= 1, "Choose one view");
+            store.awareness(id, args.first().map_or("overview", String::as_str))?
+        }
+        "shell-history" => {
+            use omarchycode::switches::Switch;
+            match args {
+                [] => (),
+                [value] if matches!(value.as_str(), "on" | "off") => {
+                    store.set_switch(Switch::ShellHistory, i64::from(value == "on"))?;
+                }
+                _ => bail!("Use cozycode shell-history [on|off]"),
+            }
+            json!({"shell_history":store.switch(Switch::ShellHistory)?!=0,"agents_aware":store.switch(Switch::Aware)?!=0})
+        }
+        _ => bail!("Choose around or shell-history"),
+    })
+}
 fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     let first = || arg(args, 0);
     let id = || Ok::<i64, anyhow::Error>(first()?.parse()?);
@@ -595,6 +622,8 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         "drafts" => drafts(store, args)?,
         "inspect" | "stop" | "openair-stop" => openair::control(store, cmd, args)?,
         "permission" | "shell-usage" | "approve" | "deny" => shell_control(store, cmd, args)?,
+        "around" | "shell-history" => awareness(store, cmd, args)?,
+        "learning" => store.learning(args)?,
         "brain" => knowledge::execute(store, args)?,
         "experiments" | "hillclimb" => experiment_cli::execute(store, args)?,
         "status" => json!(store.snapshot()?),

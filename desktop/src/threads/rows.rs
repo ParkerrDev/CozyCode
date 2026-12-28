@@ -362,7 +362,9 @@ impl Studio {
             icon: self
                 .thread_mark(t.id, 14.)
                 .map(|icon| icon.key(format!("thread-icon-{}", t.id))),
-            project: self.card_project(t.project),
+            project: self
+                .card_project(t.project)
+                .map(|(icon, name)| (icon.key(format!("thread-project-icon-{}", t.id)), name)),
             branch: self
                 .thread_place(t.id)
                 .filter(|_| !self.loose(t.project))

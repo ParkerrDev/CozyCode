@@ -115,10 +115,9 @@ pub fn check_ui() -> Result<()> {
         "Settings changed the active draft"
     );
     open_models(&mut rt, 2)?;
-    click(&mut rt, "pick-model")?;
     ensure!(
-        rt.find("open-leaderboard").is_some(),
-        "The scores popup is missing"
+        rt.find("picker-usage").is_some() && rt.find("pick-model").is_none(),
+        "Expected advanced model selection without a benchmark browser"
     );
     Ok(())
 }

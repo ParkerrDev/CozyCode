@@ -3,19 +3,20 @@
 //! menu. Nothing holds room for a button that is not there.
 use super::{
     Input, Reply,
+    art::Thumbnail,
     rows::{Tone, counted},
 };
 use crate::{
     Action, Studio, Target,
     controls::{CAPTION, Icon, TITLE, button, small, turning},
-    identity::monogram,
+    identity::project_initials,
     worker::Event,
 };
 use omarchycode::{
     Project,
     identity::{Gallery, Subject, Updates},
 };
-use rune::{El, Image, ImageCache, Key, SurfaceFit, TextEdit, TextStyle, Tx, Waker, el, row, text};
+use rune::{El, ImageCache, Key, SurfaceFit, TextEdit, TextStyle, Tx, Waker, el, row, text};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -27,7 +28,7 @@ const POLL: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub struct Marks {
     cache: Option<ImageCache>,
-    held: BTreeMap<Subject, Image>,
+    held: BTreeMap<Subject, Thumbnail>,
     gallery: Option<Gallery>,
     checked: Option<Instant>,
 }
@@ -55,7 +56,7 @@ impl Marks {
         };
         for (key, bytes) in found.updates.images {
             if let Some(bytes) = bytes {
-                self.held.insert(key, cache.load_scaled(bytes, 24., 2.));
+                self.held.insert(key, Thumbnail::load(cache, bytes));
             } else {
                 self.held.remove(&key);
             }
@@ -63,15 +64,18 @@ impl Marks {
         found.updates.refresh
     }
 
-    pub fn pixels(&self, thread: &omarchycode::Thread) -> Option<rune::Pixels> {
-        self.get(Subject::Thread(thread.id))
-            .or_else(|| self.get(Subject::Project(thread.project)))
-            .map(|image| image.pixels().clone())
+    pub fn pixels(&self, thread: &omarchycode::Thread, dark: bool) -> Option<rune::Pixels> {
+        self.get(Subject::Thread(thread.id), dark)
+            .or_else(|| self.get(Subject::Project(thread.project), dark))
+            .cloned()
     }
 
-    fn get(&self, key: Subject) -> Option<&Image> {
-        let image = self.held.get(&key)?;
-        (image.is_ready() && image.error().is_none()).then_some(image)
+    fn get(&self, key: Subject, dark: bool) -> Option<&rune::Pixels> {
+        self.held.get(&key)?.pixels(dark)
+    }
+
+    pub(crate) fn thumbnail(&self, bytes: Vec<u8>) -> Option<Thumbnail> {
+        Some(Thumbnail::load(self.cache.as_ref()?, bytes))
     }
 
     fn remaining(&self) -> Duration {
@@ -125,13 +129,15 @@ impl Studio {
     }
 
     fn linked_mark(&self, key: Subject, size: f32) -> Option<El> {
-        let image = self.threads.marks.get(key)?;
-        Some(
-            el().w(size)
-                .h(size)
-                .radius(self.data.colors.soft(size * 0.25))
-                .pixels_fit(image.pixels(), SurfaceFit::Fit),
-        )
+        let pixels = self.threads.marks.get(key, self.data.colors.dark())?;
+        Some(self.mark_view(pixels, size))
+    }
+
+    pub(crate) fn mark_view(&self, pixels: &rune::Pixels, size: f32) -> El {
+        el().w(size)
+            .h(size)
+            .radius(self.data.colors.soft(size * 0.25))
+            .pixels_fit(pixels, SurfaceFit::Fit)
     }
 
     pub fn thread_mark(&self, id: i64, size: f32) -> Option<El> {
@@ -153,7 +159,7 @@ impl Studio {
     pub fn project_mark(&self, id: i64, size: f32) -> El {
         let c = self.data.colors;
         let Some(project) = self.any_project(id) else {
-            return monogram("Project", size, c);
+            return project_initials("Project", size, c);
         };
         let away = self.data.copies.loose.contains(&id);
         if away || self.scratch(project) {
@@ -164,7 +170,7 @@ impl Studio {
                 .child(Icon::Chat.draw(size - 2., c.muted));
         }
         self.linked_mark(Subject::Project(id), size)
-            .unwrap_or_else(|| monogram(&project.name, size, c))
+            .unwrap_or_else(|| project_initials(&project.name, size, c))
     }
 
     pub fn project_row(&self, project: &Project, used: bool) -> El {

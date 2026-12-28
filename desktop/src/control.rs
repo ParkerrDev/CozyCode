@@ -12,7 +12,7 @@ build presets, change settings, start other agents and read this computer's stat
 fn place(name: &str) -> Option<(Panel, Option<Page>)> {
     let page = |page| Some((Panel::Settings, Some(page)));
     match name {
-        "scores" => Some((Panel::Models, None)),
+        "scores" => Some((Panel::Picker, None)),
         "pull_requests" => Some((Panel::Pulls, None)),
         "issues" => Some((Panel::Issues, None)),
         "tasks" => Some((Panel::Tasks, None)),
@@ -70,6 +70,7 @@ impl Studio {
             self.show_beside(&show.threads);
         }
         match show.page.as_deref() {
+            Some("organize_threads") => self.start_organizer(show.organizer_request.as_deref()),
             Some("new_thread") => {
                 self.panel = None;
                 self.launch_draft(String::new());

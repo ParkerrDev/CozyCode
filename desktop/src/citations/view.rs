@@ -255,6 +255,9 @@ impl Studio {
 
     pub fn quoted_bubble(&self, mut line: El, pane: &Pane, m: &Message) -> El {
         let mut body = m.body.as_str();
+        if !self.find.open_in(pane.target.thread) {
+            body = omarchycode::actionshell::original_request(body);
+        }
         let marks = self.find.marks(Row::Saved(m.id), m.version);
         if !m.citations.is_empty()
             && !self.find.open_in(pane.target.thread)

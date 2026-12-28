@@ -1,7 +1,8 @@
 use super::{CAPTION, Icon, Input, LABEL, Proposal, Studio, TITLE, act, button, primary, scroll};
-use crate::{controls::small, identity::monogram, theme::Colors};
+use crate::threads::art::Thumbnail;
+use crate::{controls::small, identity::project_initials, theme::Colors};
 use rune::{El, col, el, row, text};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PAGE: usize = 24;
 
@@ -17,16 +18,26 @@ pub enum Selection {
 pub(super) struct Review {
     plan: Vec<Proposal>,
     chosen: BTreeSet<i64>,
+    icons: BTreeMap<String, Thumbnail>,
     page: usize,
 }
 
 impl Review {
-    pub(super) fn new(mut plan: Vec<Proposal>) -> Self {
+    pub(super) fn new(
+        mut plan: Vec<Proposal>,
+        icons: BTreeMap<String, Vec<u8>>,
+        studio: &Studio,
+    ) -> Self {
+        let icons = icons
+            .into_iter()
+            .filter_map(|(path, bytes)| Some((path, studio.threads.marks.thumbnail(bytes)?)))
+            .collect();
         plan.sort_by_key(|p| p.project);
         let chosen = plan.iter().map(|p| p.id).collect();
         Self {
             plan,
             chosen,
+            icons,
             page: 0,
         }
     }
@@ -97,7 +108,7 @@ impl Review {
         )
         .w_full()
         .h(40.)
-        .child(monogram(&name, 21., c))
+        .child(studio.project_mark(project, 21.))
         .child(
             text(name)
                 .font(TITLE)
@@ -142,6 +153,25 @@ impl Review {
         (before, after)
     }
 
+    fn destination(&self, p: &Proposal, studio: &Studio) -> El {
+        let Some(place) = &p.placement else {
+            return studio
+                .thread_mark(p.id, 18.)
+                .unwrap_or_else(|| studio.project_mark(p.project, 18.));
+        };
+        let Some(path) = place.new_folder() else {
+            return studio.project_mark(place.id, 18.);
+        };
+        let c = studio.data.colors;
+        self.icons
+            .get(path)
+            .and_then(|icon| icon.pixels(c.dark()))
+            .map_or_else(
+                || project_initials(&place.name, 18., c),
+                |pixels| studio.mark_view(pixels, 18.),
+            )
+    }
+
     fn change(&self, p: &Proposal, studio: &Studio) -> El {
         let c = studio.data.colors;
         let chosen = self.chosen.contains(&p.id);
@@ -180,13 +210,10 @@ impl Review {
         .px(11.)
         .help(help)
         .child(check)
-        .children(p.placement.as_ref().map(|place| {
-            if place.id == 0 {
-                monogram(&place.name, 18., c)
-            } else {
-                studio.project_mark(place.id, 18.)
-            }
-        }))
+        .child(
+            self.destination(p, studio)
+                .key(format!("sort-icon-{}", p.id)),
+        )
         .child(
             col()
                 .grow(1.)
@@ -361,10 +388,11 @@ mod tests {
             .collect();
         rt.update(|s, tx| {
             s.show(Panel::Organize, tx);
-            s.library_reply(Ok(Reply::Preview(plan)));
+            s.library_reply(Ok(Reply::preview(plan)));
             tx.settle();
         });
         rt.frame(0.);
+        assert!(rt.find("sort-icon-1").is_some());
         assert!(rt.find("sort-thread-25").is_none());
         click(&mut rt, "sort-all")?;
         assert!(rt.state.library_ui.preview.chosen.is_empty());

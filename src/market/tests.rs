@@ -63,7 +63,16 @@ fn a_repository_is_listed_and_one_folder_taken_without_links() -> anyhow::Result
 
     let home = dir.path().join("home");
     std::fs::create_dir_all(home.join(".claude/skills"))?;
+    std::fs::create_dir_all(home.join(".config/opencode"))?;
+    std::fs::create_dir_all(home.join(".copilot"))?;
     add_skill(&home, folder.path(), "one")?;
+    for root in [".config/opencode", ".copilot"] {
+        assert_eq!(
+            home.join(root).join("skills/one").canonicalize()?,
+            home.join(".agents/skills/one").canonicalize()?
+        );
+    }
+    assert!(!home.join(".qwen").exists());
     assert!(home.join(".claude/skills/one/SKILL.md").is_file());
     assert!(add_skill(&home, folder.path(), "one").is_err());
 

@@ -9,7 +9,7 @@ const REQUEST: &str = "show.json";
 /// A window that opens later starts with what it was left with.
 const FRESH: i64 = 20;
 /// The window's pages, in the words a person would use.
-pub const PAGES: [&str; 31] = [
+pub const PAGES: [&str; 32] = [
     "scores",
     "usage",
     "pull_requests",
@@ -26,6 +26,7 @@ pub const PAGES: [&str; 31] = [
     "market",
     "extensions",
     "new_thread",
+    "organize_threads",
     "settings",
     "settings:providers",
     "settings:models",
@@ -50,6 +51,8 @@ pub struct Show {
     /// Shown side by side, up to four.
     pub threads: Vec<i64>,
     pub page: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub organizer_request: Option<String>,
     pub at: i64,
 }
 
@@ -245,6 +248,13 @@ impl Server<'_> {
         if let Some(page) = &show.page {
             let known = PAGES.contains(&page.as_str());
             check(known, &format!("Pages: {}", PAGES.join(", ")))?;
+        }
+        if let Some(request) = &show.organizer_request {
+            check(
+                show.page.as_deref() == Some("organize_threads") && request.len() <= 4096,
+                "Use organizer_request only with organize_threads, up to 4 KiB",
+            )?;
+            crate::store::validate(request)?;
         }
         show.at = now();
         self.store.ask_window(&show)?;

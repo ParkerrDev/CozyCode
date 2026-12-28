@@ -7,7 +7,7 @@ use omarchycode::{Project, Source, Store, organize::Proposal};
 use review::Review;
 pub use review::Selection;
 use rune::{El, TextEdit, Tx, el, row, text};
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 const SOURCES: [Source; 4] = [Source::T3, Source::Codex, Source::Claude, Source::OpenCode];
 
@@ -40,8 +40,34 @@ pub enum Input {
     Devices,
 }
 pub enum Reply {
-    Preview(Vec<Proposal>),
+    Preview(Vec<Proposal>, BTreeMap<String, Vec<u8>>),
     Saved(String),
+}
+
+impl Reply {
+    // Read project art on the worker, once per checkout. No artwork enters
+    // the saved organization plan or a provider request.
+    pub(crate) fn preview(plan: Vec<Proposal>) -> Self {
+        let mut icons = BTreeMap::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut total = 0usize;
+        for place in plan.iter().take(4096).filter_map(|p| p.placement.as_ref()) {
+            let Some(path) = place.new_folder() else {
+                continue;
+            };
+            if !place.needs_clone()
+                && seen.insert(path)
+                && let Some(bytes) = place.preview_icon()
+            {
+                total = total.saturating_add(bytes.len());
+                icons.insert(path.to_owned(), bytes);
+            }
+            if total >= 16 * 1024 * 1024 || seen.len() >= 128 {
+                break;
+            }
+        }
+        Self::Preview(plan, icons)
+    }
 }
 
 fn home() -> PathBuf {
@@ -90,14 +116,14 @@ impl Studio {
     pub fn library_reply(&mut self, reply: Result<Reply, String>) {
         self.library_ui.busy = false;
         match reply {
-            Ok(Reply::Preview(plan)) => {
+            Ok(Reply::Preview(plan, icons)) => {
                 self.threads.marks.forget();
                 self.library_ui.info = if plan.is_empty() {
                     "No changes to review.".into()
                 } else {
                     String::new()
                 };
-                self.library_ui.preview = Review::new(plan);
+                self.library_ui.preview = Review::new(plan, icons, self);
             }
             Ok(Reply::Saved(info)) => {
                 self.threads.marks.forget();
@@ -117,10 +143,7 @@ impl Studio {
             return;
         }
         match input {
-            Input::Draft => {
-                self.notices.more = false;
-                self.start_organizer();
-            }
+            Input::Draft => self.start_organizer(None),
             Input::Options => {
                 self.library_ui.preview = Review::default();
                 self.library_ui.info.clear();
@@ -175,7 +198,7 @@ impl Studio {
         self.library_ui.preview = Review::default();
         self.library_task(move |s| {
             s.preview_with_repositories(agent, agent)
-                .map(Reply::Preview)
+                .map(Reply::preview)
         });
     }
 
@@ -361,8 +384,9 @@ impl Studio {
 }
 
 impl Studio {
-    fn start_organizer(&mut self) {
-        if self.form_open() {
+    pub(crate) fn start_organizer(&mut self, request: Option<&str>) {
+        self.notices.more = false;
+        if self.library_ui.busy || self.form_open() {
             return;
         }
         if self.active.has_draft() && self.drafts.len() >= crate::layout::DRAFT_LIMIT {
@@ -389,10 +413,17 @@ impl Studio {
         } else {
             self.active.target
         };
-        self.write(Change::Organizer(target, provider));
+        let draft = request
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || omarchycode::organize::DRAFT.to_owned(),
+                |s| format!("$organize-threads\n{s}"),
+            );
+        self.write(Change::Organizer(target, provider, draft));
     }
 
-    pub fn open_organizer(&mut self, thread: omarchycode::Thread, tx: &mut Tx) {
+    pub fn open_organizer(&mut self, thread: omarchycode::Thread, draft: String, tx: &mut Tx) {
         let target = crate::Target {
             project: thread.project,
             thread: Some(thread.id),
@@ -404,7 +435,7 @@ impl Studio {
         }
         self.active.provider = thread.provider;
         self.active.organizer = true;
-        self.active.draft = TextEdit::new(omarchycode::organize::DRAFT);
+        self.active.draft = TextEdit::new(draft);
         self.active.draft.set_caret(self.active.draft.text.len());
         self.focus_editor(tx);
         if let Err(e) = self.save_workspace() {
@@ -416,7 +447,7 @@ impl Studio {
         self.show(Panel::Organize, tx);
         if self.panel == Some(Panel::Organize) {
             self.library_ui.preview = Review::default();
-            self.library_task(move |s| s.organization_review(thread, message).map(Reply::Preview));
+            self.library_task(move |s| s.organization_review(thread, message).map(Reply::preview));
         }
     }
 

@@ -123,17 +123,15 @@ impl Studio {
     /// Lays a card out in `frame`, as tall as what it says.
     pub(super) fn card_face(&self, frame: El, shape: Shape, face: Face<'_>) -> El {
         let c = self.data.colors;
-        let named = shape != Shape::Folder;
-        let mut mark = face.icon.or_else(|| {
-            face.project
-                .is_none()
-                .then(|| Icon::Chat.draw(14., c.muted))
-        });
+        let (project_icon, name) = face.project.unzip();
+        let mark = face
+            .icon
+            .or(project_icon)
+            .unwrap_or_else(|| Icon::Chat.draw(14., c.muted));
         if shape == Shape::Slim {
-            let mark = mark.or_else(|| face.project.map(|(mark, _)| mark));
             return frame
                 .h(34.)
-                .children(mark)
+                .child(mark)
                 .child(face.title)
                 .child(face.provider)
                 .child(face.slot);
@@ -141,18 +139,18 @@ impl Studio {
         let mut branch = face.branch;
         let mut slot = Some(face.slot);
         let mut lines = Vec::new();
-        match face.project.filter(|_| named) {
-            Some((project_icon, name)) => {
+        match name.filter(|_| shape != Shape::Folder) {
+            Some(name) => {
                 let ink = tone(&name, c);
                 let head = line(LINE)
-                    .child(mark.take().unwrap_or(project_icon))
+                    .child(mark)
                     .child(cut(name, ink))
                     .children(branch.take().map(|b| self.branch_words(b)))
                     .child(el().grow(1.))
                     .children(slot.take());
                 lines.extend([head, line(TITLE_LINE).child(face.title)]);
             }
-            None => lines.push(line(TITLE_LINE).children(mark).child(face.title)),
+            None => lines.push(line(TITLE_LINE).child(mark).child(face.title)),
         }
         lines.extend(face.draft.map(|words| self.draft_words(words)));
         if let Some(slot) = slot.take() {

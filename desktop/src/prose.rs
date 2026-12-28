@@ -2,7 +2,7 @@
 //! button on every code block.
 use crate::{
     Studio,
-    controls::{CAPTION, Icon},
+    controls::{CAPTION, Icon, LABEL},
     find::Marks,
     theme::Colors,
 };
@@ -30,12 +30,29 @@ impl Studio {
     ) -> El {
         let c = self.data.colors;
         let body = col().w_full().max_w(self.column_width());
-        if !crate::find::formatted(source, self.display.chat.plain || error) {
+        if error {
+            let description = marks.plain(
+                text(source.to_owned())
+                    .font(LABEL)
+                    .color(c.muted)
+                    .wrap_anywhere()
+                    .selectable(true),
+                c.background.luminance() < 0.35,
+            );
+            return body.child(
+                row()
+                    .w_full()
+                    .gap(6.)
+                    .child(el().pt(3.).child(Icon::Alert.draw(14., c.muted)))
+                    .child(description.min_w(0.).shrink()),
+            );
+        }
+        if !crate::find::formatted(source, self.display.chat.plain) {
             return body.child(
                 marks.plain(
                     text(source.to_owned())
                         .font(self.message_style())
-                        .color(if error { c.error } else { c.text })
+                        .color(c.text)
                         .wrap_anywhere()
                         .selectable(true),
                     c.background.luminance() < 0.35,
@@ -59,7 +76,7 @@ impl Studio {
         body.child(document.render(&self.prose_style()))
     }
 
-    fn prose_style(&self) -> MarkdownStyle {
+    pub(crate) fn prose_style(&self) -> MarkdownStyle {
         let c = self.data.colors;
         let body = self.message_style();
         // T3 Code's headings are 20, 18, 16 and 14 beside a body of 14.

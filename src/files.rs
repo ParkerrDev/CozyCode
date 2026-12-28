@@ -79,7 +79,7 @@ impl Store {
     /// Rejects missing, unavailable or oversized copies.
     pub fn stage_attachment(&self, id: i64) -> Result<DraftFile> {
         let (name, data): (String, Vec<u8>) = self.db()?.query_row(
-            "SELECT name,content FROM attachments WHERE id=? AND length(content)<=?",
+            "SELECT name,content FROM current_attachments WHERE id=? AND length(content)<=?",
             params![id, MAX_FILE],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -148,12 +148,27 @@ pub struct TurnFiles {
     pub manifest: String,
 }
 
+pub(crate) fn validate_batch(files: &[DraftFile]) -> Result<()> {
+    check(files.len() <= MAX_FILES, "Attach up to 100 files")?;
+    let mut images = 0_u32;
+    let mut total = 0_u32;
+    for file in files {
+        total = total.saturating_add(file.bytes);
+        check(total <= MAX_DRAFTS, "Attachments exceed 512 MiB")?;
+        if file.mime.starts_with("image/") {
+            images = images.saturating_add(file.bytes);
+            check(images <= 80 * MIB, "Images exceed 80 MiB")?;
+        }
+    }
+    Ok(())
+}
+
 impl TurnFiles {
     pub fn save(db: &Connection, message: i64, files: &[DraftFile]) -> Result<Option<Self>> {
         if files.is_empty() {
             return Ok(None);
         }
-        check(files.len() <= MAX_FILES, "Attach up to 100 files")?;
+        validate_batch(files)?;
         let folder = tempfile::Builder::new()
             .prefix("tasto-files-")
             .permissions(Permissions::from_mode(0o700))
@@ -161,15 +176,7 @@ impl TurnFiles {
         let root = folder.path().canonicalize()?;
         let mut paths = Vec::new();
         let mut entries = Vec::new();
-        let mut images = 0_u32;
-        let mut total = 0_u32;
         for (index, file) in files.iter().enumerate() {
-            total = total.saturating_add(file.bytes);
-            check(total <= MAX_DRAFTS, "Attachments exceed 512 MiB")?;
-            if file.mime.starts_with("image/") {
-                images = images.saturating_add(file.bytes);
-                check(images <= 80 * MIB, "Images exceed 80 MiB")?;
-            }
             let data = file.commit(db, message)?;
             let suffix = match mime(&data) {
                 "image/png" => "png",
@@ -247,7 +254,7 @@ impl DraftFile {
             .db()?
             .query_row(
                 "SELECT content FROM draft_files WHERE token=?1
-                 UNION ALL SELECT content FROM attachments WHERE source=?1 LIMIT 1",
+                 UNION ALL SELECT content FROM current_attachments WHERE source=?1 LIMIT 1",
                 [&self.token],
                 |r| r.get(0),
             )
@@ -263,7 +270,7 @@ impl DraftFile {
         let data: Option<Vec<u8>> = db
             .query_row(
                 "SELECT content FROM draft_files WHERE token=?1
-                 UNION ALL SELECT content FROM attachments WHERE source=?1 LIMIT 1",
+                 UNION ALL SELECT content FROM current_attachments WHERE source=?1 LIMIT 1",
                 [&self.token],
                 |r| r.get(0),
             )
@@ -271,14 +278,14 @@ impl DraftFile {
         Ok(data.as_deref().and_then(readable).map(str::to_owned))
     }
 
-    fn commit(&self, db: &Connection, message: i64) -> Result<Vec<u8>> {
+    pub(crate) fn commit(&self, db: &Connection, message: i64) -> Result<Vec<u8>> {
         check(
             self.token.starts_with("tasto:") && self.token.len() == 38 && self.bytes <= MAX_FILE,
             "Invalid attachment",
         )?;
         let data: Vec<u8> = db.query_row(
             "SELECT content FROM draft_files WHERE token=?1 AND name=?2 AND mime=?3 AND length(content)=?4
-             UNION ALL SELECT content FROM attachments WHERE source=?1 AND name=?2 AND mime=?3 AND length(content)=?4 LIMIT 1",
+             UNION ALL SELECT content FROM current_attachments WHERE source=?1 AND name=?2 AND mime=?3 AND length(content)=?4 LIMIT 1",
             params![self.token,self.name,self.mime,self.bytes], |r|r.get(0))
             .map_err(|e| match e {
                 rusqlite::Error::QueryReturnedNoRows => Error::Invalid(format!("Remove or reattach {}", self.name)),
@@ -295,9 +302,23 @@ impl DraftFile {
 }
 
 impl DraftFile {
+    /// Reuse a local message snapshot without copying its contents into the draft.
+    #[must_use]
+    pub fn from_attachment(file: &crate::Attachment) -> Option<Self> {
+        if !file.editable() {
+            return None;
+        }
+        Some(Self {
+            token: format!("tasto:{}", file.reference),
+            name: file.name.clone(),
+            mime: file.mime.clone(),
+            bytes: u32::try_from(file.bytes).ok()?,
+        })
+    }
+
     pub(crate) fn retry(db: &Connection, message: i64) -> Result<Vec<Self>> {
         let mut stmt = db.prepare(
-            "SELECT source,name,mime,bytes FROM attachments WHERE message=? AND source GLOB 'tasto:*'
+            "SELECT source,name,mime,bytes FROM current_attachments WHERE message=? AND source GLOB 'tasto:*'
              AND length(source)=38 AND content IS NOT NULL ORDER BY id LIMIT 101")?;
         let files: Vec<_> = stmt
             .query_map([message], |r| {

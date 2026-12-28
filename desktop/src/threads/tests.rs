@@ -370,6 +370,13 @@ fn sidebar_reopens_the_parked_draft_once_and_can_manage_its_pane() -> Result<()>
     click(&mut rt, "thread-menu-beside")?;
     ensure!(rt.state.active.target.thread == Some(2));
     ensure!(rt.state.active.draft.text == "  my draft " && rt.state.drafts.is_empty());
+    right_click(&mut rt, "thread-1")?;
+    click(&mut rt, "thread-menu-context")?;
+    ensure!(rt.state.active.target.thread == Some(1));
+    ensure!(rt.state.panel == Some(crate::Panel::Insight));
+    ensure!(rt.state.references.menu.is_none());
+    click(&mut rt, "close-panel")?;
+    ensure!(rt.state.panel.is_none());
     right_click(&mut rt, "thread-2")?;
     click(&mut rt, "thread-menu-zoom")?;
     ensure!(rt.state.expanded);
@@ -575,6 +582,7 @@ fn the_open_desktop_follows_metadata_and_draws_the_selected_thread_icon() -> Res
         s.active.target.project == project && s.thread_mark(1, 14.).is_some()
     })?;
     ensure!(rt.find("thread-icon-1").is_some());
+    ensure!(rt.find("thread-project-icon-1").is_none());
     ensure!(rt.state.thread(1).is_some_and(|t| t.title == "Paint"));
     rt.state.active.draft.insert("no interruption");
     std::fs::write(&meta, r#"{"title":"Sketch"}"#)?;
@@ -583,5 +591,6 @@ fn the_open_desktop_follows_metadata_and_draws_the_selected_thread_icon() -> Res
     })?;
     ensure!(rt.state.active.draft.text == "no interruption");
     ensure!(rt.find("thread-icon-1").is_none());
+    ensure!(rt.find("thread-project-icon-1").is_some());
     Ok(())
 }

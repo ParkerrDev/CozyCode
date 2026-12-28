@@ -1,5 +1,6 @@
 //! Keyboard shortcuts and the bindings a person changed, kept in
 //! `keybindings.json` beside the workspace. `null` leaves a command unassigned.
+pub(crate) mod followup;
 mod palette;
 mod view;
 use crate::{Action, PaneAction, Panel, Studio, dictation, drafts, find, references};
@@ -33,7 +34,7 @@ const fn command(
     }
 }
 
-pub const COMMANDS: [Command; 47] = [
+pub const COMMANDS: [Command; 49] = [
     command("General", "settings", "Settings", &["mod+,"]),
     command(
         "General",
@@ -104,6 +105,8 @@ pub const COMMANDS: [Command; 47] = [
     command("Project", "agent-chat", "Agents' chat", &[]),
     command("Project", "storage", "Storage", &[]),
     command("Project", "phone", "Connect a phone", &[]),
+    command("Threads", "context", "Model context", &[]),
+    command("Project", "skills", "Skills & MCP", &[]),
     command("Project", "market", "Marketplace", &[]),
     command("Project", "extensions", "Extensions", &[]),
 ];
@@ -355,6 +358,13 @@ impl Bindings {
 }
 
 impl Studio {
+    pub fn send_keys(&self, n: u8) -> followup::Shortcuts {
+        followup::Shortcuts {
+            multiline: self.enter_breaks(n),
+            now_first: self.options.now.send_now_first,
+        }
+    }
+
     pub fn key_input(&mut self, input: Input, tx: &mut Tx) {
         self.keys.problem = None;
         match input {
@@ -493,6 +503,8 @@ impl Studio {
             "agent-chat" => Action::Page(Panel::Talk),
             "storage" => Action::Page(Panel::Storage),
             "phone" => Action::Library(crate::library::Input::Devices),
+            "context" if self.can_inspect_thread() => Action::Show(Panel::Insight),
+            "skills" => Action::Section(crate::settings::Page::Skills),
             "market" => Action::Page(Panel::Market),
             "extensions" => Action::Section(crate::settings::Page::Extensions),
             _ => return None,

@@ -33,7 +33,7 @@
 
 ## Use the comparison
 
-Open **Model scores** and choose **Your plans**.
+Open **Settings > Usage > Cost > Your plans**.
 Intelligence ranks each account by its best measured, visible model and
 effort. Select **T3 usage** for the
 estimated USD cost of model calls in the latest saved report. Input and
@@ -77,7 +77,7 @@ keeps its account and effort. Without scores, the selector spreads the
 available stops across providers. With Auto on, a new task can switch provider
 inside the same thread. Short follow-ups keep the current conversation model.
 
-**Model scores > Your plans > Net value** stores the amount you actually
+**Your plans > Net value** stores the amount you actually
 pay each month after credits and subsidies. For a subscription with a usable
 T3 report, CozyCode multiplies the benchmark cost per task by the plan fee
 for the report period divided by its API-equivalent usage. For example, a
@@ -148,42 +148,18 @@ Section 3.3 of the site's
 so CozyCode has no reader for it and uses none of its keys. Do not add one
 without the site's permission.
 
-The page shows the site itself in a browser the person drives. The popup's
-chart and every score the app works with come from the snapshot Slopalytics
-publishes, which carries Artificial Analysis's numbers under the same names.
-Two controls of the site's chart need data that is not in there and are left
-out: the split by input kind and adding a model from one provider.
+The advanced picker displays measurements from the snapshot published by
+Slopalytics. The same data feeds automatic model selection, preset suggestions
+and fallback ordering. Hover over a measured score to see the source and date.
 
 `Store::model_intelligence` returns the index of a model ID or name from the
 saved copy.
 
 ## Model sources
 
-Open **Model scores** in the sidebar and pick a site with the switch at the
-top. Artificial Analysis and Slopalytics open as they are. What follows
-describes Hugging Face, and all three without a browser on this computer. Type
-in the filter to narrow the list as you type, choose a column to rank by and
-click a model to see all of its numbers in a popup. **Compare with…** pins
-that model; click a second one and each popup box shows both numbers, the
-pinned model's below. Green marks the better of two reported numbers and
-nothing else. Red is kept for errors. Every other number is muted gray.
-
-Each number says where it came from. The line above the list names the
-source and the date the source gives its data, or the day CozyCode read it
-when the source dates nothing. Hover a row, a column or a popup box for the
-column's origin and the number's own note: the provider that offers a
-price, or the model card, date and verification of a benchmark result.
-A number the source does not give reads **not reported**. Models without
-one are listed after the ranked ones and get no rank.
-
-A source is read when its page opens and kept for six hours in the local
-`source_cache` table. While the page stays open, it is read again when
-that copy expires, or a minute after a failed read. **Read again** asks
-the source now. When a source cannot be read, the saved copy
-stays on screen with a red line such as `Saved results from 2026-12-12 ·
-Could not read …`. With nothing saved, the page shows the error and
-**Try again**. Requests are plain HTTPS GETs through curl. They carry no
-account, model choice, usage or other local data.
+The source readers below supply model data independently of the desktop
+interface. Only the advanced picker and relevant plan and preset controls
+display measurements. The desktop does not open an embedded browser.
 
 ### Slopalytics
 
@@ -231,13 +207,11 @@ are left out, as Slopalytics hides them by default, which left 301 rows.
 
 If Slopalytics changes its page, the reader stops with `Slopalytics changed
 its page format` and the saved copy stays. The usage file is optional: when
-it fails, the scores still load and the page says the usage could not be
-read.
+it fails, the scores still load without the usage data.
 
 ### Hugging Face
 
-Hugging Face publishes no overall intelligence score, and the page says
-so. Its open leaderboards are task specific. CozyCode reads what fits a
+Hugging Face publishes no overall intelligence score. Its open leaderboards are task specific. CozyCode reads what fits a
 model comparison from three public addresses, without signing in:
 
 * `https://router.huggingface.co/v1/models` (297 KB, 103 models). For
@@ -272,14 +246,7 @@ pipelines show no Hub details.
 
 `cargo test -p omarchycode --lib analysis::sources` covers the literal
 reader, the snapshot and usage join, the provider and model card rules and
-the offline cache. `cargo test -p omarchycode-desktop models::sources`
-switches sources, ranks with unreported rows last, filters without
-starting an Artificial Analysis search, compares two models in the popup
-and shows failures and saved copies. To check that both public sources
-still parse, run
-`cargo test -p omarchycode --lib public_sources -- --ignored`, with
-`SOURCES_OUT` set to a folder to keep what was read. The render check
-captures `slopalytics-page`, `huggingface-page` and `huggingface-compare`.
+the offline cache. The desktop checks cover the picker and fee editor.
 
 ## Local checks
 

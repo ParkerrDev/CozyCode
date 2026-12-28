@@ -110,6 +110,7 @@ impl Default for Data {
 
 #[derive(Debug, Clone)]
 pub struct History {
+    pub stamp: omarchycode::ConversationStamp,
     pub undo_turn: Option<String>,
     pub decisions: Vec<(i64, String, omarchycode::questions::Record)>,
     pub family: Vec<omarchycode::checkout::Relative>,
@@ -120,6 +121,7 @@ pub struct History {
     pub older: Option<i64>,
     pub messages: Vec<Message>,
     pub anchors: Vec<i64>,
+    pub interrupted: crate::work::Interrupted,
     /// How far this thread's agents go.
     pub reach: omarchycode::Reach,
     pub firsts: BTreeMap<i64, omarchycode::FirstRequest>,
@@ -135,6 +137,7 @@ impl History {
     pub fn read(store: &Store, id: i64, before: Option<i64>) -> omarchycode::Result<Self> {
         let (messages, older) = store.desktop_page(id, before)?;
         Ok(Self {
+            stamp: store.conversation_stamp(id)?,
             undo_turn: store.rewind_preview(id)?.map(|(point, _)| point.turn),
             versions: store.prompt_versions(id)?,
             decisions: store.decisions(id)?,
@@ -144,6 +147,7 @@ impl History {
             before,
             older,
             reach: store.thread_reach(id)?,
+            interrupted: BTreeMap::new(),
             anchors: if before.is_some() || older.is_some() {
                 store.turn_anchors(id)?
             } else {
@@ -303,6 +307,7 @@ pub enum Change {
     ImportCodex,
     Withdraw(i64, String),
     DeleteMessage(i64, i64, i64, Option<i64>),
+    RestoreMessage(i64, omarchycode::Deletion),
     Files(crate::files::Task),
     Launch(App, i64, String),
     Checkout(i64, Option<String>, Box<omarchycode::github::Pull>),
@@ -342,14 +347,15 @@ pub enum Change {
     Settings(omarchycode::Settings),
     Folder(i64, String),
     Revise(i64, i64, Option<String>),
+    RevisePrompt(i64, i64, String, Vec<omarchycode::DraftFile>),
     Redo(i64, i64),
     Snapshot(i64, Option<i64>),
     ProjectEdit(omarchycode::Project, String, String),
     Branch(i64, i64),
-    Resend(i64, i64, i64, String),
+    Resend(i64, i64, i64, String, Option<Vec<omarchycode::DraftFile>>),
     SelectVersion(i64, i64, i64),
     Tree(i64, i64, Option<i64>),
-    Organizer(Target, String),
+    Organizer(Target, String, String),
     Start(Target, String, Submission),
     Pick(Target, String, Option<String>, Option<String>),
     Speed(Target, String, bool),
@@ -363,7 +369,8 @@ pub enum Done {
     SelectedVersion(i64, i64, Option<i64>),
     Imported(Vec<String>),
     Withdrawn(i64, Box<Submission>),
-    DeletedMessage(i64),
+    DeletedMessage(i64, omarchycode::Deletion),
+    RestoredMessage(i64),
     Files(crate::files::Applied),
     Open(i64),
     Branch(Box<omarchycode::Thread>, omarchycode::BranchStart),
@@ -374,7 +381,7 @@ pub enum Done {
     GithubLinks(i64, Vec<omarchycode::github::LinkedItem>),
     Preferences,
     Account(omarchycode::Profile),
-    Organizer(Box<omarchycode::Thread>),
+    Organizer(Box<omarchycode::Thread>, String),
     Start(i64, Submission),
     /// A send that moved to another account first.
     Switched(i64, String, Submission),
@@ -495,8 +502,12 @@ impl Change {
                 Ok(Done::Withdrawn(id, Box::new(input)))
             }
             Self::DeleteMessage(thread, id, version, branch) => {
-                store.delete_message(thread, id, version, branch)?;
-                Ok(Done::DeletedMessage(thread))
+                let deletion = store.delete_message(thread, id, version, branch)?;
+                Ok(Done::DeletedMessage(thread, deletion))
+            }
+            Self::RestoreMessage(thread, deletion) => {
+                store.undo_delete(&deletion)?;
+                Ok(Done::RestoredMessage(thread))
             }
             _ => Err(omarchycode::Error::Invalid("Unknown message action".into())),
         }
@@ -504,7 +515,9 @@ impl Change {
     fn apply(self, store: &Store) -> omarchycode::Result<Done> {
         match self {
             Self::Files(task) => return task.apply(store).map(Done::Files),
-            action @ (Self::Withdraw(..) | Self::DeleteMessage(..)) => return action.remove(store),
+            action @ (Self::Withdraw(..) | Self::DeleteMessage(..) | Self::RestoreMessage(..)) => {
+                return action.remove(store);
+            }
             Self::Welcome(settings) => store.save_settings(&settings)?,
             Self::Settings(settings) => {
                 return store.save_settings(&settings).map(|()| Done::Preferences);
@@ -543,6 +556,9 @@ impl Change {
             | Self::SelectVersion(..)
             | Self::Branch(..)
             | Self::Resend(..)) => return task.organize(store),
+            Self::RevisePrompt(id, version, body, files) => {
+                store.revise_prompt(id, version, &body, &files)?;
+            }
             Self::Revise(id, version, body) => {
                 store.revise_if_unchanged(id, version, body.as_deref())?;
             }
@@ -1020,13 +1036,19 @@ impl Worker {
         })
     }
 
-    pub fn refresh(&self, windows: Vec<(i64, Option<i64>)>) -> std::io::Result<()> {
+    pub fn refresh(
+        &self,
+        windows: Vec<(i64, Option<i64>)>,
+        previous: crate::work::Interrupted,
+    ) -> std::io::Result<()> {
         self.task(move |store| {
-            Event::Loaded(
-                Data::read(store, &windows)
-                    .map(Box::new)
-                    .map_err(|e| e.to_string()),
-            )
+            let result = Data::read(store, &windows).map(|mut data| {
+                for (&thread, page) in data.histories.iter_mut().take(crate::layout::SLOTS.len()) {
+                    page.read_interrupted(store, thread, &previous);
+                }
+                Box::new(data)
+            });
+            Event::Loaded(result.map_err(|e| e.to_string()))
         })
     }
 
@@ -1309,7 +1331,7 @@ impl Worker {
 impl Change {
     fn organize(self, store: &Store) -> omarchycode::Result<Done> {
         match self {
-            Self::Organizer(source, provider) => {
+            Self::Organizer(source, provider, draft) => {
                 let selected = source
                     .thread
                     .map(|id| store.thread_by_id(id))
@@ -1321,7 +1343,7 @@ impl Change {
                     selected.as_ref().and_then(|t| t.model.as_deref()),
                     selected.as_ref().and_then(|t| t.effort.as_deref()),
                 )?;
-                return Ok(Done::Organizer(Box::new(store.thread_by_id(id)?)));
+                return Ok(Done::Organizer(Box::new(store.thread_by_id(id)?), draft));
             }
             Self::ProjectEdit(p, name, root) => store.edit_project(&p, &name, &root)?,
             Self::Snapshot(origin, other) => {
@@ -1339,14 +1361,14 @@ impl Change {
                 let before = store.turn_preview(thread, next)?.before;
                 return Ok(Done::SelectedVersion(thread, next, before));
             }
-            Self::Resend(thread, id, version, text) => {
+            Self::Resend(thread, id, version, text, selected) => {
                 let provider = store.thread_by_id(thread)?.provider;
                 let target = store.delivery_target(thread, &provider)?;
                 let (edit, prompt, files, quotes) =
                     store.prepare_edit(thread, id, version, &text)?;
                 let mut input = Submission::plain(prompt, target);
                 input.edit = Some(edit);
-                input.files = files;
+                input.files = selected.unwrap_or(files);
                 input.quotes = quotes;
                 return Ok(Done::Start(thread, input));
             }

@@ -4,7 +4,7 @@ use crate::{
     controls::{CAPTION, Icon, LABEL, button, over_row, scroll, small},
 };
 use omarchycode::drafts::{Draft, DraftOp, PAGE};
-use rune::{Align, El, Side, col, el, row, text};
+use rune::{Align, El, Side, col, row, text};
 
 /// The longest a saved prompt runs on its row, as in T3 Code.
 const SNIPPET: usize = 90;
@@ -65,7 +65,7 @@ impl Studio {
 
     /// A single tab opens the drawer. Before the first save it also offers
     /// a mouse target for the keyboard shortcut.
-    pub fn stash_tab(&self, pane: &Pane, multiple: bool) -> Option<El> {
+    pub fn stash_tab(&self, pane: &Pane) -> Option<El> {
         let c = self.data.colors;
         let n = pane.number;
         if n != self.active.number || pane.organizing() || self.menu_over(n) {
@@ -90,25 +90,31 @@ impl Studio {
             return None;
         };
         let tab = button(format!("pane-{n}/{key}"), label, c, Action::Drafts(action))
-            .h(if multiple { 26. } else { 30. })
+            .h(23.)
             .px(9.)
-            .gap(9.)
-            .radius(c.round(11.))
+            .gap(6.)
+            .radius(c.round(12.))
+            .fill(c.surface)
+            .border(1., c.text.alpha(0.08))
             .help(self.keys.hint(help, "stash"))
             .disabled(self.shelf.pending || self.pending.write)
-            .child(Icon::Bookmark.draw(14., c.muted))
-            .child(text("Stash").font(LABEL).color(c.muted))
-            .children((count > 0).then(|| text(count.to_string()).font(LABEL).color(c.muted)));
+            .child(Icon::Bookmark.draw(12., c.muted))
+            .child(text("Stash").font(CAPTION).color(c.muted))
+            .children((count > 0).then(|| {
+                row()
+                    .h(15.)
+                    .min_w(16.)
+                    .px(4.)
+                    .center()
+                    .radius(c.round(8.))
+                    .fill(c.text.alpha(0.06))
+                    .child(text(count.to_string()).font(CAPTION).color(c.muted))
+            }));
         Some(
             row()
-                .w_full()
-                .max_w(self.column_width())
-                .pr(22.)
-                .child(el().grow(1.))
-                .child(
-                    self.drawer(row().key(format!("pane-{n}/stash")).padding(3.))
-                        .child(tab),
-                ),
+                .key(format!("pane-{n}/stash"))
+                .shrink_by(0.)
+                .child(tab),
         )
     }
 
@@ -148,7 +154,11 @@ impl Studio {
             .child(list);
         Some(self.follow_anchor(
             self.drawer(drawer),
-            format!("pane-{n}/card"),
+            if self.has_task_strip(&self.active) {
+                format!("pane-{n}/tasks")
+            } else {
+                format!("pane-{n}/card")
+            },
             (Side::Top, Align::Center, 0.),
         ))
     }

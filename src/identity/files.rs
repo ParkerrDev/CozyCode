@@ -104,22 +104,34 @@ impl Link {
         if !relative(Path::new(&self.path)) {
             return None;
         }
-        let root = db
-            .query_row(
+        // An imported project can list both the original and current path
+        // of one checkout. Prefer a verified live root over a stale alias.
+        let mut query = db
+            .prepare(
                 "SELECT f.path FROM folder_identities f JOIN projects p ON f.project=p.id
             WHERE p.id=? AND f.identity=? AND coalesce(p.source,'') NOT GLOB 'away:*'
             AND (f.path IN (SELECT value FROM json_each(p.roots))
             OR EXISTS(SELECT 1 FROM loose_folders l WHERE l.project=p.id AND l.path=f.path))
-            ORDER BY f.path LIMIT 1",
-                rusqlite::params![self.project, self.identity],
-                |r| r.get(0),
+            ORDER BY f.path LIMIT 33",
             )
             .ok()?;
-        Some(Picture {
-            root,
-            relative: self.path.clone(),
-            identity: self.identity.clone(),
-        })
+        let roots = query
+            .query_map(rusqlite::params![self.project, self.identity], |r| r.get(0))
+            .ok()?;
+        let mut first = None;
+        for root in roots.take(33) {
+            let file = Picture {
+                root: root.ok()?,
+                relative: self.path.clone(),
+                identity: self.identity.clone(),
+            };
+            if file.checked().is_some() {
+                return Some(file);
+            }
+            first.get_or_insert(file);
+        }
+        // Keep a missing link visible for repair. Reads recheck its identity.
+        first
     }
 
     fn document(&self, db: &Connection, scope: &Scope) -> Option<(String, Option<Link>)> {

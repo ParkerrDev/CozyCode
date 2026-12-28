@@ -31,7 +31,9 @@ pub fn schema_version(db: &Connection) -> Result<i64> {
 // At startup decide inside the transaction, including on the second look
 // after acquiring the writer slot. A worker could have started in between.
 fn compatibility(db: &Connection, opening: Option<&Path>) -> Result<()> {
-    if !db.table_exists(Some("main"), "parked_messages")?
+    let paths = !db.table_exists(Some("main"), "parked_messages")?;
+    let files = !db.table_exists(Some("main"), "file_edits")?;
+    if (paths || files)
         && db.table_exists(Some("main"), "live_turns")?
         && (opening.is_none()
             || db.query_row("SELECT EXISTS(SELECT 1 FROM live_turns)", [], |r| {
@@ -42,9 +44,16 @@ fn compatibility(db: &Connection, opening: Option<&Path>) -> Result<()> {
                 .transpose()?
                 .unwrap_or_default())
     {
-        db.execute_batch("CREATE TEMP VIEW current_messages AS SELECT * FROM main.messages;
+        if files {
+            db.execute_batch(
+                "CREATE TEMP VIEW current_attachments AS SELECT * FROM main.attachments;",
+            )?;
+        }
+        if paths {
+            db.execute_batch("CREATE TEMP VIEW current_messages AS SELECT * FROM main.messages;
                 CREATE TEMP VIEW parked_messages AS SELECT NULL AS message, NULL AS branch WHERE 0;
                 CREATE TEMP VIEW prompt_versions AS SELECT NULL AS prompt, NULL AS original WHERE 0;")?;
+        }
     }
     Ok(())
 }
@@ -678,7 +687,7 @@ impl Store {
             "SELECT m.id,m.role,m.body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id),
                     coalesce((SELECT version FROM message_versions WHERE message=m.id),0),
                     EXISTS(SELECT 1 FROM redo_edits WHERE message=m.id),
-                    EXISTS(SELECT 1 FROM attachments WHERE message=m.id),
+                    EXISTS(SELECT 1 FROM current_attachments WHERE message=m.id),
                     EXISTS(SELECT 1 FROM message_citations WHERE message=m.id),
                     EXISTS(SELECT 1 FROM organization_plans WHERE message=m.id),w.turn,w.elapsed_ms,w.tools,coalesce(i.problems,0),
                     EXISTS(SELECT 1 FROM activity WHERE thread=m.thread
@@ -802,22 +811,41 @@ impl Store {
         let offset = depth
             .checked_sub(1)
             .ok_or_else(|| Error::Invalid("No earlier revision".into()))?;
-        self.db()?
+        let db = self.db()?;
+        let tx = db.unchecked_transaction()?;
+        let (id, mut revision) = tx
             .query_row(
-                "SELECT r.body,(SELECT count(*) FROM revisions WHERE message=?1)
+                "SELECT r.body,(SELECT count(*) FROM revisions WHERE message=?1),r.id
              FROM revisions r JOIN message_versions v ON v.message=r.message
              WHERE r.message=?1 AND v.version=?2 ORDER BY r.id DESC LIMIT 1 OFFSET ?3",
                 params![message, version, offset],
                 |row| {
-                    Ok(crate::Revision {
-                        body: row.get(0)?,
-                        depth,
-                        total: row.get(1)?,
-                    })
+                    Ok((
+                        row.get::<_, i64>(2)?,
+                        crate::Revision {
+                            body: row.get(0)?,
+                            files: Vec::new(),
+                            depth,
+                            total: row.get(1)?,
+                        },
+                    ))
                 },
             )
             .optional()?
-            .ok_or_else(|| Error::Invalid("Revision unavailable. Reopen the message".into()))
+            .ok_or_else(|| Error::Invalid("Revision unavailable. Reopen the message".into()))?;
+        if tx.table_exists(Some("main"), "file_edits")? {
+            let mut names = tx.prepare(
+                "SELECT name FROM attachments a WHERE message=?1
+                AND source GLOB 'tasto:*' AND NOT EXISTS(
+                  SELECT 1 FROM file_edits f WHERE f.attachment=a.id
+                  AND f.added=(f.revision IS NULL OR f.revision>=?2))
+                ORDER BY a.id LIMIT 100",
+            )?;
+            revision.files = names
+                .query_map(params![message, id], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(revision)
     }
     fn revise(&self, id: i64, new: Option<&str>, expected: Option<i64>) -> Result<()> {
         let change = new.map_or(crate::branches::Edit::Undo, crate::branches::Edit::Set);

@@ -9,9 +9,11 @@ pub enum PaneAction {
     Zoom,
     /// Room for a long prompt, or back.
     Tall,
+    GoalOptions,
     InsertPath,
     File(crate::files::Input),
     Send,
+    SendNow,
     Stop(std::thread::ThreadId),
 }
 
@@ -109,6 +111,7 @@ impl Studio {
         }
         self.activate(number);
         match action {
+            PaneAction::GoalOptions => self.open_goal_menu(),
             PaneAction::Show(panel) => self.show(panel, tx),
             PaneAction::Reply(id, v) => self.respond(id, v, tx),
             PaneAction::Fork(id, v) => self.write(crate::Change::Branch(id, v)),
@@ -118,6 +121,7 @@ impl Studio {
             PaneAction::InsertPath => self.choose_path(tx),
             PaneAction::Send if self.waits_for_files(false) => (),
             PaneAction::Send => self.submit(),
+            PaneAction::SendNow => self.send_now(tx),
             PaneAction::Stop(worker) => {
                 if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id))
                     && job.handle.thread().id() == worker

@@ -59,11 +59,25 @@ impl Studio {
         } else {
             ("Expand the prompt", Icon::Expand)
         };
-        let send = if cfg!(target_os = "macos") {
-            "⌘ Enter to send"
-        } else {
-            "Ctrl+Enter to send"
-        };
+        let send = tall.then(|| {
+            let keys = self.send_keys(n);
+            let hint = if self.can_queue(pane) && pane.composing() && self.places.fits(n, 410.) {
+                let queue = crate::keys::parts(keys.queue()).join("+");
+                let now = crate::keys::parts(keys.now()).join("+");
+                format!("Queue {queue} · Send now {now}")
+            } else {
+                let primary = if self.can_queue(pane) && !keys.now_first {
+                    "queue"
+                } else {
+                    "send"
+                };
+                format!(
+                    "{} to {primary}",
+                    crate::keys::parts(keys.submit()).join("+")
+                )
+            };
+            text(hint).font(CAPTION).color(c.muted).px(4.)
+        });
         let button = small(
             format!("pane-{n}/expand"),
             label,
@@ -78,7 +92,7 @@ impl Studio {
             .center_y()
             .gap(2.)
             .pin(None, Some(0.), Some(0.), None)
-            .children(tall.then(|| text(send).font(CAPTION).color(c.muted).px(4.)))
+            .children(send)
             .child(button)
     }
 }

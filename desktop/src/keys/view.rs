@@ -45,14 +45,18 @@ impl Studio {
                 list = list.child(section(c, group, rows));
             }
         }
-        let mut fixed: Vec<El> = FIXED
-            .iter()
-            .filter(|(title, _, keys)| {
+        let mut fixed: Vec<El> = self
+            .send_keys(self.active.number)
+            .bindings()
+            .into_iter()
+            .chain(FIXED.iter().map(|&(title, _, keys)| (title, keys)))
+            .filter(|(title, keys)| {
                 query.is_empty()
                     || title.to_lowercase().contains(&query)
                     || keys.contains(query.as_str())
+                    || parts(keys).join("+").to_lowercase().contains(&query)
             })
-            .map(|(title, _, keys)| Line::new(title, title, "").show(c, caps(keys, c)))
+            .map(|(title, keys)| Line::new(title, title, "").show(c, caps(keys, c)))
             .collect();
         if query.is_empty() || "cite selection mod+shift+e".contains(&query) {
             fixed.insert(0, self.cite_row());
@@ -216,13 +220,5 @@ impl Studio {
         Line::new(id, command.title, &detail)
             .reset(changed, || Action::Keys(Input::Reset(id)))
             .show(c, control)
-    }
-
-    pub(super) fn send_keys(&self) -> (&'static str, &'static str) {
-        if self.display.chat.command_send || self.options.now.send_multiline {
-            ("mod+enter", "enter")
-        } else {
-            ("enter", "shift+enter")
-        }
     }
 }

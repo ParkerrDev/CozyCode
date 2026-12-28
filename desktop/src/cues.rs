@@ -147,8 +147,22 @@ impl Studio {
             .into_iter()
             .chain(own)
             .filter_map(|(key, id, side)| Some(self.cue(&key, self.keys.left(id, shift)?, side)))
+            .chain(self.follow_up_cue(shift))
             .chain(self.pane_numbers(shift))
             .collect()
+    }
+
+    fn follow_up_cue(&self, shift: bool) -> Option<El> {
+        let pane = &self.active;
+        if !pane.composing() || !self.can_queue(pane) {
+            return None;
+        }
+        let keys = self.send_keys(pane.number);
+        let button = if keys.now_first { "now" } else { "queue" };
+        let target = format!("pane-{}/{button}", pane.number);
+        let now = keys.enter(true, shift, true) == crate::keys::followup::Intent::Now;
+        let label = if now { "Send now" } else { "Queue" };
+        Some(self.cue(&target, format!("{label} · Enter"), Side::Top))
     }
 
     fn cue(&self, key: &str, label: String, side: Side) -> El {

@@ -1,9 +1,11 @@
 //! What each agent can do in the open folder, read beside the window and kept
 //! for a minute, and the Settings page that lists it.
+mod all;
 use crate::{
-    Action, Event, Panel, Studio,
+    Action, Event, Studio,
     controls::{CAPTION, Icon, LABEL, TITLE, button},
-    settings::rows::{Line, card, heading, jump, outline, section, toggle},
+    insight::Tab,
+    settings::rows::{Line, card, heading, outline, section, toggle},
     suggest,
 };
 use omarchycode::{
@@ -12,7 +14,7 @@ use omarchycode::{
     helpers::HELPERS,
     tools::{self, Kind, Tool},
 };
-use rune::{El, TextEdit, col, row, text, text_input};
+use rune::{El, col, row, text};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -43,25 +45,39 @@ pub struct State {
     pub revision: u64,
     /// The provider whose list Settings shows.
     shown: Option<String>,
-    filter: TextEdit,
+    removing: Option<Box<Server>>,
+    all: all::State,
+}
+
+impl State {
+    pub(crate) fn cancel_removal(&mut self) {
+        self.all.reset();
+        self.removing = None;
+    }
 }
 
 #[derive(Clone)]
 pub enum Input {
     Reload,
     Show(String),
+    Inspect(String),
+    Review(Option<Box<Server>>),
+    Delete,
+    AllServers,
+    ReviewAll(Option<String>),
+    DeleteAll,
     /// Start the agent with this one, or without.
-    Use(Tool, bool),
+    Use(Vec<Tool>, bool),
 }
 
-fn tag(word: &'static str, tone: rune::Color, c: crate::theme::Colors) -> El {
+fn tag(word: &str, tone: rune::Color, c: crate::theme::Colors) -> El {
     row()
         .h(20.)
         .px(7.)
         .center()
         .radius(c.soft(5.))
         .fill(c.text.alpha(0.06))
-        .child(text(word).font(CAPTION).color(tone))
+        .child(text(word.to_owned()).font(CAPTION).color(tone))
 }
 
 impl Studio {
@@ -252,9 +268,40 @@ impl Studio {
         self.sync_suggest();
     }
 
-    pub fn abilities_input(&mut self, input: Input) {
+    pub(crate) fn reload_catalogs(&mut self, tx: &mut rune::Tx) {
+        self.abilities.known.clear();
+        self.abilities.revision = self.abilities.revision.saturating_add(1);
+        self.sync_suggest();
+        self.abilities_input(Input::Reload, tx);
+    }
+
+    pub fn abilities_input(&mut self, input: Input, tx: &mut rune::Tx) {
         match input {
+            Input::AllServers => return self.show_all_servers(),
+            Input::ReviewAll(name) => {
+                self.abilities.all.review = name;
+                return;
+            }
+            Input::DeleteAll => return self.delete_all_servers(),
+            Input::Inspect(path) => return self.inspect_skill(path, tx),
+            Input::Review(server) => self.abilities.removing = server,
+            Input::Delete => {
+                let Some(server) = self.abilities.removing.take() else {
+                    return;
+                };
+                self.ask_still(
+                    move |_| server.remove(),
+                    |s, result, tx| {
+                        if s.got(result).is_some() {
+                            s.note = Some("MCP registration removed".into());
+                            s.reload_catalogs(tx);
+                        }
+                    },
+                );
+                return;
+            }
             Input::Reload => {
+                self.abilities.removing = None;
                 let provider = self.abilities_provider();
                 self.abilities
                     .known
@@ -271,7 +318,11 @@ impl Studio {
                     );
                 }
             }
-            Input::Show(name) => self.abilities.shown = Some(name),
+            Input::Show(name) => {
+                self.abilities.all.reset();
+                self.abilities.removing = None;
+                self.abilities.shown = Some(name);
+            }
             Input::Use(tool, on) => {
                 self.use_tool(tool, on);
                 return;
@@ -280,15 +331,18 @@ impl Studio {
         self.read_abilities_page();
     }
 
-    fn use_tool(&mut self, tool: Tool, on: bool) {
-        if on {
-            self.data.tools_off.remove(&tool);
-        } else {
-            self.data.tools_off.insert(tool.clone());
+    fn use_tool(&mut self, tools: Vec<Tool>, on: bool) {
+        for tool in &tools {
+            if on {
+                self.data.tools_off.remove(tool);
+            } else {
+                self.data.tools_off.insert(tool.clone());
+            }
         }
         let Some(worker) = &self.worker else { return };
         let sent = worker.task(move |store| {
-            let result = store.set_tools(&[(tool, on)]);
+            let changes: Vec<_> = tools.into_iter().map(|tool| (tool, on)).collect();
+            let result = store.set_tools(&changes);
             let error = result.err().map(|e| e.to_string());
             Event::Then(
                 true,
@@ -327,11 +381,35 @@ impl Studio {
         let tool = self.tool(&self.abilities_provider(), kind, name)?;
         let on = !self.data.tools_off.contains(&tool);
         let key = format!("use-{kind:?}-{name}").to_ascii_lowercase();
-        let act = Action::Abilities(Input::Use(tool, !on));
+        let act = Action::Abilities(Input::Use(vec![tool], !on));
         Some(toggle(&key, name, on, self.data.colors, act))
     }
 
+    pub(crate) fn shared_tool_switch(&self, kind: Kind, name: &str) -> El {
+        let c = self.data.colors;
+        let tools = Tool::shared(kind, name);
+        let off = tools
+            .iter()
+            .filter(|&t| self.data.tools_off.contains(t))
+            .count();
+        let key = format!("shared-{kind:?}-{name}");
+        let action = Action::Abilities(Input::Use(tools.to_vec(), off != 0));
+        let title = format!("{name} in Codex, Claude and OpenCode");
+        let control = if off == 0 || off == tools.len() {
+            toggle(&key, &title, off == 0, c, action)
+        } else {
+            outline(key, "Mixed", c, action)
+        };
+        control.help(format!(
+            "{} {title}",
+            if off == 0 { "Disable" } else { "Enable" }
+        ))
+    }
+
     pub fn read_abilities_page(&mut self) {
+        if self.servers_open() && self.abilities.all.active {
+            return self.show_all_servers();
+        }
         let provider = self.abilities_provider();
         self.ask_abilities(&provider);
     }
@@ -373,6 +451,14 @@ impl Studio {
     fn ability_tabs(&self, provider: &str) -> El {
         let c = self.data.colors;
         let mut tabs = row().flex_wrap().gap(6.).px(16.);
+        if self.servers_open() {
+            tabs = tabs.child(outline(
+                "abilities-all",
+                "All agents",
+                c,
+                Action::Abilities(Input::AllServers),
+            ));
+        }
         for agent in self.agents() {
             let on = agent.name == provider;
             let show = Action::Abilities(Input::Show(agent.name.clone()));
@@ -403,41 +489,62 @@ impl Studio {
         tabs
     }
 
-    pub fn abilities_page(&self, list: El) -> El {
+    pub fn abilities_page(&self, tab: Tab) -> El {
         let c = self.data.colors;
         let provider = self.abilities_provider();
-        let tabs = self.ability_tabs(&provider);
         let title = self
             .pool_of(&provider)
             .map_or_default(|p| self.pool_title(&p));
-        let folder = format!("As {title} finds them in {}.", self.abilities_folder());
+        let folder = format!("{title} · {}", self.abilities_folder());
         let found = self.known_abilities(&provider);
-        let servers = found.map(|f| f.servers.as_slice());
-        let list = list
-            .child(self.helper_section(servers, &title))
-            .children(self.sync_section());
-        let mut list = list.child(tabs).child(
-            row()
-                .px(16.)
-                .child(text(folder).font(CAPTION).color(c.muted).wrap()),
+        let mut list = crate::controls::scroll(match tab {
+            Tab::Servers => "settings-servers",
+            Tab::Agent => "settings-agent-skills",
+            _ => "settings-sync",
+        })
+        .gap(12.);
+        if tab == Tab::Servers {
+            list = list.children(self.server_extensions());
+        }
+        if tab == Tab::Sync {
+            list = list.children(self.sync_section());
+        }
+        if tab == Tab::Servers && self.abilities.all.active {
+            return self.all_servers_page(list);
+        }
+        list = list.child(self.ability_tabs(&provider));
+        list = list.child(
+            text(folder)
+                .font(CAPTION)
+                .color(c.muted)
+                .wrap_anywhere()
+                .px(16.),
         );
+        if tab == Tab::Sync {
+            return list.child(self.helper_section(found.map(|f| f.servers.as_slice()), &title));
+        }
         let Some(found) = found else {
+            let hint = if provider.is_empty() {
+                "Add a provider to see its tools."
+            } else {
+                "Reading skills and MCP servers…"
+            };
+            return list.child(text(hint).font(LABEL).color(c.muted).px(16.));
+        };
+        if tab == Tab::Servers {
             return list
                 .child(
-                    text("Reading skills and MCP servers…")
-                        .font(LABEL)
-                        .color(c.muted)
-                        .px(16.),
+                    row()
+                        .h(34.)
+                        .child(self.finder("Search servers and sources")),
                 )
-                .child(self.learned_line());
-        };
+                .child(self.server_section(&found.servers));
+        }
         if let Some(note) = &found.note {
             let note = format!("{title} did not list its skills, so its folders were read. {note}");
             list = list.child(text(note).font(CAPTION).color(c.muted).wrap().px(16.));
         }
-        list.child(self.server_section(&found.servers))
-            .child(self.skill_section(&found.skills))
-            .child(self.learned_line())
+        list.child(self.skill_section(&found.skills))
     }
 
     /// What agents can do for the person beyond code, and what is missing.
@@ -485,14 +592,75 @@ impl Studio {
         section(c, "What agents can do for you", rows)
     }
 
+    fn server_removal(&self, server: &Server) -> El {
+        let c = self.data.colors;
+        let path = server.config().map_or_default(|p| p.display().to_string());
+        let note = if server.source == "Agent Sync" {
+            "Local sync will skip this server for this harness. Other devices keep it."
+        } else {
+            "The server program stays installed."
+        };
+        let mut detail = format!("{} · {path}\n{note}", server.source);
+        if let Some(next) = server.other_sources.first() {
+            detail.push_str("\nAnother registration will appear from ");
+            detail.push_str(next);
+            detail.push('.');
+        }
+        let controls = row()
+            .gap(8.)
+            .child(outline(
+                "keep-server",
+                "Cancel",
+                c,
+                Action::Abilities(Input::Review(None)),
+            ))
+            .child(outline(
+                "confirm-server",
+                "Remove",
+                c,
+                Action::Abilities(Input::Delete),
+            ));
+        Line::new(
+            "remove-server",
+            &format!("Remove {}?", server.name),
+            &detail,
+        )
+        .show(c, controls)
+    }
+
     fn server_section(&self, servers: &[Server]) -> El {
         let c = self.data.colors;
         let mut rows = Vec::new();
-        for server in servers.iter().take(SHOWN) {
-            let mut marks = row().center_y().gap(6.).shrink_by(0.);
-            if server.project {
-                marks = marks.child(tag("Project", c.muted, c));
+        let query = self.field.text.trim().to_lowercase();
+        let matches = |server: &&Server| {
+            query.is_empty()
+                || [&server.name, &server.runs, &server.source]
+                    .into_iter()
+                    .chain(&server.other_sources)
+                    .any(|part| part.to_lowercase().contains(&query))
+        };
+        for server in servers.iter().filter(matches).take(SHOWN) {
+            if self.abilities.removing.as_deref() == Some(server) {
+                rows.push(self.server_removal(server));
+                continue;
             }
+            let mut marks = row().center_y().gap(6.).shrink_by(0.);
+            let count = server.other_sources.len();
+            let label = if count == 0 {
+                server.source.clone()
+            } else {
+                format!("{} +{count}", server.source)
+            };
+            marks = marks.child(tag(&label, c.muted, c));
+            marks = marks.children(server.config().map(|_| {
+                crate::controls::small(
+                    format!("remove-server-{}", server.name),
+                    "Remove MCP server",
+                    Icon::Trash,
+                    c,
+                    Action::Abilities(Input::Review(Some(Box::new(server.clone())))),
+                )
+            }));
             let choice = self.tool_switch(Kind::Server, &server.name);
             marks = marks.child(match choice.filter(|_| server.on) {
                 Some(choice) => choice,
@@ -503,28 +671,23 @@ impl Studio {
             rows.push(Line::new(&key, &server.name, &server.runs).show(c, marks));
         }
         if rows.is_empty() {
-            rows.push(Line::new("no-servers", "No MCP servers", "Add one with this agent's own command, such as claude mcp add or codex mcp add.").show(c, row()));
+            let empty = if servers.is_empty() {
+                "No MCP servers for this agent. Use the store icon to browse."
+            } else {
+                "No matching MCP servers."
+            };
+            return text(empty).font(LABEL).color(c.muted).wrap().px(16.);
         }
         let confined = self.data.reach == Reach::Project;
         if confined {
             rows.insert(0, Line::new("servers-refused", "Calls that need a question are refused", "Agents are kept to the project. Give them full access to let them use MCP servers.").show(c, outline("servers-access", "Change", c, Action::Section(crate::settings::Page::Providers))));
         }
-        // Each agent looks tools up by itself: Claude and Codex search them,
-        // OpenCode runs them from code, Grok and Antigravity call them by name.
-        let note = "Tools are looked up when they are needed, so a long list hardly takes room in the conversation.";
-        col().child(section(c, "MCP servers", rows).pb(8.)).child(
-            text(note)
-                .font(CAPTION)
-                .color(c.muted)
-                .wrap()
-                .px(16.)
-                .pb(20.),
-        )
+        section(c, "MCP servers", rows)
     }
 
     fn skill_section(&self, skills: &[Skill]) -> El {
         let c = self.data.colors;
-        let query = self.abilities.filter.text.trim();
+        let query = self.field.text.trim();
         let mut found: Vec<(u32, &Skill)> = skills
             .iter()
             .filter_map(|s| Some((s.answers(query)?, s)))
@@ -560,36 +723,12 @@ impl Studio {
 
     fn skill_bar(&self, count: usize) -> El {
         let c = self.data.colors;
-        let edit = &self.abilities.filter;
         row()
             .px(16.)
             .gap(12.)
             .center_y()
             .child(heading(c, &format!("Skills  {count}")))
-            .child(rune::el().grow(1.))
-            .child(
-                row()
-                    .w(220.)
-                    .h(30.)
-                    .px(10.)
-                    .center_y()
-                    .gap(7.)
-                    .radius(c.round(8.))
-                    .border(1., if edit.focused { c.signal } else { c.line })
-                    .child(Icon::Search.draw(13., c.muted))
-                    .child(
-                        text_input(edit, LABEL)
-                            .key("skill-filter")
-                            .label("Search skills")
-                            .placeholder("Search skills", c.muted)
-                            .single_line()
-                            .color(c.text)
-                            .grow(1.)
-                            .shrink()
-                            .min_w(0.)
-                            .on_edit(|s: &mut Self| &mut s.abilities.filter),
-                    ),
-            )
+            .child(self.finder("Search skills"))
     }
 
     fn skill_line(&self, skill: &Skill) -> El {
@@ -601,35 +740,18 @@ impl Studio {
             .gap(12.)
             .px(16.)
             .py(9.)
-            .child(
-                col()
-                    .grow(1.)
-                    .shrink()
-                    .min_w(0.)
-                    .gap(3.)
-                    .child(
-                        row()
-                            .center_y()
-                            .gap(8.)
-                            .child(
-                                text(skill.shown().to_owned())
-                                    .font(TITLE)
-                                    .color(c.text)
-                                    .min_w(0.)
-                                    .shrink()
-                                    .truncate(),
-                            )
-                            .child(suggest::origin_badge(skill.origin, false, c)),
-                    )
-                    .child(
-                        text(skill.detail.lines().next().unwrap_or_default().to_owned())
-                            .font(CAPTION)
-                            .color(c.muted)
-                            .truncate(),
-                    ),
-            )
+            .child(self.skill_info(skill))
+            .children(skill.path.as_ref().map(|path| {
+                crate::controls::small(
+                    format!("manage-skill-{}", skill.name),
+                    "Open in Skills",
+                    Icon::Edit,
+                    c,
+                    Action::Abilities(Input::Inspect(path.display().to_string())),
+                )
+            }))
             .child(outline(
-                format!("use-skill-{}", skill.name),
+                format!("insert-skill-{}", skill.name),
                 "Use",
                 c,
                 Action::Suggest(suggest::Input::Skill(skill.name.clone())),
@@ -640,18 +762,38 @@ impl Studio {
             )
     }
 
-    fn learned_line(&self) -> El {
+    fn skill_info(&self, skill: &Skill) -> El {
         let c = self.data.colors;
-        section(
-            c,
-            "CozyCode's own",
-            [jump(
-                "learned-skills",
-                "Learned in this project",
-                "Short instructions the local model wrote from your conversations here. You review each one.",
-                c,
-                Action::Show(Panel::Skills),
-            )],
-        )
+        let source = self
+            .known_abilities(&self.abilities_provider())
+            .and_then(|a| a.sources.get(&skill.name));
+        col()
+            .grow(1.)
+            .shrink()
+            .min_w(0.)
+            .gap(3.)
+            .child(
+                row()
+                    .center_y()
+                    .gap(8.)
+                    .child(
+                        text(skill.shown().to_owned())
+                            .font(TITLE)
+                            .color(c.text)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate(),
+                    )
+                    .child(source.map_or_else(
+                        || suggest::origin_badge(skill.origin, false, c),
+                        |name| tag(name, c.muted, c),
+                    )),
+            )
+            .child(
+                text(skill.detail.lines().next().unwrap_or_default().to_owned())
+                    .font(CAPTION)
+                    .color(c.muted)
+                    .truncate(),
+            )
     }
 }

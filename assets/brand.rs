@@ -21,7 +21,7 @@ fn steam() -> &'static Image {
     })
 }
 
-fn vapor(dark: bool, animate: bool) -> El {
+fn vapor(height: f32, dark: bool, animate: bool, key: &'static str) -> El {
     static STILL: OnceLock<Pixels> = OnceLock::new();
     let pixels = if animate {
         steam().pixels()
@@ -39,12 +39,18 @@ fn vapor(dark: bool, animate: bool) -> El {
     };
     // The coffee is centered at x=107 in icon.svg's 256-unit view box.
     // The handle sits to its right. Let the mist fade out above the foam.
-    el().key("cup-steam")
-        .w(24.)
-        .h(16.)
-        .pin(Some(0.5), Some(-7.), None, None)
+    let scale = height / 30.;
+    el().key(key)
+        .w(24. * scale)
+        .h(16. * scale)
+        .pin(Some(0.5 * scale), Some(-7. * scale), None, None)
         .pixels(pixels)
         .pixels_tint(tint)
+}
+
+/// The new thread uses the same image clock and rim alignment as the header.
+pub fn steaming_cup(key: &'static str, height: f32, dark: bool, animate: bool) -> El {
+    porcelain(height).child(vapor(height, dark, animate, key))
 }
 
 /// The desktop sidebar and phone thread list share this header.
@@ -57,7 +63,7 @@ pub fn brand(color: Color, dark: bool, animate: bool) -> El {
         .center_y()
         .gap(HEIGHT * 0.08)
         .label_static("CozyCode")
-        .child(porcelain(HEIGHT).child(vapor(dark, animate)))
+        .child(steaming_cup("cup-steam", HEIGHT, dark, animate))
         .child(
             el().h(HEIGHT * 0.8)
                 .w(HEIGHT * 2.8)

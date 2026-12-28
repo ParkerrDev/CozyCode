@@ -349,6 +349,64 @@ mod removal_tests {
     }
 
     #[test]
+    fn undo_delete_recovers_the_same_message_once_and_rejects_later_sends() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let s = workspace(&dir)?;
+        s.run(1, "first", &RUN, |_| {})?;
+        let title = s.thread_by_id(1)?.title;
+        let deletion = s.delete_message(1, 1, 0, None)?;
+        ensure!(s.thread_by_id(1)?.title == "New thread");
+        s.undo_delete(&deletion)?;
+        ensure!(s.thread_by_id(1)?.title == title);
+        ensure!(s.turn_anchors(1)? == [1]);
+        ensure!(s.undo_delete(&deletion).is_err());
+        let lost = s.delete_message(1, 2, 0, None)?;
+        s.run(1, "later", &RUN, |_| {})?;
+        ensure!(s.undo_delete(&lost).is_err());
+        ensure!(s.messages(1)?.iter().all(|m| m.id != 2));
+        Ok(())
+    }
+
+    #[test]
+    fn undo_delete_restores_an_entire_version_and_its_arrows() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let s = workspace(&dir)?;
+        s.run(1, "first", &RUN, |_| {})?;
+        let second = resend(&s, 1, "second")?;
+        let third = resend(&s, second, "third")?;
+        s.select_prompt_version(1, third, 1)?;
+        s.run(1, "follow up", &RUN, |_| {})?;
+        let original = s.messages(1)?;
+        let end = original.last().context("last")?.id;
+        let deletion = s.delete_message(1, 1, 0, Some(end))?;
+        ensure!(s.turn_anchors(1)? == [second]);
+        s.undo_delete(&deletion)?;
+        ensure!(
+            s.messages(1)?
+                .iter()
+                .map(|m| m.id)
+                .eq(original.iter().map(|m| m.id))
+        );
+        let versions = s.prompt_versions(1)?;
+        ensure!(
+            versions
+                .get(&1)
+                .is_some_and(|v| v.total == 3 && v.next == Some(second))
+        );
+        s.select_prompt_version(1, 1, third)?;
+        let end = s.messages(1)?.last().context("last")?.id;
+        let deletion = s.delete_message(1, third, 0, Some(end))?;
+        s.undo_delete(&deletion)?;
+        ensure!(s.turn_anchors(1)? == [third]);
+        ensure!(
+            s.prompt_versions(1)?
+                .get(&third)
+                .is_some_and(|v| v.previous == Some(second))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn deleting_original_version_preserves_other_siblings() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let s = workspace(&dir)?;
@@ -400,6 +458,100 @@ mod removal_tests {
         ensure!(s.undo_send(1, "old").is_err() && !s.inspect(1)?.stopping);
         let (draft, _, _) = s.undo_send(1, &turn)?;
         ensure!(job.join().is_ok() && draft == "withdraw" && s.turn_anchors(1)? == [1]);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    use super::tests::{RUN, workspace};
+    use crate::Store;
+    use anyhow::{Context, Result, ensure};
+
+    #[test]
+    fn attachment_only_edits_follow_undo_redo_and_new_paths() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = workspace(&dir)?;
+        let first = store.stage_bytes("before.txt", b"first")?;
+        let second = store.stage_bytes("after.txt", b"second")?;
+        store.run_with_files(
+            1,
+            ("read", std::slice::from_ref(&first)),
+            &RUN,
+            (|_| {}, |_| {}),
+        )?;
+        let original = store.attachments(1)?.first().context("original")?.id;
+        let target = store.delivery_target(1, "Echo")?;
+        store.revise_prompt(1, 0, "read", std::slice::from_ref(&second))?;
+        ensure!(store.delivery_target(1, "Echo")? != target);
+        ensure!(store.revise_prompt(1, 0, "stale", &[]).is_err());
+        ensure!(store.attachment_content(original).is_err());
+        let store = Store::at(dir.path())?;
+        let selected = |version| -> Result<_> { Ok(store.prepare_edit(1, 1, version, "read")?.2) };
+        ensure!(selected(1)? == std::slice::from_ref(&second));
+        store.revise_prompt(1, 1, "without files", &[])?;
+        ensure!(selected(2)?.is_empty());
+        ensure!(store.revision(1, 2, 1)?.files == ["after.txt"]);
+        ensure!(store.revision(1, 2, 2)?.files == ["before.txt"]);
+        store.undo(1)?;
+        ensure!(selected(3)? == std::slice::from_ref(&second));
+        store.undo(1)?;
+        ensure!(selected(4)? == std::slice::from_ref(&first));
+        ensure!(store.attachment_content(original)? == b"first");
+        store.redo(1, Some(4))?;
+        ensure!(selected(5)? == std::slice::from_ref(&second));
+        store.redo(1, Some(5))?;
+        ensure!(selected(6)?.is_empty());
+        store.undo(1)?;
+        store.undo(1)?;
+        store.edit(1, "changed")?;
+        ensure!(store.redo(1, None).is_err() && second.content(&store).is_err());
+        ensure!(selected(9)? == [first]);
+        store.delete_thread(1)?;
+        Ok(())
+    }
+
+    #[test]
+    fn missing_edited_file_rolls_back_text_files_and_history() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = workspace(&dir)?;
+        let original = store.stage_bytes("one", b"first")?;
+        store.run_with_files(1, ("initial", &[original]), &RUN, (|_| {}, |_| {}))?;
+        let a = store.stage_bytes("two", b"next")?;
+        let b = store.stage_bytes("three", b"gone")?;
+        store.discard_file(&b)?;
+        ensure!(
+            store
+                .revise_prompt(1, 0, "update", &[a.clone(), b])
+                .is_err()
+        );
+        ensure!(store.revisions(1)?.is_empty() && a.content(&store)? == b"next");
+        let (_, text, files, _) = store.prepare_edit(1, 1, 0, "initial")?;
+        ensure!(text == "initial" && files.first().context("file")?.name == "one");
+        ensure!(store.revise_prompt(2, 0, "reply", &[a]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn active_older_client_defers_file_history_only() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = workspace(&dir)?;
+        store.run(1, "initial", &RUN, |_| {})?;
+        let db = store.writer()?;
+        db.execute_batch("DROP VIEW current_attachments; DROP TABLE file_edits;")?;
+        let window = crate::session::Session::reserve(&store, crate::session::Client::Desktop)?;
+        let app = Store::at(dir.path())?;
+        app.edit(1, "text change")?;
+        let file = app.stage_bytes("log", b"data")?;
+        ensure!(
+            app.revise_prompt(1, 1, "edit", std::slice::from_ref(&file))
+                .is_err()
+        );
+        ensure!(app.prepare_edit(1, 1, 1, "edited")?.2.is_empty());
+        drop(window);
+        let upgraded = Store::at(dir.path())?;
+        upgraded.revise_prompt(1, 1, "edit", &[file])?;
+        ensure!(upgraded.attachments(1)?.len() == 1);
         Ok(())
     }
 }

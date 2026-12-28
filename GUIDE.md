@@ -138,12 +138,18 @@ last compatible model reported by the source and Codex reasoning effort when
 available. Repeat imports keep your CozyCode edits. For OpenCode, check existing
 connections or copy the login command, finish in your terminal and check again.
 
-Open **Prompts** or press **Ctrl+K** and choose [Organize threads](desktop/organize.png).
+Ask “Organize my threads by project” or choose **More** (three dots) in the left sidebar,
+then [Organize threads](desktop/organize.png). **Prompts** and **Ctrl+K** also offer it.
 It creates a separate thread with an unsent [`$organize-threads` draft](skills/organize-threads/SKILL.md).
 Edit the request below the skill name and choose a provider, model and
 effort in the composer. Closing the app or switching threads keeps the draft.
 Removing the leading skill name turns it into an ordinary message. You can
 also type `/organize-threads` or `$organize-threads` in any prompt.
+
+Project icons come from local checkouts. Threads follow the project icon
+unless you picked a thread icon. Dark silhouettes turn white on a dark
+sidebar. Projects without artwork show initials. Ask to fix a missing icon
+on its own to keep titles, groups and assignments unchanged.
 
 When you press **Send**, the selected provider receives your request and
 batches of up to 32 conversations across projects. Each entry includes
@@ -196,7 +202,7 @@ the agent keeps working. **Merge with** creates a third thread containing
 both saved transcripts. Both threads must use the same project and working
 folder. Unsaved output continues in the original pane.
 
-The composer opens Actions, the prompt catalog and model scores in place.
+The composer opens Actions, the prompt catalog and the model picker in place.
 Type an exclamation mark in an empty draft to find an Action. A prompt that
 will run as an Action shows it before you send: the text takes the accent
 color, a bolt appears on its left and a line above says that it runs on this
@@ -216,12 +222,22 @@ A message goes as soon as you send it, on the desktop, in the terminal and on
 [iPhone](docs/phone-composer.md). If it cannot be saved or the conversation
 changed on another device, nothing is sent and your draft stays.
 
-While an agent works, **Enter** puts your message in line, up to eight per
-thread. **Send now** on a waiting message stops the agent and sends that one
-instead. **Ctrl+Shift+Enter** on the desktop and **Alt+G** in the terminal
-do it for what you just typed. **Escape** takes the newest one back. In the
-terminal, **Alt+Q** lists them, **Ctrl+Up/Down** moves one and **Alt+H** holds
-or releases them all. After a restart, waiting messages stay paused.
+While an agent works, **Enter** queues a follow-up. **Ctrl+Enter** sends
+your draft now, stopping the current reply and keeping what the agent wrote.
+With an empty prompt, the shortcut sends the first queued message. To pick
+a different one, click **Send now** on that message. **Escape** takes the
+newest one back. Each thread holds up to eight waiting messages.
+
+On desktop, **Settings > Chat > Follow-ups** lets you make **Send now** the
+default. Use **Ctrl+Enter** or **Ctrl+click** on the follow-up button to
+switch for one draft. When Enter adds a line, **Ctrl+Enter** uses the
+default and **Ctrl+Shift+Enter** switches it. The original **Ctrl+Shift+Enter**
+shortcut still sends immediately with the default settings. On Mac use
+**Command** in place of Ctrl.
+
+In the terminal, **Alt+G** sends now. **Alt+Q** lists waiting messages,
+**Ctrl+Up/Down** moves one and **Alt+H** holds or releases them all.
+After a restart, waiting messages stay paused.
 
 On desktop, choose a provider, account, model, effort or Fast mode while an
 agent works. **Queued** shows what the next turn will use. Messages already
@@ -263,18 +279,28 @@ composer is empty too. Pressing it again after you take a message back
 leaves the original reply running. To stop with a draft open, use **Stop**
 on desktop or **Ctrl+C** in the terminal.
 
-Sent to the wrong thread? On desktop, click **Undo last send** beside the
-latest reply, or **Stop and undo last send** on the running prompt. The draft
-returns in the same thread. If you already started a new draft, the withdrawn
-message waits in the paused queue. Nothing is sent automatically.
+Sent to the wrong thread? Use the undo arrow in the desktop thread toolbar.
+**Undo last send** removes your latest local prompt and its reply together.
+If the agent is still working, **Stop and undo last send** stops that turn first.
+The prompt returns to the composer. If another draft is open, the prompt
+waits in the paused queue. Nothing is sent automatically.
 
-To delete a saved message, hover over it, click the trash icon and confirm.
-Deleting a prompt version also removes its continuation and restores a sibling.
-The version arrows show only directions you can take. Deletion removes messages
-from the conversation and future context. Local history can retain copies.
+Hover over a saved message and click the trash icon to remove it immediately.
+Deleting a prompt version asks for confirmation because it removes the entire
+continuation and selects another version. **Undo delete** in the toolbar
+restores the last deletion in that thread until the conversation changes
+or the window closes. Dismissing the notice keeps undo available.
+Deleted messages leave the visible history and future context. Local history
+can retain copies.
 
 On the phone and in the terminal, **Rewind** opens a branch before the prompt.
 None of these actions recall data from a provider or undo file changes.
+
+After a completed reply, the desktop can offer a short follow-up from
+the local model. Type three characters to match a recent short prompt in
+this thread, even if the model is offline. Press Tab or click the suggestion
+to insert it for editing. Escape hides it. Turn both off under **Settings >
+Chat > Prompt suggestions**. Suggestions never send a message on their own.
 
 Choose **Stash** above the composer or press Ctrl+S (Cmd+S on Mac) to
 save a prompt with the project. With an empty composer the shortcut opens
@@ -300,14 +326,15 @@ the phone the same button opens a full-screen page.
 
 Start a message with `/goal` and say what is to be done. CozyCode sends the
 thread on, turn after turn, until the agent says the goal is reached. Limits
-and errors make it wait longer each time, and it goes on after a restart. The
-strip above the prompt lets you allow pauses or let the agent give up.
+and errors make it wait longer each time, and it goes on after a restart.
+Open **Goal options** (the sliders above the prompt) to change **Can pause**
+or **Can give up**. These choices also become the defaults for new goals.
 **Stop** always pauses the goal, even with **Can pause** off. It stays
 paused across restarts until you select **Resume goal** or run
 `cozycode goal THREAD resume`.
-**End goal** stops future turns. Run `cozycode goal THREAD` to read the goal.
+**End goal** in that menu stops future turns. Run `cozycode goal THREAD` to read the goal.
 
-Turn on **Agent can edit** above the prompt to let that thread's agent revise
+Turn on **Can edit goal** in **Goal options** to let that thread's agent revise
 the active goal with the `goal` tool. The revision keeps the turn count,
 start time and rules. The agent cannot grant itself permission. Editing
 starts off for each new goal. In a terminal use `cozycode goal THREAD allow editing`
@@ -401,13 +428,16 @@ sync on demand. The updater checks the signature and verifies the package
 for your platform before unpacking.
 
 Standalone builds check for releases at startup and every four hours. Turn
-**Automatic update checks** off in **Settings > Maintenance**, or check by
-hand in **Settings > About** or with the download button at the bottom of
-the sidebar. That button is always there. It fills in when an update is
-ready to get. Hover it for the release notes. The first click downloads the
-matching Linux x86_64 or macOS arm64 package and shows progress. GitHub
-releases use immutable assets verified by GitHub CLI. The second click asks before it
-runs the installer and restarts CozyCode. A failed step says why and offers a retry.
+**Automatic update checks** off in **Settings > Maintenance**, or check
+manually in **Settings > About**. The sidebar shows spinning arrows during
+a check and hides the button when the app is up to date.
+
+A download arrow with a dot means an update is available. Hover or focus
+the button to read any release notes. Click to download the Linux x86_64
+or macOS arm64 package and follow the progress ring. GitHub releases use
+immutable assets verified by GitHub CLI. A checkmark on the restart arrow
+means the package is ready. Click to review the restart prompt. If a step
+fails, click the button to retry.
 
 The target beside a thread title means it has an active goal, including
 between turns. It disappears when the goal pauses, gets blocked or finishes.
@@ -476,7 +506,7 @@ for later** on the desktop to add a project draft for your next sync.
 | Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | Ctrl+Alt+arrow keys |
 | Reset split sizes | Ctrl+0 | Alt+0 |
 | Pass the thread to another provider | Pick it in the model picker | Ctrl+L |
-| Send now, even while the agent works | Ctrl+Shift+Enter | Alt+G |
+| Send now, even while the agent works | Ctrl+Enter, or Ctrl+Shift+Enter when Enter adds a line | Alt+G |
 | Inspect usage windows and resets | Open the provider menu | Alt+S |
 | Review and restore a file | Project changes or Conversation history, then File history | Alt+V |
 | Search projects, threads and messages | Ctrl+Shift+F or Search in the sidebar | Ctrl+K |
@@ -495,6 +525,12 @@ for later** on the desktop to add a project draft for your next sync.
 Press Ctrl+V to paste an image, or files copied in a file manager, into the
 prompt. You can also drop files on a pane. A dropped folder is named in the
 prompt instead. An image over 10 MiB is made smaller.
+
+On desktop, click the pencil on a sent or queued prompt. Use the paperclip,
+paste, or drop images and files directly on the editor. Click a filename to
+preview it or **×** to remove it. **Save** keeps your changes without starting
+a new turn. **Send** uses the files shown in the edit. **Cancel** leaves the
+original alone. The separate draft below stays put.
 
 Click an image to enlarge it, and use the arrow keys for the others. Ctrl+C
 copies the enlarged one. Right click any image to copy it, save it or attach it
@@ -617,7 +653,7 @@ for that project. Older and imported projects record each folder on first use.
 Each sent prompt and each revision of a user message enters the searchable
 catalog. Identical text moves to the front. Use the pencil on either side
 of a conversation to edit, then Ctrl+Enter to save. Undo restores the
-previous text. Editing never runs a tool. The next turn can include up
+previous text and attachments. Saving an edit never runs a tool. The next turn can include up
 to 32 recent messages, 32,768 characters per message and 96 KiB of
 formatted history overall. Reuse an older prompt to bring it back into
 context. In the terminal, press Ctrl+F and type to filter. For large
@@ -677,8 +713,11 @@ in **Settings > Keybindings**. Then select text and press **Ctrl+Shift+E** or
 
 While an agent works, each of its messages stands on its own with the tool
 calls it made below, in the order they came. Several calls share one line that
-opens. When the turn ends, only the answer stays: click **Worked for** above it
-to see the rest. A turn that you stopped stays open until your next message.
+opens. Click **Worked for** above a completed answer to see earlier steps.
+If you interrupt with **Send now**, the partial reply and tool groups stay
+above your follow-up. Click **You stopped** to fold or reopen them. The eight
+most recent interrupted or failed turns on each page open by default.
+Consecutive short prompts sit together and keep their own message controls.
 
 Each call opens to the command and its output, or the changed lines, where the client sends
 them. This text is shortened, stays in this computer's store and is never sent
@@ -936,10 +975,10 @@ MCP server hands the next request to a replaced executable. Other providers
 and external servers with an unchanged launch configuration can keep their
 existing connection until the next turn.
 
-Skills, MCP servers and rules are the same for every agent on every computer
-you enroll in the sync. **Settings > Skills & MCP** says when it last ran and
-runs it, and so does `cozycode sync now`. A switch there starts MCP servers when
-an agent first uses them, or all of them with every agent. See
+**Settings > Skills & MCP > Sync** has separate controls for sharing on this
+computer and syncing trusted manifests with enrolled computers. Use
+`cozycode sync library` for a local refresh or `cozycode sync now` for the
+hub. You can also start MCP servers on first use. See
 [the integrations](integrations/README.md).
 
 The stock Grok profile uses the stdio agent for conversation turns.
@@ -1066,26 +1105,14 @@ lean launch.
 
 ### Compare and choose models
 
-**Model scores** in the sidebar opens
-[artificialanalysis.ai](https://artificialanalysis.ai/) and
-[slopalytics.com](https://slopalytics.com/) themselves, drawn in the page by
-the Chromium, Chrome, Brave or Edge on this computer. It has a profile of its
-own, and CozyCode reads nothing out of a page. Set `OMARCHYCODE_WEB` to use
-another browser, or to `off` for CozyCode's own charts.
-
-From the composer the same button opens a small chart: the Intelligence Index
-with the site's colors, names and controls, or the Slopalytics scatter. The
-numbers come from the snapshot Slopalytics publishes, read without a key at
-most every six hours, and show their date.
-[Hugging Face](https://huggingface.co/inference/models) adds provider prices,
-speed and context for open models. Every number names its source, and one a
-source leaves out reads **not reported**. See
-[model sources](docs/model-rankings.md#model-sources).
+Choose the model beside Send, then **Advanced**. CozyCode uses the snapshot
+published by Slopalytics for preset suggestions, fallback ordering and
+automatic selection. The desktop refreshes cached results after six hours.
 
 The picker shows the published Intelligence Index next to each measured
 effort. A model without a known default shows its highest measured score
 in the model list. Hover for the effort and source. Missing or ambiguous
-measurements stay blank or show `n/a`. In [Plans](docs/model-rankings.md),
+measurements stay blank or show `n/a`. Under **Settings > Usage > Cost > [Your plans](docs/model-rankings.md)**,
 **Intelligence** compares each account's best measured model and effort.
 **T3 usage** shows the estimated API cost in the saved report. Select
 **Net value > Set fee** and enter your monthly price after credits to
@@ -1252,7 +1279,224 @@ It needs that window signed in once. When it is not, the thread says so and
 shows **Sign in**, which brings the window to you, waits, and puts it back.
 Meanwhile your message goes to the next account in the fallback order.
 
+## Model context
+
+For the active thread, open **More** (three dots) at the bottom of the
+sidebar and choose **Model context**.
+For a different open pane, right-click its thread in the sidebar and choose
+**Model context**. With the sidebar hidden, find **Model context** in the
+command palette (Ctrl+K). Choose a section to read it. **Read** formats
+Markdown, **Raw** preserves the local text and **Token IDs** pairs each
+local token number with its decoded text or partial UTF-8 bytes. Use the
+back arrow to return to your search results.
+
+| Tab | What it answers |
+| --- | --- |
+| Latest | What did CozyCode prepare for the last visible turn? A compatible ActionShell session can also show the opening system prompt, prior messages and tool definitions. |
+| Preview | What would CozyCode assemble from the current draft? Preview leaves tasks, history, goals and inbox receipts alone. A new thread shows only its draft. Attachments, live observations, provider routing and resumed history can change the actual request. |
+| Sources | What local instructions, skills, MCP servers, tool schemas and actions are available? A listing is no evidence that a provider loaded it. |
+| Thread | Skip history on the next send or clear this thread’s snapshot. |
+
+Open **Settings > Model context** to edit **Instructions** or **Memory**.
+**Sharing** controls capture, environment awareness, shell history and shared
+learning across this device. Historical requests stay unchanged.
+
+The library looks for personal and project instructions, including nested
+`AGENTS.md` and `CLAUDE.md`, harness profiles, installed skills and local
+plugin skills. It groups links to the same file and shows the destination
+before saving. Updates affect future reads. A running provider may need
+a fresh session to reload a file. Package updates can replace bundled skills.
+Edit synced copies on their owning machine.
+
+**Shared rules** is the full `AGENTS.md` linked into multiple harnesses.
+**Lightweight rules** is the short `AGENTS.md` for ActionShell and Imp.
+These are display names. The underlying files keep their original names.
+
+Open **Settings > Skills & MCP**. Choose **Sync > Share across agents** once
+on this computer. Edit a linked skill once and every link reads the same file.
+The local refresh fills missing links and translates compatible MCP commands
+for installed clients. On enrolled computers the sync timer repeats it.
+**Refresh** applies local changes immediately. Turning sharing off pauses the
+extra local refresh and leaves current links and registrations in place.
+
+The switches on the shared lists control future Codex, Claude and OpenCode
+chats in one click. **Mixed** means some are off. Click it to enable all three.
+Use **Overrides** for a single provider's MCP settings.
+
+| Tab | What you can do |
+| --- | --- |
+| Skills | Search names, paths and contents. Select a skill to compare sources or edit its file. |
+| MCP | Search registrations across agents, manage extensions or open Overrides. |
+| By agent | See the skills each provider finds, change available switches or insert a skill in the draft. |
+| Learned | Review proposals and undo revisions for the active project. |
+| Sync | Check sync status, run a sync and change when servers start. |
+
+To remove a skill or MCP server, click the trash icon on its row, then
+**Remove from all agents**. Review the names before confirming. This applies
+to matching user installations on this device. Project settings, managed
+files and other devices stay separate.
+
+- **Skills** unlinks shared sources and renames directly installed
+  instructions to `SKILL.md.disabled`. To change just one installation,
+  review its path and choose **Remove link** or **Delete file** instead.
+  Deleting the source file affects everyone who links to it.
+- **MCP** opens on **All agents**. Removing a name clears its registrations
+  across the listed clients and accounts. The program stays installed.
+  Use **Overrides** to remove one registration or manage a project override.
+
+Use the store icon to browse new skills and MCP servers.
+CozyCode records local sync exclusions in
+`~/.local/share/agent-sync/excluded` so the next sync skips removed
+registrations. Other machines keep their own installations.
+
+**Settings > Model context > Memory** lets you add or edit a preference or a piece of
+knowledge when shared learning is on. To delete one, clear its text
+and choose **Remove entry**. Changes apply across participating harnesses
+on this device. They leave past snapshots intact.
+
+The scan skips dependency and build folders and ignores links outside
+project roots during project discovery. It reads up to 30,000 paths per
+tree, 1,024 files, 1 MiB per file and 12 MiB total. A stale save leaves
+the editor open so you can copy your draft before refreshing.
+
+The number at the top adds up the local **o200k_base** tokens for each
+section separately. Words are split on whitespace. Section boundaries,
+provider templates, cached context, image processing and model vocabulary
+affect the provider total. CozyCode shows its first reported input count
+separately when available. A provider can add its own instructions and
+tools or retain a private conversation. CozyCode cannot show that private
+state, hidden reasoning, or every later tool round. A local action can run
+without sending anything to a model.
+
+Input snapshots are on by default. Each thread keeps up to one snapshot
+in its local scratch folder as `.cozycode-input.json`. This file can
+contain private conversation text. Processes with access to your account
+can read it. It expires with thread scratch storage. **Clear snapshot**
+removes the local copy. Disabling capture stops future writes. Neither
+action deletes chat history or copies already held by a provider. Captures
+can be absent for older turns, large requests or protected text. Only
+requests made after updating can include a snapshot.
+
+On narrow panes the task summary and stash share a row. Open the bookmark
+to restore a draft without changing the task list.
+
+## Agent awareness and shell history
+
+Open **Agents' chat** from the sidebar. **Agents aware** gives agents a
+fresh summary when a turn starts. They see other active threads, tasks,
+same-project edits, builds and resource use. Linux measures processes
+by thread and reports CPU load, available memory and working disk space.
+When no process can be attributed, the provider's active tool names
+can still identify a build. On macOS the summary uses load averages,
+free and inactive pages, and working disk space.
+
+Full-access parent threads also get recent process crashes and a short
+inventory of tools, enabled MCP servers, skills and ActionShell actions.
+Crash summaries use the last day of recorded incidents and, on Linux,
+the current user's systemd crash records. They omit logs and stack traces.
+The inventory reads local configuration and excludes disabled entries.
+An MCP server can be configured and still be offline. Check the provider's
+live tools before relying on it.
+
+**Shell history** is a separate opt-in. Use the switch in Agents' chat or
+run `cozycode shell-history on`. Run `cozycode shell-history` to check
+both switches or `cozycode shell-history off` to stop sharing. This works
+for Computer and Sudo access with agent control and awareness enabled.
+Project-only and delegated threads do not receive the personal inventory,
+crash list or shell summaries. Enabled summaries can reach remote models
+and persist in provider sessions. Turning sharing off affects future reads.
+
+Each turn gets up to six distinct command summaries. For example, a failed
+release build can appear as `cargo build (release) (atuin) here 2 min ago exit 1`.
+The reader keeps recognized program names, common operations and Cargo
+release mode. It discards argument values, paths, assignments, leading-space
+commands and compound shell expressions. History is never executed, imported
+into CozyCode's database or added to shared memory by the reader.
+
+- Atuin uses the local read-only SQLite database, limited to completed,
+  undeleted entries from the current user and host within 24 hours. It
+  recognizes the [Atuin configuration](https://docs.atuin.sh/18.22/configuration/config/)
+  `db_path` and XDG directories. A project match uses the recorded working folder.
+- Bash and Zsh use the last 64 KiB of recently modified history files.
+  Timestamped commands expire after 24 hours. Untimed entries are labeled
+  with unknown time and can be older. Commands still in shell memory appear
+  after the shell writes them. Defaults are `~/.bash_history` and
+  `~/.zsh_history`. Exported `HISTFILE` and `ZDOTDIR` are respected.
+- Set absolute paths in `COZYCODE_ATUIN_DB`, `COZYCODE_BASH_HISTORY` or
+  `COZYCODE_ZSH_HISTORY` in the app's environment for other locations.
+
+| Refresh during a turn | CozyCode MCP | Inside a thread |
+| --- | --- | --- |
+| Threads, load, disk and crashes | `around()` | `cozycode around` |
+| Up to 24 command summaries | `around(view=history)` | `cozycode around history` |
+| Available names | `around(view=capabilities)` | `cozycode around capabilities` |
+
+CozyCode supplies context to MCP providers and ActionShell on fresh and
+resumed turns. Enabling shell history also opts plain command providers
+into the briefing. Their input normally stays unchanged.
+
+## Shared memory and self-improvement
+
+Run `cozycode learning on` to share a small personal profile and machine
+notes across providers in this workspace. This is opt-in. Those notes
+can reach any provider you select for an eligible thread, including
+remote models. Keep secrets and project-specific information out.
+Use `cozycode learning status` for the last background review and
+`cozycode learning off` to stop injecting and reviewing. Turning it off
+clears the review queue and preserves ActionShell's own files and settings.
+
+The [Hermes memory limits](https://hermesagent.com/docs/user-guide/features/memory)
+apply to the two stores. `USER.md` holds 1,375 characters of preferences.
+`MEMORY.md` holds 2,200 characters of durable machine facts. The default
+folder is `~/.local/share/actionshell/memories`. Both ActionShell and
+CozyCode use Action Shell Engine to lock, check and update these files.
+CozyCode takes a snapshot when it builds each request. ActionShell uses
+its own session snapshot. A later change never rewrites a sent message.
+
+- Ask the agent to remember a general preference, or use
+  `cozycode learning memory add user "I prefer metric distances."`.
+- Inspect the live entries with `cozycode learning memory` or `bs memory`.
+- The MCP tool `memory` accepts newline-separated changes in one store.
+  Use `patch user OLD => NEW` to shorten an entry and `remove user OLD`
+  to drop it. A batch can make room and add a fact together. An ambiguous
+  patch or overflowing batch leaves the store intact.
+- `cozycode learning notices brief` shows a small row on a change.
+  Choose `verbose` for expandable detail or `quiet` to hide notices.
+  Verbose details become part of thread activity.
+
+### Background review
+
+The host counts eligible successful turns separately per thread. It checks
+memory after ten turns or an explicit reminder. It checks procedures after
+ten model requests, using tool count plus one when request telemetry is
+missing. It ignores side threads, project-restricted sessions, attachments
+and requests carrying initial repository alerts. Agent access must be on.
+
+The reviewer runs separately on the machine hosting the turn. It reads
+up to ten short exchanges and the applicable guidance through the local
+model service at `127.0.0.1:8082/v1`. It receives no tools, attachments
+or raw activity logs. It must cite the user's words to propose one change.
+Empty reviews leave the chat quiet. If the model is unavailable, ordinary
+replies and manual memory edits continue. Use `COZYCODE_REVIEW=off` to
+skip background inference while keeping the memory tool.
+
+New facts can be saved automatically. Background changes that would remove
+or rewrite a fact wait in `cozycode learning pending`. Use
+`cozycode learning approve N` or `cozycode learning reject N` for one item.
+Foreground memory edits take effect immediately.
+
+CozyCode can maintain up to eight short procedures with the `cozy-` prefix
+in ActionShell's skills folder. Each fits in 2,400 bytes, including its
+header. The reviewer can revise a procedure it created only after reading
+the current version. A request matching the words in a skill name can load
+one short procedure. Use `cozycode learning memory skill NAME` for a specific
+one and `bs skills undo` to undo the latest ActionShell skill edit.
+Project skill proposals and verified Actions keep their own review controls.
+
 ## Shell permissions and project knowledge
+
+The [actions review](docs/actions-review.md) tracks what the terminal and
+desktop can reuse, where they differ and how to measure repeat requests.
 
 The Brainshell profile checks `bs --help` before negotiating protocol v1.
 An older shell keeps its original command. Once a task has started it is
@@ -1285,13 +1529,21 @@ it is busy, CozyCode waits and retries while the action plan stays the same.
 It never retries a multi-step action automatically.
 
 The desktop composer waits for a pause in typing before updating the
-action preview. Run needs a match for the current text. If a shared or
-reviewed project action fails, CozyCode sends the request, action name,
-title and a short error to the thread’s model. The model can help with
-the request and judge whether the action fit. A mismatch sends those
-exact words to the model next time. Project matches stay scoped to
-their project. An uncertain answer leaves the match alone. Successful
-local actions make no model call.
+action preview. Run needs a match for the current text. Past use alone
+cannot turn “put the button in settings” into a TV command. “Put the
+show on my TV” includes a destination. “Play Silicon Valley” can run
+directly if ActionShell recognizes the title from earlier playback.
+Otherwise the agent receives it as a normal request.
+
+If a shared or reviewed project action fails, the original request goes
+to the same thread’s model. **Action review** in Model context shows the
+action name, title and short error separately. The agent checks whether
+the action fit. If it misunderstood you, the agent should do what you
+originally asked in that turn and leave the unrelated action alone.
+With learning enabled, a mismatch blocks that action for those exact
+words next time. Project matches stay scoped to their project. An
+uncertain answer leaves the match alone. Successful local actions make
+no model call.
 
 Use **Stop learning** in Actions to end the checks. Run is always separate.
 
@@ -1483,6 +1735,14 @@ python3 -B tests/terminal.py target/quiet/debug/omarchycode --paint-only
 ```
 
 For the Apple Silicon package, see [Mac installation](docs/apple.md).
+
+## Steward and merged projects
+
+On Linux, open **More > Storage > Screen time and cleanup**. Steward shows today's most used apps and up to five large cleanup suggestions with risk and age. **Ask about cleanup** opens an unsent draft. Reviewing suggestions leaves your files in place.
+
+Use `cozycode tool steward help` for all commands, including the recorder, disk reports and agent inventory. See [setup](integrations/README.md#steward-on-linux).
+
+Run `cozycode tool repos` to check [which projects moved into CozyCode](docs/merged-projects.md) and which checkouts have local work or active links.
 
 ## Verify
 

@@ -1,6 +1,10 @@
 //! Changing a message where it stands. The bubble itself takes the typing, so
 //! the conversation around it stays in view.
 
+mod files;
+#[cfg(test)]
+mod tests;
+
 use crate::{
     Action, Change, Done, Studio,
     controls::{CAPTION, Icon, LABEL, button, tool},
@@ -22,6 +26,8 @@ pub enum What {
 #[derive(Clone, Copy)]
 pub enum Input {
     Open(i64, i64),
+    Attach,
+    Remove(usize),
     Save,
     Cancel,
     Select(i64, i64, i64),
@@ -35,6 +41,7 @@ pub struct InPlace {
     pub what: What,
     pub text: TextEdit,
     first: String,
+    pub files: files::Files,
     earlier: Option<omarchycode::Revision>,
     saving: bool,
     // A queued send authorizes the destination shown when editing began.
@@ -43,7 +50,21 @@ pub struct InPlace {
 
 impl InPlace {
     fn unsaved(&self) -> bool {
-        self.text.text != self.first
+        crate::references::markdown(&self.text) != self.first
+            || self.files.changed()
+            || self.files.loading()
+    }
+
+    fn ready(&self) -> bool {
+        !self.saving && !self.files.loading() && self.earlier.is_none()
+    }
+
+    fn body(&self) -> String {
+        if self.text.text.trim().is_empty() && !self.files.selected.is_empty() {
+            "Review the attached files.".into()
+        } else {
+            crate::references::markdown(&self.text)
+        }
     }
 }
 
@@ -58,22 +79,29 @@ impl Studio {
         self.inplace.as_ref().is_some_and(|e| e.text.focused)
     }
 
-    pub fn edit_in_place(&mut self, what: What, body: String, tx: &mut Tx) {
+    pub fn edit_in_place(
+        &mut self,
+        what: What,
+        body: String,
+        files: Vec<omarchycode::DraftFile>,
+        tx: &mut Tx,
+    ) {
         if self
             .inplace
             .as_ref()
-            .is_some_and(|e| e.what != what && e.unsaved())
+            .is_some_and(|e| e.saving || e.unsaved())
         {
             self.note = Some("Save or cancel the message you are changing first.".into());
             return;
         }
-        let mut draft = TextEdit::new(body.clone());
+        let mut draft = files::editable(&body, &files);
         draft.set_caret(draft.text.len());
         draft.focused = true;
         self.inplace = Some(InPlace {
             what,
             text: draft,
             first: body,
+            files: files::Files::new(files),
             earlier: None,
             saving: false,
             destination: match what {
@@ -88,14 +116,13 @@ impl Studio {
     pub fn in_place_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
             Input::Open(id, version) => {
-                let body = self
-                    .message_by_id(id)
-                    .filter(|m| m.version == version)
-                    .map(|m| m.body.clone());
-                if let Some(body) = body {
-                    self.edit_in_place(What::Message(id, version), body, tx);
+                if let Some(m) = self.message_by_id(id).filter(|m| m.version == version) {
+                    let files = files::originals(m);
+                    self.edit_in_place(What::Message(id, version), m.body.clone(), files, tx);
                 }
             }
+            Input::Attach => self.pick_edit_files(tx),
+            Input::Remove(at) => self.remove_edit_file(at, tx),
             Input::Save => self.save_in_place(tx),
             Input::Cancel => self.leave_in_place(tx),
             Input::Again => self.send_in_place(tx),
@@ -121,27 +148,37 @@ impl Studio {
     }
 
     fn leave_in_place(&mut self, tx: &mut Tx) {
-        self.inplace = None;
+        if self.inplace.as_ref().is_some_and(|e| e.saving) {
+            return;
+        }
+        if let Some(edit) = self.inplace.take() {
+            self.discard_edit_files(edit.files.additions());
+        }
         self.focus_editor(tx);
     }
 
     fn save_in_place(&mut self, tx: &mut Tx) {
-        let Some(edit) = self.inplace.as_mut().filter(|e| !e.saving) else {
+        let Some(edit) = self.inplace.as_mut().filter(|e| e.ready()) else {
             return;
         };
         if !edit.unsaved() {
             return self.leave_in_place(tx);
         }
-        let draft = edit.text.text.clone();
+        let draft = edit.body();
         match edit.what {
             What::Message(id, version) => {
                 edit.saving = true;
-                self.write(Change::Revise(id, version, Some(draft)));
+                let change = if edit.files.changed() {
+                    Change::RevisePrompt(id, version, draft, edit.files.selected.clone())
+                } else {
+                    Change::Revise(id, version, Some(draft))
+                };
+                self.write(change);
             }
             What::Queued(thread, tag) => match self.save_queued(thread, tag, &draft) {
                 Ok(()) => {
                     self.note = None;
-                    self.leave_in_place(tx);
+                    self.finish_queue_edit(tx);
                 }
                 Err(error) => self.note = Some(error.to_string()),
             },
@@ -149,14 +186,14 @@ impl Studio {
     }
 
     fn send_in_place(&mut self, tx: &mut Tx) {
-        let Some(edit) = self.inplace.as_ref().filter(|e| !e.saving) else {
+        let Some(edit) = self.inplace.as_ref().filter(|e| e.ready()) else {
             return;
         };
         if let What::Queued(thread, tag) = edit.what {
-            let draft = edit.text.text.clone();
+            let draft = edit.body();
             let target = edit.destination.clone();
             match self.send_queued_edit(thread, tag, &draft, target.as_ref()) {
-                Ok(()) => self.leave_in_place(tx),
+                Ok(()) => self.finish_queue_edit(tx),
                 Err(error) => {
                     let current = self.queue_destination(thread).ok();
                     if let Some(edit) = &mut self.inplace {
@@ -186,9 +223,15 @@ impl Studio {
         let Some(message) = self.message_by_id(id).filter(|m| m.version == version) else {
             return false;
         };
-        self.edit_in_place(What::Message(id, version), message.body.clone(), tx);
+        self.edit_in_place(
+            What::Message(id, version),
+            message.body.clone(),
+            files::originals(message),
+            tx,
+        );
         if let Some(editor) = &mut self.inplace {
-            editor.text = TextEdit::new(input.prompt.clone());
+            editor.files.selected.clone_from(&input.files);
+            editor.text = files::editable(&input.prompt, &input.files);
             editor.text.set_caret(editor.text.text.len());
             editor.text.focused = true;
         }
@@ -197,7 +240,7 @@ impl Studio {
     }
 
     fn answer_again(&mut self) {
-        let Some(edit) = self.inplace.as_ref().filter(|e| !e.saving) else {
+        let Some(edit) = self.inplace.as_ref().filter(|e| e.ready()) else {
             return;
         };
         let What::Message(id, version) = edit.what else {
@@ -223,7 +266,8 @@ impl Studio {
             self.note = Some("Wait for this turn to finish before editing.".into());
             return;
         }
-        let draft = edit.text.text.clone();
+        let draft = edit.body();
+        let files = edit.files.changed().then(|| edit.files.selected.clone());
         self.activate(number);
         if self.active.queue.recovery_full() {
             self.note = Some("Review a paused message before sending.".into());
@@ -232,7 +276,7 @@ impl Studio {
         if let Some(edit) = &mut self.inplace {
             edit.saving = true;
         }
-        self.write(Change::Resend(thread, id, version, draft));
+        self.write(Change::Resend(thread, id, version, draft, files));
     }
 
     fn look_back(&mut self, depth: u32) {
@@ -344,14 +388,25 @@ impl Studio {
     fn editor_card(&self, edit: &InPlace, reply: bool) -> El {
         let c = self.data.colors;
         let body = if let Some(earlier) = &edit.earlier {
-            text(earlier.body.clone())
-                .font(self.message_style())
-                .color(c.muted)
-                .wrap_anywhere()
-                .selectable(true)
+            col()
                 .w_full()
+                .gap(6.)
+                .child(
+                    text(earlier.body.clone())
+                        .font(self.message_style())
+                        .color(c.muted)
+                        .wrap_anywhere()
+                        .selectable(true)
+                        .w_full(),
+                )
+                .children((!earlier.files.is_empty()).then(|| {
+                    text(earlier.files.join(" · "))
+                        .font(CAPTION)
+                        .color(c.muted)
+                        .wrap_anywhere()
+                }))
         } else {
-            text_input(&edit.text, self.message_style())
+            let field = text_input(&edit.text, self.message_style())
                 .key(FIELD)
                 .label("Message")
                 .placeholder("Message", c.muted)
@@ -360,16 +415,41 @@ impl Studio {
                 .w_full()
                 .on_edit_opt(|s: &mut Self| s.inplace.as_mut().map(|e| &mut e.text))
                 .on_input_key(move |s: &mut Self, ev, tx| s.in_place_key(ev, reply, tx))
+                .disabled(edit.saving);
+            if reply {
+                field
+            } else {
+                field
+                    .pill_style(move |id| crate::inline::chip(id, c))
+                    .on_input_paste(Self::paste_edit_files)
+            }
         };
-        col()
+        let card = col()
             .key("in-place-card")
             .min_w(0.)
             .shrink()
             .padding(12.)
             .gap(10.)
             .border(1., c.accent.alpha(0.55))
-            .child(body)
-            .child(self.editor_tools(edit, reply))
+            .child(body);
+        let card = if reply || edit.earlier.is_some() {
+            card
+        } else {
+            card.children(self.edit_file_list(edit))
+                .on_drop_files(Self::drop_edit_files)
+        };
+        card.child(self.editor_tools(edit, reply))
+    }
+
+    fn edit_clip(&self, edit: &InPlace) -> El {
+        tool(
+            "in-place-attach",
+            "Attach images or files",
+            Icon::Clip,
+            self.data.colors,
+            Action::InPlace(Input::Attach),
+        )
+        .disabled(edit.saving)
     }
 
     fn editor_tools(&self, edit: &InPlace, reply: bool) -> El {
@@ -387,12 +467,14 @@ impl Studio {
             .w_full()
             .center_y()
             .gap(4.)
+            .flex_wrap()
+            .children((!reply && edit.earlier.is_none()).then(|| self.edit_clip(edit)))
             .children(self.version_steps(edit))
             .child(el().grow(1.));
         if edit.earlier.is_some() {
             return bar.child(quiet("return", "Back to editing", Input::Back(0)));
         }
-        bar = bar.child(quiet("cancel", "Cancel", Input::Cancel));
+        bar = bar.child(quiet("cancel", "Cancel", Input::Cancel).disabled(edit.saving));
         let (key, label, action) = if reply {
             if matches!(edit.what, What::Message(..)) && !edit.unsaved() {
                 bar = bar.child(quiet("again", "Answer again", Input::Again));
@@ -404,14 +486,21 @@ impl Studio {
             } else {
                 "Save without sending"
             };
-            bar = bar.child(quiet("save", "Save", Input::Save).help(help));
+            bar = bar.child(
+                quiet("save", "Save", Input::Save)
+                    .help(help)
+                    .disabled(!edit.ready()),
+            );
             ("again", "Send", Input::Again)
         };
         bar.child(
             act(key, label, action)
                 .fill(c.accent)
                 .hover(c.accent.mix(c.text, 0.09))
-                .disabled(edit.saving || edit.text.text.trim().is_empty())
+                .disabled(
+                    !edit.ready()
+                        || (edit.text.text.trim().is_empty() && edit.files.selected.is_empty()),
+                )
                 .child(text(label).font(LABEL).color(c.ink())),
         )
     }

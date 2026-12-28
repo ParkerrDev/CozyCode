@@ -153,6 +153,19 @@ fn a_recorded_shortcut_works_at_once_and_after_a_restart() -> Result<()> {
 }
 
 #[test]
+fn follow_up_default_is_local_and_resets_to_queue() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = desk(&dir)?;
+    click(&mut rt, "category-chat")?;
+    click(&mut rt, "follow-ups")?;
+    click(&mut rt, "follow-ups-send now")?;
+    assert_eq!(saved(&dir, "send_now_first")?, true);
+    click(&mut rt, "reset-follow-ups")?;
+    assert_eq!(saved(&dir, "send_now_first")?, false);
+    Ok(())
+}
+
+#[test]
 fn enter_sends_or_breaks_the_line_as_chosen() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = desk(&dir)?;

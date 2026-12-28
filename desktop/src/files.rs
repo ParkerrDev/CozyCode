@@ -4,6 +4,7 @@ mod cards;
 mod menu;
 pub use cards::size;
 mod remove;
+pub(crate) use remove::unnamed;
 #[cfg(test)]
 mod tests;
 

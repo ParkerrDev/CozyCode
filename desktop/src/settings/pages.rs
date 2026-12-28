@@ -19,6 +19,7 @@ const COMMAND: &str = if cfg!(target_os = "macos") {
     "Ctrl"
 };
 
+const FOLLOW_UPS: [(bool, &str); 2] = [(false, "Queue"), (true, "Send now")];
 const HOURS: [(Hours, &str); 3] = [
     (Hours::System, "System"),
     (Hours::Twelve, "12-hour"),
@@ -238,9 +239,18 @@ impl Studio {
 
     pub(super) fn chat_page(&self, list: El) -> El {
         let c = self.data.colors;
-        list.child(section(c, "Composer", [self.send_row(), self.slash_row()]))
-            .child(section(c, "Tasks", self.task_rows()))
-            .child(section(c, "Conversation", self.conversation_rows()))
+        list.child(section(
+            c,
+            "Composer",
+            [
+                self.send_row(),
+                self.follow_up_row(),
+                self.suggestions_row(),
+                self.slash_row(),
+            ],
+        ))
+        .child(section(c, "Tasks", self.task_rows()))
+        .child(section(c, "Conversation", self.conversation_rows()))
     }
 
     fn task_rows(&self) -> [El; 2] {
@@ -291,6 +301,42 @@ impl Studio {
                 self.data.colors,
                 self.dropdown("send-shortcut", "Send shortcut", &Self::send_name(send)),
             )
+    }
+
+    fn follow_up_row(&self) -> El {
+        let p = &self.options.now;
+        let key = match self.send_choice() {
+            Send::Enter => format!("{COMMAND}+Enter"),
+            Send::Command => format!("{COMMAND}+Shift+Enter"),
+            Send::Several => format!("{COMMAND}+Enter or {COMMAND}+Shift+Enter for multiple lines"),
+        };
+        let other = if p.send_now_first {
+            "queue"
+        } else {
+            "send now"
+        };
+        let detail = format!("Send now stops the current reply. Use {key} to {other} once.");
+        Line::new("follow-ups", "Follow-ups", &detail)
+            .reset(p.send_now_first, || {
+                prefs::set(p, |p| p.send_now_first = false)
+            })
+            .show(
+                self.data.colors,
+                self.dropdown(
+                    "follow-ups",
+                    "Follow-ups",
+                    named(&FOLLOW_UPS, &p.send_now_first),
+                ),
+            )
+    }
+
+    fn suggestions_row(&self) -> El {
+        let key = omarchycode::switches::Switch::Suggestions;
+        let on = self.data.switch(key) != 0;
+        let c = self.data.colors;
+        let flip = Action::Storage(crate::storage::Input::Set(key, i64::from(!on)));
+        Line::new("suggestions","Prompt suggestions","Use the local model for follow-ups and complete earlier prompts in this thread. Tab accepts, Escape hides.")
+            .show(c,toggle("suggestions-on","Prompt suggestions",on,c,flip))
     }
 
     fn slash_row(&self) -> El {
@@ -619,6 +665,9 @@ impl Studio {
                 Action::Display(Display { recent, ..d })
             }),
             "routine-project" => self.routine_projects(),
+            "follow-ups" => choices(key, &FOLLOW_UPS, p.send_now_first, |v| {
+                prefs::set(p, |p| p.send_now_first = v)
+            }),
             "send-shortcut" => [
                 (Send::Enter, false, false),
                 (Send::Several, false, true),
@@ -723,10 +772,7 @@ impl Studio {
                 self.read_t3_link();
                 self.read_earlier();
             }
-            Page::Skills => {
-                self.read_sync();
-                self.read_abilities_page();
-            }
+            Page::Skills | Page::Context => self.start_context_settings(),
             Page::Passwords => self.read_keep(),
             Page::TwoFactor => self.read_twofa(),
             Page::Source => self.read_github_account(),

@@ -60,11 +60,7 @@ const AREAS: &[(&str, &[&str], &[&str])] = &[
         ],
         &["access"],
     ),
-    (
-        "model_tools",
-        &["scores", "model", "fallback", "voice"],
-        &["model"],
-    ),
+    ("model_tools", &["model", "fallback", "voice"], &["model"]),
     (
         "tabs",
         &["changes", "activity", "tokens", "experiments"],
@@ -149,7 +145,11 @@ impl Layout {
     /// Validate a complete set of layout overrides, including control dependencies.
     /// # Errors
     /// Returns the first unsupported field, control or value.
-    pub fn parse(fields: Map<String, Value>) -> Result<Self> {
+    pub fn parse(mut fields: Map<String, Value>) -> Result<Self> {
+        // Keep custom layouts saved with the former benchmark button usable.
+        if let Some(Value::Array(tools)) = fields.get_mut("model_tools") {
+            tools.retain(|tool| tool != "scores");
+        }
         let mut look = Look::default();
         for (key, value) in &fields {
             if let Some((_, keys, required)) = AREAS.iter().find(|a| a.0 == key) {
@@ -313,4 +313,15 @@ impl Store {
         Ok(json!({"name":"live_ui","before":old.ok().map(|v| v.fields),
                   "now":new.fields,"revision":new.revision()}))
     }
+}
+
+#[test]
+fn legacy_score_buttons_do_not_reset_custom_model_tools() -> anyhow::Result<()> {
+    let layout = Layout::parse(Map::from_iter([(
+        "model_tools".into(),
+        json!(["voice", "scores", "model"]),
+    )]))?;
+    assert_eq!(layout.order("model_tools"), ["voice", "model"]);
+    assert!(!Layout::default().order("model_tools").contains(&"scores"));
+    Ok(())
 }

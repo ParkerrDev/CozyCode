@@ -399,7 +399,7 @@ impl Store {
         self.write(|db| {
             check(
                 find(db, thread)?.is_some_and(|g| g.state == State::Active && g.can_edit),
-                "Turn on Agent can edit above the prompt to let the agent revise this goal",
+                "Turn on Can edit goal in Goal options to let the agent revise this goal",
             )?;
             db.execute(
                 "UPDATE goals SET wanted=? WHERE thread=?",

@@ -2,9 +2,11 @@ use crate::{Result, Store, check, store::validate};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+mod files;
 mod paths;
 mod remove;
 pub use paths::{EditedPrompt, PromptVersions};
+pub use remove::{ConversationStamp, Deletion};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Branch {
@@ -26,6 +28,7 @@ pub struct BranchStart {
 #[derive(Clone, Copy)]
 pub(crate) enum Edit<'a> {
     Set(&'a str),
+    Prompt(&'a str, &'a [crate::DraftFile]),
     Undo,
     Redo,
 }
@@ -72,15 +75,29 @@ pub(crate) fn point(
     Ok(point)
 }
 
-fn pop_edit(db: &Connection, id: i64, redo: bool) -> Result<String> {
-    let query = if redo {
-        "DELETE FROM redo_edits WHERE id=(SELECT max(id) FROM redo_edits WHERE message=?) RETURNING body"
+fn pop_edit(db: &Connection, id: i64, redo: bool, saved: i64) -> Result<String> {
+    let (read, transfer, remove) = if redo {
+        (
+            "SELECT id,body FROM redo_edits WHERE message=? ORDER BY id DESC LIMIT 1",
+            "UPDATE file_edits SET redo=NULL,revision=? WHERE redo=?",
+            "DELETE FROM redo_edits WHERE id=?",
+        )
     } else {
-        "DELETE FROM revisions WHERE id=(SELECT max(id) FROM revisions WHERE message=?) RETURNING body"
+        (
+            "SELECT id,body FROM revisions WHERE message=? ORDER BY id DESC LIMIT 1",
+            "UPDATE file_edits SET revision=NULL,redo=? WHERE revision=?",
+            "DELETE FROM revisions WHERE id=?",
+        )
     };
-    db.query_row(query, [id], |r| r.get(0))
+    let (previous, body): (i64, String) = db
+        .query_row(read, [id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?
-        .ok_or_else(|| crate::Error::Invalid("No further revisions".into()))
+        .ok_or_else(|| crate::Error::Invalid("No further revisions".into()))?;
+    if db.table_exists(Some("main"), "file_edits")? {
+        db.execute(transfer, params![saved, previous])?;
+    }
+    db.execute(remove, [previous])?;
+    Ok(body)
 }
 
 pub(crate) fn revise(
@@ -90,8 +107,15 @@ pub(crate) fn revise(
     edit: Edit<'_>,
 ) -> Result<()> {
     let old = point(db, id, expected, false)?;
+    let save = if matches!(edit, Edit::Undo) {
+        "INSERT INTO redo_edits(message,body) VALUES(?,?)"
+    } else {
+        "INSERT INTO revisions(message,body) VALUES(?,?)"
+    };
+    db.execute(save, params![id, old.body])?;
+    let saved = db.last_insert_rowid();
     let body = match edit {
-        Edit::Set(text) => {
+        Edit::Set(text) | Edit::Prompt(text, _) => {
             if old.role == "assistant" {
                 check(
                     !text.trim().is_empty()
@@ -102,19 +126,22 @@ pub(crate) fn revise(
             } else {
                 validate(text)?;
             }
-            check(old.body != text, "Message is unchanged")?;
-            db.execute("DELETE FROM redo_edits WHERE message=?", [id])?;
+            files::clear_redo(db, id)?;
+            let changed = if let Edit::Prompt(_, files) = edit {
+                check(old.role == "user", "Only prompts can have attached files")?;
+                files::change(db, id, saved, files)?
+            } else {
+                false
+            };
+            check(old.body != text || changed, "Message is unchanged")?;
             text.to_owned()
         }
-        Edit::Undo => pop_edit(db, id, false)?,
-        Edit::Redo => pop_edit(db, id, true)?,
+        Edit::Undo => pop_edit(db, id, false, saved)?,
+        Edit::Redo => pop_edit(db, id, true, saved)?,
     };
-    let save = if matches!(edit, Edit::Undo) {
-        "INSERT INTO redo_edits(message,body) VALUES(?,?)"
-    } else {
-        "INSERT INTO revisions(message,body) VALUES(?,?)"
-    };
-    db.execute(save, params![id, old.body])?;
+    if body == old.body {
+        return files::invalidate(db, old.thread, id);
+    }
     db.execute("UPDATE messages SET body=? WHERE id=?", params![body, id])?;
     if old.role == "user" {
         Store::title(db, old.thread, id, &body, Some(&old.body))?;
@@ -290,7 +317,7 @@ pub(crate) fn copy_prefix(db: &Connection, origin: i64, thread: i64, cutoff: i64
     db.execute(
         "INSERT INTO attachments(message,source,name,mime,bytes,content)
          SELECT n.id,a.source,a.name,a.mime,a.bytes,a.content FROM current_messages m
-         JOIN attachments a ON a.message=m.id
+         JOIN current_attachments a ON a.message=m.id
          JOIN current_messages n ON n.source=printf('fork:%d:%d',?1,m.id)
          WHERE m.thread=?2 AND m.id<=?3",
         params![thread, origin, cutoff],

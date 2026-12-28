@@ -20,8 +20,9 @@ case "$platform" in
     mkdir "$stage/extension"
     install -m644 integrations/browser/extension/{confirm.html,confirm.js,icon.png,wordmark.svg,manifest.json,page.mjs,worker.js} "$stage/extension"
     # The rest of the bundle, laid out as it is installed.
+    integrations/build-steward "$stage/tools"
     install -Dm755 -t "$stage/tools/bin" integrations/target/release/agent-browser
-    (cd integrations && cp -R --parents enable agent-browser/{extension/dist,shared.py,workspace.py,skill} \
+    (cd integrations && cp -R --parents enable repos projects.json agent-browser/{extension/dist,shared.py,workspace.py,skill} \
       keep/plugin cozycode/skill "$stage/tools")
     install -m644 bin/update-common "$stage/"
     install -m755 bin/update-linux "$stage/install"

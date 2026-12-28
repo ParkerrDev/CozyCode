@@ -63,6 +63,7 @@ impl Studio {
         let typed = !self.field.text.trim().is_empty();
         match self.panel {
             Some(Panel::Actions) if typed => self.add_first_action(tx),
+            _ if self.context_open() && typed => self.first_context_hit(tx),
             Some(Panel::Catalog) if typed && !self.pending.search => {
                 // The whole page. The popup's arrows answer Enter themselves.
                 if self.offers_organizer() {
