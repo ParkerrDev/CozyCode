@@ -28,7 +28,7 @@ ShellRoot {
     Item {
       id: holder
       anchors.centerIn: parent
-      width: 80
+      width: Style.bar.iconSlot
       height: parent.height
     }
     Component.onCompleted: {
@@ -37,5 +37,17 @@ ShellRoot {
       main.widget = c.createObject(holder, {height: Style.bar.sizeHorizontal, bar: demoBar})
     }
   }
-  Timer { interval: 900; running: true; onTriggered: { main.widget.open(); console.log("panel ready") } }
+  Timer {
+    interval: 900
+    running: true
+    onTriggered: {
+      if (main.widget.implicitWidth !== Style.bar.iconSlot) {
+        console.error("CozyCode must fit one bar icon slot")
+        Qt.quit()
+        return
+      }
+      main.widget.open()
+      console.log("panel ready")
+    }
+  }
 }

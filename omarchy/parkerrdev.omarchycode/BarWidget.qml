@@ -1,6 +1,7 @@
 // Adapted from Omarchy Agents Panel.qml. See LICENSE.omarchy.
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -181,41 +182,25 @@ Panel {
     onFileChanged: reload()
   }
 
-  WidgetButton {
+  BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
-    labelVisible: false
-    hasVisualContent: true
-    fixedWidth: vertical ? -1 : badge.implicitWidth + Style.space(10)
-    fixedHeight: vertical ? badge.implicitHeight + Style.space(8) : -1
-    Grid {
-      id: badge
-      anchors.centerIn: parent
-      columns: button.vertical ? 1 : 2
-      spacing: Style.space(4)
-      horizontalItemAlignment: Grid.AlignHCenter
-      verticalItemAlignment: Grid.AlignVCenter
-      Image {
-        readonly property string svg: mark.text()
-        width: Style.space(17)
-        height: width
-        sourceSize.width: width * 2
-        sourceSize.height: height * 2
-        source: svg.length ? "data:image/svg+xml," + encodeURIComponent(svg) : ""
-      }
-      Column {
-        visible: root.measured.length > 0
-        spacing: Style.space(2)
-        Repeater {
-          model: root.measured.slice(0, 4)
-          delegate: SplitMeter {
-            required property var modelData
-            width: Style.space(button.vertical ? 17 : 25)
-            height: Math.max(2, Style.space(root.measured.length > 2 ? 2 : 4))
-            mini: true
-            parts: modelData.segments
-          }
+    Accessible.role: Accessible.Button
+    Accessible.name: tooltipText
+    Accessible.onPressAction: root.toggle()
+    // The bar sizes and centers the cup by its painted bounds.
+    iconComponent: Component {
+      Shape {
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+          fillColor: button.foreground
+          strokeWidth: -1
+          fillRule: ShapePath.OddEvenFill
+          // Porcelain, handle and coffee.
+          PathSvg { path: "M0 16C0 -5 49 -5 52 14C71 8 67 37 45 40C40 48 34 52 26 52C11 52 0 37 0 16Z" }
+          PathSvg { path: "M52 20C64 14 60 31 48 34Q51 27 52 20Z" }
+          PathSvg { path: "M5 16a21 11 0 1 0 42 0a21 11 0 1 0 -42 0Z" }
         }
       }
     }
@@ -393,8 +378,7 @@ Panel {
   component SplitMeter: Row {
     id: split
     required property var parts
-    property bool mini: false
-    spacing: Math.min(Style.space(mini ? 1 : 3), width / (2 * Math.max(1, parts.length)))
+    spacing: Math.min(Style.space(3), width / (2 * Math.max(1, parts.length)))
     Repeater {
       model: split.parts
       delegate: Item {
@@ -405,12 +389,12 @@ Panel {
         Meter {
           width: parent.width
           anchors.verticalCenter: parent.verticalCenter
-          thickness: split.mini ? split.height : Style.space(8)
+          thickness: Style.space(8)
           value: cell.modelData.left / 100
           alarming: cell.modelData.left <= 10
-          outline: !split.mini && cell.modelData.credit
+          outline: cell.modelData.credit
         }
-        HoverHandler { id: segmentHover; enabled: !split.mini }
+        HoverHandler { id: segmentHover }
         PanelToolTip {
           visible: segmentHover.hovered
           text: {
