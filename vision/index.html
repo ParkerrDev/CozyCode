@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>CozyCode · Vision</title>
+    <link rel="icon" href="../assets/icon.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="features.js" defer></script>
+    <script src="goals.js" defer></script>
+  </head>
+  <body>
+    <main aria-labelledby="title">
+      <header>
+        <h1 id="title"><img src="../assets/icon.svg" width="42" height="42" alt="" />CozyCode <span>Vision</span></h1>
+        <output id="total" aria-live="polite"></output>
+      </header>
+      <progress aria-label="Features completed"></progress>
+      <div class="controls">
+        <div role="group" aria-label="Show features">
+          <button data-filter="all" aria-pressed="true">All</button>
+          <button data-filter="todo" aria-pressed="false">To do</button>
+          <button data-filter="done" aria-pressed="false">Done</button>
+        </div>
+        <div>
+          <button hidden id="undo-change" title="Undo last change (Ctrl or Cmd + Z)">Undo</button>
+          <button id="expand">Expand all</button>
+        </div>
+      </div>
+      <div id="storage" role="status"></div>
+      <div id="groups"></div>
+      <p id="empty" hidden></p>
+      <noscript>Enable JavaScript to use the checklist.</noscript>
+    </main>
+    <template id="feature">
+      <li>
+        <div class="row">
+          <input type="checkbox" />
+          <button aria-expanded="false">
+            <span></span><small></small>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <ul class="steps" hidden></ul>
+      </li>
+    </template>
+  </body>
+</html>

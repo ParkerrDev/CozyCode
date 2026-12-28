@@ -7,3 +7,8 @@
 
 __pycache__/
 /kern/**/build/
+
+# Local notes behind the public vision checklist
+/vision/brief.txt
+/vision/record.json
+/vision/requests.txt
