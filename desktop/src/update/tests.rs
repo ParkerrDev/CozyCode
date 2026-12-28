@@ -178,6 +178,43 @@ fn each_failed_step_keeps_a_retry_and_installs_nothing() -> Result<()> {
 }
 
 #[test]
+fn sidebar_shows_only_active_updates_and_offers_notes_on_keyboard_focus() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let mut rt = workspace(&home, 1)?;
+    for stage in [Stage::Idle, Stage::Current] {
+        rt.update(|s, _| s.update.stage = stage);
+        rt.frame(0.);
+        assert!(rt.find("update-pill").is_none());
+    }
+    rt.update(|s, _| {
+        s.update.sample(Stage::Available, 0);
+        s.update.hover = view::Hover::default();
+    });
+    rt.frame(0.);
+    assert!(rt.find("update-card").is_none());
+    rt.update(|_, tx| tx.focus("update-pill", true));
+    rt.frame(0.);
+    rt.frame(0.);
+    assert!(rt.find("update-card").is_some());
+    rt.key(rune::KeyEvent::from(rune::Key::Tab));
+    rt.frame(0.);
+    assert!(rt.find("update-notes").is_some());
+    rt.key(rune::KeyEvent::from(rune::Key::Escape));
+    rt.frame(0.);
+    rt.frame(0.);
+    assert!(rt.find("update-card").is_none());
+    rt.update(|s, _| {
+        s.update.hover.pin();
+        if let Some(offer) = &mut s.update.offer {
+            offer.notes.clear();
+        }
+    });
+    rt.frame(0.);
+    assert!(rt.find("update-card").is_none());
+    Ok(())
+}
+
+#[test]
 fn a_background_check_stays_quiet_when_it_fails() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (_home, mut rt) = desk(dir.path())?;
@@ -185,12 +222,17 @@ fn a_background_check_stays_quiet_when_it_fails() -> Result<()> {
     std::fs::write(dir.path().join("offline"), "")?;
     rt.update(|s, _| s.check_update(false));
     pump_until(&mut rt, settled)?;
-    // The button is always there. A failure nobody asked about has no mark.
+    // A failed check leaves a neutral retry button.
     assert!(rt.find("update-pill").is_some());
-    assert!(!rt.state.update.alarming());
-    rt.update(|s, _| s.check_update(true));
+    assert!(rt.state.note.is_none());
+    click(&mut rt, "update-pill")?;
     pump_until(&mut rt, settled)?;
-    assert!(rt.state.update.alarming());
+    assert!(
+        rt.state
+            .note
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Could not check"))
+    );
     Ok(())
 }
 

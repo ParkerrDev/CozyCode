@@ -1,6 +1,7 @@
 //! The app's own updates: check GitHub, download with real progress, verify,
 //! install, restart. One step never starts the next without being asked.
 mod checkout;
+mod pill;
 mod shared;
 pub(crate) use checkout::record_running;
 pub(crate) mod handoff;
@@ -105,6 +106,7 @@ pub struct State {
     /// Whether a person asked for the running check.
     asked: bool,
     hover: view::Hover,
+    motion: pill::Motion,
     /// The build that is in place, waiting for a restart.
     ready: Option<PathBuf>,
     looked: Option<Instant>,
@@ -497,6 +499,12 @@ impl State {
         done.saturating_mul(100).checked_div(size)
     }
 
+    fn download_percent(&self) -> u8 {
+        self.percent()
+            .and_then(|n| u8::try_from(n).ok())
+            .unwrap_or_default()
+    }
+
     /// Release notes of the version offered or running.
     pub fn changes(&self) -> Option<&[String]> {
         let offer = self.offer.as_ref()?;
@@ -559,6 +567,7 @@ impl Studio {
         task: impl FnOnce() -> Reply + Send + 'static,
     ) {
         let Some(worker) = &self.worker else { return };
+        self.update.motion.start(Instant::now());
         self.update.stage = match worker.task(move |_| Event::Update(task())) {
             Ok(()) => stage,
             Err(e) => Stage::Failed(step, e.to_string()),
@@ -579,12 +588,16 @@ impl Studio {
 
     pub fn update_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
-            Input::Check => self.check_update(true),
+            Input::Check => {
+                self.check_update(true);
+                tx.wake_after(pill::FRAME);
+            }
             Input::Download => self.download_update(tx),
             Input::Ask if self.update.stage_installs() => {
                 if self.panel != Some(Panel::Update) {
                     self.prior = self.panel;
                 }
+                self.update.hover = view::Hover::default();
                 self.panel = Some(Panel::Update);
             }
             Input::Ask => (),
@@ -640,6 +653,10 @@ impl Studio {
     }
 
     pub fn update_reply(&mut self, reply: Reply, tx: &mut Tx) {
+        if matches!(reply, Reply::Checked(_)) && self.animate_update() {
+            self.update.motion.finish(Instant::now());
+            tx.wake_after(pill::FRAME);
+        }
         let failed = |step| move |e: String| Stage::Failed(step, e);
         self.update.stage = match reply {
             Reply::Checked(Ok((offer, newer))) => {
@@ -680,7 +697,12 @@ impl Studio {
                 Stage::Installed
             }
             Reply::Built(Err(e)) => failed(Step::Build)(e),
-            Reply::Checked(Err(e)) => failed(Step::Check)(e),
+            Reply::Checked(Err(e)) => {
+                if self.update.asked {
+                    self.note = Some(format!("Could not check for updates. {e}"));
+                }
+                failed(Step::Check)(e)
+            }
             Reply::Downloaded(Err(e)) => failed(Step::Download)(e),
             Reply::Installed(Err(e)) => failed(Step::Install)(e),
         };
@@ -757,17 +779,40 @@ impl Studio {
         true
     }
 
-    /// Keep progress moving and schedule the next check for this channel.
-    pub fn poll_update(&mut self, tx: &mut Tx) -> bool {
-        let closed =
-            self.update.hover.expire(tx) | (self.library_ui.interactive && self.find_new_build());
+    fn animate_update(&self) -> bool {
+        self.library_ui.interactive && self.pictures.animate_icons.get()
+    }
+
+    fn poll_pill(&mut self, tx: &mut Tx) -> bool {
+        let now = Instant::now();
+        let animate = self.animate_update();
+        let motion = &mut self.update.motion;
+        let ended = motion.expire(now, animate);
+        let turning = self.update.stage == Stage::Checking || motion.finishing(now);
         if self.update.stage == Stage::Downloading {
-            tx.wake_after(TICK);
+            let percent = self.update.download_percent();
+            let easing = animate && self.update.motion.advance(now, percent);
+            tx.wake_after(if easing { pill::FRAME } else { TICK });
             return true;
         }
-        if self.update.busy() && self.library_ui.interactive {
+        if turning && animate {
+            tx.wake_after(pill::FRAME);
+            return true;
+        }
+        if self.update.busy() && animate {
             tx.wake_after(crate::controls::SPIN);
             return true;
+        }
+        ended
+    }
+
+    /// Keep progress moving and schedule the next check for this channel.
+    pub fn poll_update(&mut self, tx: &mut Tx) -> bool {
+        let closed = self.update.hover.expire(tx)
+            | (self.library_ui.interactive && self.find_new_build())
+            | self.poll_pill(tx);
+        if self.update.busy() {
+            return closed;
         }
         if !self.library_ui.interactive || self.update.stage == Stage::Installed {
             return closed;
@@ -793,6 +838,7 @@ impl Studio {
             return closed;
         }
         self.check_update(false);
+        tx.wake_after(pill::FRAME);
         true
     }
 }

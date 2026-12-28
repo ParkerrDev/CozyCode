@@ -1,22 +1,32 @@
 //! The update pill of the sidebar, its release notes, and Settings' version row.
-use super::{Input, Stage, State, Step};
+use super::{Input, Stage, State, Step, pill::Face};
 use crate::{
     Action, Studio,
     controls::{BODY, CAPTION, Icon, LABEL, TITLE, button, named, primary},
     settings::rows::{Line, outline},
     theme::Colors,
 };
-use rune::{Align, El, Shape, Side, Tx, canvas, col, el, row, text};
+use rune::{Align, Cursor, Curve, Easing, El, Side, Tx, col, el, row, text};
 use std::time::{Duration, Instant};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-const LINGER: Duration = Duration::from_millis(180);
+const LINGER: Duration = Duration::from_millis(150);
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Focus {
+    #[default]
+    None,
+    Button,
+    Link,
+    Returning,
+}
 
 /// Whether the pointer is over the pill or its card. Leaving waits a moment,
 /// so the pointer can cross from one to the other.
 #[derive(Default)]
 pub struct Hover {
     shown: bool,
+    focus: Focus,
     until: Option<Instant>,
 }
 
@@ -29,6 +39,22 @@ impl Hover {
             self.until = Instant::now().checked_add(LINGER);
             tx.wake_after(LINGER);
         }
+    }
+
+    fn focus(&mut self, target: Focus, on: bool, tx: &Tx) {
+        if on {
+            self.focus = if tx.focus_visible() && self.focus != Focus::Returning {
+                target
+            } else {
+                Focus::None
+            };
+        } else if self.focus == target {
+            self.focus = Focus::None;
+        }
+    }
+
+    fn visible(&self) -> bool {
+        self.shown || matches!(self.focus, Focus::Button | Focus::Link)
     }
 
     pub fn pin(&mut self) {
@@ -44,7 +70,8 @@ impl Hover {
             tx.wake_after(wait);
             return false;
         }
-        *self = Self::default();
+        self.shown = false;
+        self.until = None;
         true
     }
 }
@@ -62,26 +89,6 @@ fn age(published: &str, now: OffsetDateTime) -> Option<String> {
         1 => "Released yesterday".into(),
         _ => format!("Released {days} days ago"),
     })
-}
-
-/// A 14 point ring that fills clockwise from the top.
-fn ring(part: f32, c: Colors) -> El {
-    let arc = |to: f32| {
-        (0..=48u8)
-            .map(|i| {
-                let turn = f32::from(i) / 48. * to * std::f32::consts::TAU;
-                [
-                    14f32.mul_add(turn.sin(), 16.),
-                    (-14f32).mul_add(turn.cos(), 16.),
-                ]
-            })
-            .collect::<Vec<_>>()
-    };
-    let mut shape = Shape::new().stroke(arc(1.), 1.5, c.text.alpha(0.22));
-    if part > 0. {
-        shape = shape.stroke(arc(part.min(1.)), 1.5, c.accent);
-    }
-    canvas(shape).w(32.).h(32.)
 }
 
 impl State {
@@ -124,15 +131,6 @@ impl State {
         self.offer.as_ref().is_some_and(|o| o.checkout.is_some())
     }
 
-    /// Whether the pill marks a failure. One nobody asked for stays plain.
-    pub(super) fn alarming(&self) -> bool {
-        match &self.stage {
-            Stage::Failed(Step::Check, _) => self.asked,
-            Stage::Failed(..) => true,
-            _ => false,
-        }
-    }
-
     /// What pressing the pill or the Settings button does next.
     fn next_step(&self) -> Option<(&'static str, Input)> {
         Some(match &self.stage {
@@ -147,46 +145,6 @@ impl State {
             Stage::Failed(Step::Install, _) => ("Retry install", Input::Ask),
             _ => return None,
         })
-    }
-
-    fn face(&self, c: Colors) -> El {
-        let dot = |color| el().absolute(21., 5.).w(6.).h(6.).radius(3.).fill(color);
-        let frame = || row().w(32.).h(32.).center();
-        match &self.stage {
-            Stage::Downloading => {
-                let part = self.percent().and_then(|n| u8::try_from(n).ok());
-                row()
-                    .w(32.)
-                    .h(32.)
-                    .child(ring(part.map_or(0., |n| f32::from(n) / 100.), c).absolute(0., 0.))
-                    .child(
-                        frame()
-                            .absolute(0., 0.)
-                            .child(Icon::Download.draw(14., c.text)),
-                    )
-            }
-            Stage::Downloaded | Stage::Installed => frame()
-                .child(Icon::Restart.draw(16., c.text))
-                .child(dot(c.accent)),
-            Stage::Available => frame()
-                .child(Icon::Download.draw(16., c.text))
-                .child(dot(c.accent)),
-            Stage::Failed(step, _) => {
-                let icon = match step {
-                    Step::Check | Step::Download | Step::Build => Icon::Download,
-                    Step::Install => Icon::Restart,
-                };
-                if self.alarming() {
-                    frame().child(icon.draw(16., c.text)).child(dot(c.error))
-                } else {
-                    frame().child(icon.draw(16., c.muted))
-                }
-            }
-            Stage::Checking | Stage::Installing | Stage::Building | Stage::Preparing => {
-                frame().child(crate::controls::spinning(16., c.muted))
-            }
-            Stage::Idle | Stage::Current => frame().child(Icon::Download.draw(16., c.muted)),
-        }
     }
 
     fn detail(&self) -> String {
@@ -210,32 +168,131 @@ impl State {
 }
 
 impl Studio {
-    /// T3 Code's round update button at the foot of the sidebar.
-    pub fn update_pill(&self) -> El {
+    /// Hide the sidebar control when current. Manual checks stay in About.
+    pub fn update_pill(&self) -> Option<El> {
+        let state = &self.update;
+        let now = Instant::now();
+        let animate = self.animate_update();
+        let finishing = animate && state.motion.finishing(now);
+        let face = Face::for_stage(&state.stage, finishing)?;
+        let tip = if finishing {
+            "Checking for updates…".into()
+        } else {
+            state.tip()
+        };
+        let next = state.next_step().filter(|_| !finishing);
         let c = self.data.colors;
-        let tip = self.update.tip();
-        let next = self.update.next_step();
-        let input = next.map_or(Input::Check, |(_, input)| input);
-        let pill = button("update-pill", tip.clone(), c, Action::Update(input))
+        let hover = c.rail.mix(c.text, 0.08);
+        let mut pill = row()
+            .key("update-pill")
+            .role("button")
+            .label(tip.clone())
+            .focusable(true)
+            .focus_ring(2., -2., c.accent)
             .w(32.)
             .h(32.)
-            .px(0.)
+            .center()
             .radius(16.)
-            .disabled(next.is_none())
+            .aria_disabled(next.is_none())
+            .on_focus_change(|s: &mut Self, on, tx| s.update.hover.focus(Focus::Button, on, tx))
+            .on_key(|s: &mut Self, e, tx| s.update_key(e, tx))
             .on_hover_change(|s: &mut Self, inside, tx| s.update.hover.over(inside, tx))
-            .child(self.update.face(c));
-        // The card already says it, so a tooltip would only cover it.
-        if self.update.offered() {
+            .child(self.update_glyph(face, now));
+        if face.surface() {
+            pill = pill.fill(c.surface);
+        }
+        if let Some((_, input)) = next {
+            pill = pill
+                .cursor(Cursor::Pointer)
+                .hover(hover)
+                .press(hover)
+                .on_press(move |s: &mut Self, tx: &mut Tx| s.act(Action::Update(input), tx));
+            if animate {
+                let curve = Curve::tween(0.15, Easing::cubic(0.4, 0., 0.2, 1.));
+                pill = pill.hover_motion(curve, curve);
+            }
+        } else {
+            pill = pill.cursor(Cursor::NotAllowed);
+        }
+        Some(if state.offered() && !finishing {
             pill
         } else {
             pill.help(tip)
+        })
+    }
+
+    fn update_key(&mut self, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+        let hover = &self.update.hover;
+        if !self.update.offered() || !hover.visible() {
+            return false;
         }
+        match event.key {
+            rune::Key::Escape => {
+                let returning = hover.focus == Focus::Link;
+                self.update.hover = Hover::default();
+                if returning {
+                    self.update.hover.focus = Focus::Returning;
+                    tx.focus("update-pill", true);
+                }
+            }
+            rune::Key::Tab
+                if !event.mods.shift
+                    && hover.focus != Focus::Link
+                    && self
+                        .update
+                        .offer
+                        .as_ref()
+                        .is_some_and(|o| !o.url.is_empty()) =>
+            {
+                tx.focus("update-notes", true);
+            }
+            rune::Key::Tab if event.mods.shift && hover.focus == Focus::Link => {
+                tx.focus("update-pill", true);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn update_glyph(&self, face: Face, now: Instant) -> El {
+        let state = &self.update;
+        let c = self.data.colors;
+        let animate = self.animate_update();
+        let muted = c.muted.mix(c.rail, 0.15);
+        let ink = match face {
+            Face::Check => muted.alpha(0.6),
+            Face::Retry if !state.hover.shown => muted,
+            _ => c.text,
+        };
+        let angle = if animate && face == Face::Check {
+            state.motion.angle(now)
+        } else {
+            0.
+        };
+        let part = if animate {
+            state.motion.progress(now)
+        } else {
+            f32::from(state.download_percent()) / 100.
+        };
+        if animate
+            && matches!(
+                state.stage,
+                Stage::Building | Stage::Preparing | Stage::Installing
+            )
+        {
+            return state.motion.turning(now, ink);
+        }
+        face.draw(ink, c, angle, part)
     }
 
     /// The release card over the pill.
     pub fn update_card(&self) -> Option<El> {
         let state = &self.update;
-        if !state.hover.shown || !state.offered() || self.panel.is_some() {
+        if !state.hover.visible()
+            || !state.offered()
+            || (self.animate_update() && state.motion.finishing(Instant::now()))
+            || self.panel.is_some()
+        {
             return None;
         }
         let c = self.data.colors;
@@ -260,19 +317,15 @@ impl Studio {
         if let Stage::Failed(_, why) = &state.stage {
             card = card.child(text(why.clone()).font(LABEL).color(c.error).wrap());
         }
-        if !offer.notes.is_empty() {
-            card = card
-                .child(text("What's changed").font(TITLE).color(c.text))
-                .children(offer.notes.iter().map(|note| bullet(note, c)));
-        }
+        card = card.child(
+            col()
+                .gap(6.)
+                .max_h(320.)
+                .scroll(rune::ScrollSpec::default())
+                .children(offer.notes.iter().map(|note| bullet(note, c))),
+        );
         if !offer.url.is_empty() {
-            card = card.child(row().child(named(
-                "update-notes",
-                "View release on GitHub",
-                Icon::Link,
-                c,
-                Action::Update(Input::Notes),
-            )));
+            card = card.child(Self::update_link(c));
         }
         // The space under the card belongs to it, so the pointer can cross.
         Some(
@@ -283,8 +336,22 @@ impl Studio {
                     .on_hover_change(|s: &mut Self, inside, tx| s.update.hover.over(inside, tx))
                     .child(card),
                 "update-pill",
-                (Side::Top, Align::End, 0.),
+                (Side::Top, Align::Center, 0.),
             ),
+        )
+    }
+
+    fn update_link(c: Colors) -> El {
+        row().child(
+            named(
+                "update-notes",
+                "View release on GitHub",
+                Icon::Link,
+                c,
+                Action::Update(Input::Notes),
+            )
+            .on_focus_change(|s: &mut Self, on, tx| s.update.hover.focus(Focus::Link, on, tx))
+            .on_key(|s: &mut Self, e, tx| s.update_key(e, tx)),
         )
     }
 
@@ -293,8 +360,7 @@ impl Studio {
         let state = &self.update;
         let mut control = row().center_y().gap(8.);
         if state.stage == Stage::Downloading {
-            let part = state.percent().and_then(|n| u8::try_from(n).ok());
-            control = control.child(bar(part.map_or(0., f32::from), c));
+            control = control.child(bar(f32::from(state.download_percent()), c));
         }
         if state.offer.as_ref().is_some_and(|o| !o.url.is_empty()) {
             control = control.child(outline(
@@ -373,10 +439,18 @@ fn bar(percent: f32, c: Colors) -> El {
 impl State {
     /// Whether the pill stands for a release rather than for checking.
     fn offered(&self) -> bool {
-        self.offer.as_ref().is_some_and(|o| o.checkout.is_none())
+        self.offer
+            .as_ref()
+            .is_some_and(|o| o.checkout.is_none() && !o.notes.is_empty())
             && !matches!(
                 self.stage,
-                Stage::Idle | Stage::Current | Stage::Checking | Stage::Failed(Step::Check, _)
+                Stage::Idle
+                    | Stage::Current
+                    | Stage::Checking
+                    | Stage::Preparing
+                    | Stage::Installing
+                    | Stage::Installed
+                    | Stage::Failed(Step::Check, _)
             )
     }
 }
