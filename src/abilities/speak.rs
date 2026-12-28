@@ -113,13 +113,26 @@ fn pointed(prompt: &str, found: &[Mention<'_>]) -> String {
 }
 
 /// `prompt` for `profile`, with the skills it names in `folder` called.
-pub(crate) fn speak(profile: &Profile, folder: &Path, prompt: &str) -> Spoken {
+pub(crate) fn speak(
+    profile: &Profile,
+    folder: &Path,
+    prompt: &str,
+    without: &crate::tools::Withheld,
+) -> Spoken {
     let plain = Spoken {
         text: prompt.to_owned(),
         command: None,
     };
+    let enabled = |name: &str| without.permits(crate::tools::Kind::Skill, name);
     let claude_here = profile.command == "claude";
-    if claude_here && COMMAND.as_ref().is_some_and(|c| c.is_match(prompt)) {
+    if claude_here
+        && prompt
+            .split_whitespace()
+            .next()
+            .and_then(|s| s.strip_prefix('/'))
+            .is_some_and(enabled)
+        && COMMAND.as_ref().is_some_and(|c| c.is_match(prompt))
+    {
         return Spoken {
             text: String::new(),
             command: Some(prompt.trim_end().to_owned()),
@@ -131,6 +144,7 @@ pub(crate) fn speak(profile: &Profile, folder: &Path, prompt: &str) -> Spoken {
     }
     let mut skills = disk::skills(profile, folder);
     skills.extend(super::listed(profile, folder));
+    skills.retain(|s| enabled(&s.name));
     let found = mentions(prompt, &skills);
     if claude_here {
         claude(prompt, &found)

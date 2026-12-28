@@ -64,19 +64,22 @@ impl Store {
     ) -> Inventory {
         let mut found = Inventory::default();
         if mcp::reaches(&profile.command) {
-            let tools = mcp::Server::new(self, Some(id)).tools();
-            found.cozycode_tools = names(
-                tools
-                    .iter()
-                    .filter_map(|v| Some(v.get("name")?.as_str()?.to_owned())),
-            );
+            if without.permits(Kind::Server, mcp::NAME) {
+                let tools = mcp::Server::new(self, Some(id)).tools();
+                found.cozycode_tools = names(
+                    tools
+                        .iter()
+                        .filter_map(|v| Some(v.get("name")?.as_str()?.to_owned())),
+                );
+            }
             let mut servers = control
                 .names()
                 .into_iter()
+                .filter(|name| without.permits(Kind::Server, name))
                 .map(str::to_owned)
                 .collect::<Vec<_>>();
             if lean && profile.command == "codex" {
-                servers.truncate(1);
+                servers.retain(|n| n == mcp::NAME);
             }
             if !lean && let Some(root) = roots.first() {
                 let local = profile.local_abilities(Path::new(root));

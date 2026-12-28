@@ -152,6 +152,7 @@ impl Studio {
             What::Fork => self.can_fork(),
             What::Clear => self.can_start_over(),
             What::Secret => self.keep.ready(),
+            What::Organize => !self.skill_off(&self.active.provider, ORGANIZE),
             _ => true,
         }
     }
@@ -226,6 +227,7 @@ impl Studio {
         let offered = known.commands.iter().filter(|c| {
             trigger.opens
                 && !taken.contains(&c.name.to_lowercase())
+                && c.name != ORGANIZE
                 && c.name != "fork"
                 && (c.name != "compact" || compact)
         });
@@ -271,6 +273,7 @@ impl Studio {
         let detail = "Group and rename your conversations";
         if trigger.opens
             && !words
+            && self.runs_here(&What::Organize)
             && let Some(score) = suggest::skill(ORGANIZE, detail, "", query)
         {
             let id = format!("skill:{ORGANIZE}");

@@ -58,6 +58,9 @@ impl Store {
         let Some(control) = req.control.as_ref() else {
             return Ok(None);
         };
+        if !control.builtin {
+            return Ok(None);
+        }
         let db = self.db()?;
         let id = req.thread;
         let connected = mcp::reaches(&req.profile.command);

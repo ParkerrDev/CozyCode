@@ -188,7 +188,9 @@ fn a_plugin_skill_belongs_to_its_account_and_folder() -> Result<()> {
         .ok()
         .context("skill cache")?
         .insert(key.clone(), vec![skill("polish")]);
-    let ask = |p: &crate::Profile, path| speak::speak(p, path, "$polish").text;
+    let ask = |p: &crate::Profile, path| {
+        speak::speak(p, path, "$polish", &crate::tools::Withheld::default()).text
+    };
     assert!(ask(&profile, first.path()).contains("SKILL.md"));
     assert_eq!(ask(&profile, second.path()), "$polish");
     profile.name = "Personal".into();
@@ -230,7 +232,7 @@ fn provider_duplicates_keep_the_first_dispatch_target() {
         skills: vec![first.clone(), skill("notes"), skill("Other")],
         ..Default::default()
     };
-    list.identify();
+    list.identify("codex");
     assert_eq!(list.skills.len(), 2);
     assert_eq!(list.skills.first(), Some(&first));
     assert_eq!(

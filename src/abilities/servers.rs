@@ -44,6 +44,47 @@ fn behind(entry: &serde_json::Map<String, Value>) -> Option<&str> {
     words.nth(1)
 }
 
+// Only accept app launchers, never a display name or a URL containing one.
+// A lazy registration is classified by the executable behind its wrapper.
+fn bundled_launcher(command: &str) -> bool {
+    if command.contains("://") {
+        return false;
+    }
+    let path = Path::new(command);
+    let Some(program) = path.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    if !matches!(
+        program,
+        "cozycode"
+            | "boocode"
+            | "omarchycode"
+            | "agent-browser"
+            | "steward"
+            | "omarchycode-browser"
+            | "omarchycode-chat"
+    ) {
+        return false;
+    }
+    let Some(home) = disk::home() else {
+        return false;
+    };
+    let candidate = if path.is_absolute() {
+        path.to_owned()
+    } else if path.components().count() == 1 {
+        home.join(".local/bin").join(path)
+    } else {
+        return false;
+    };
+    let real = candidate.canonicalize().unwrap_or(candidate);
+    real.starts_with(home.join(".local/share/omarchycode/integrations/bin"))
+        || real == home.join(".local/bin/omarchycode")
+        || real.ends_with("Contents/MacOS/omarchycode")
+        || real
+            .parent()
+            .is_some_and(|p| p.ends_with("Contents/share/omarchycode/integrations/bin"))
+}
+
 fn server(name: &str, value: &Value, project: bool) -> Option<Server> {
     let entry = value.as_object()?;
     let first = |key: &str| {
@@ -60,6 +101,9 @@ fn server(name: &str, value: &Value, project: bool) -> Option<Server> {
     let flag = |key: &str| entry.get(key).and_then(Value::as_bool);
     Some(Server {
         name: name.to_owned(),
+        bundled: real
+            .or_else(|| first("command"))
+            .is_some_and(bundled_launcher),
         runs: real.map_or(runs, shown),
         on: flag("enabled") != Some(false) && flag("disabled") != Some(true),
         project,
@@ -126,6 +170,7 @@ pub(super) struct Registration {
     version: blake3::Hash,
     name: String,
     sync: Option<String>,
+    bundled: bool,
 }
 
 struct Catalog<'a> {
@@ -154,18 +199,25 @@ impl Catalog<'_> {
             let root = serde_json::from_str::<Value>(&text).ok()?;
             listed(keys.iter().try_fold(&root, |v, k| v.get(*k)), project)
         };
-        let default = !project && self.default == real && keys != ["mcp"];
+        let default = !project && self.default == real;
         for mut s in entries {
             let synced = default && self.origins.synced(self.agent, &s.name);
-            s.source = if project {
+            s.source = if s.bundled {
+                "CozyCode".into()
+            } else if project {
                 "Project".into()
             } else if synced {
-                "Agent Sync".into()
+                let mut sources = self
+                    .origins
+                    .server_sources(&s.name)
+                    .filter_map(all::client_label);
+                match (sources.next(), sources.next()) {
+                    (Some(agent), None) => agent.into(),
+                    (Some(_), Some(_)) => "User".into(),
+                    _ => "Agent Sync".into(),
+                }
             } else {
-                path.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned()
+                all::client_label(self.agent).unwrap_or("User").into()
             };
             s.registration = Some(Registration {
                 path: path.to_owned(),
@@ -173,6 +225,7 @@ impl Catalog<'_> {
                 version,
                 keys: keys.iter().map(|s| (*s).to_owned()).collect(),
                 name: s.name.clone(),
+                bundled: s.bundled,
                 sync: synced.then(|| self.agent.to_owned()),
             });
             self.all.push(s);
@@ -182,6 +235,16 @@ impl Catalog<'_> {
 }
 
 impl Server {
+    #[must_use]
+    pub fn bundled(&self) -> bool {
+        self.bundled
+    }
+
+    #[must_use]
+    pub fn synced(&self) -> bool {
+        self.registration.as_ref().is_some_and(|r| r.sync.is_some())
+    }
+
     #[must_use]
     pub fn config(&self) -> Option<&Path> {
         self.registration.as_ref().map(|r| r.real.as_path())
@@ -290,6 +353,7 @@ impl Change<'_> {
 
 impl Registration {
     fn without(&self, text: &str) -> crate::Result<String> {
+        crate::check(!self.bundled, "Disable bundled servers in Settings.")?;
         let changed = || crate::rpc::invalid("Server configuration changed. Reload and try again.");
         if self.keys.is_empty() {
             let mut doc = text

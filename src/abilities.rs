@@ -78,6 +78,7 @@ pub struct Server {
     pub project: bool,
     pub source: String,
     pub other_sources: Vec<String>,
+    bundled: bool,
     registration: Option<servers::Registration>,
 }
 
@@ -170,12 +171,20 @@ fn without_header(text: &str) -> &str {
 }
 
 impl Abilities {
-    pub(crate) fn identify(&mut self) {
+    pub(crate) fn identify(&mut self, command: &str) {
         let mut seen = std::collections::BTreeSet::new();
         let origins = origins::Origins::load();
         self.skills.retain(|s| seen.insert(s.name.to_lowercase()));
         for skill in &self.skills {
-            let fallback = skill.origin.label().trim_end_matches(" Skill");
+            let fallback = match (skill.origin, command) {
+                (Origin::Project, _) => "Project",
+                (Origin::Personal, _) => "User",
+                (_, "claude") => "Claude",
+                (_, "codex") => "Codex",
+                (_, "opencode") => "OpenCode",
+                (_, "agy") => "Antigravity",
+                _ => skill.origin.label().trim_end_matches(" Skill"),
+            };
             let label = skill.path.as_ref().map_or_else(
                 || fallback.into(),
                 |path| {
@@ -238,7 +247,7 @@ impl Profile {
         found
             .skills
             .retain(|skill| !crate::tools::CREDENTIAL_TOOLS.contains(&skill.name.as_str()));
-        found.identify();
+        found.identify(&self.command);
         found.skills.truncate(MAX);
         found.commands.truncate(MAX);
         if let Ok(mut all) = LISTED.lock() {

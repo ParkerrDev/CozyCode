@@ -772,7 +772,7 @@ impl Store {
         &self,
         db: &Connection,
         (thread, parent): (i64, Option<i64>),
-        profile: &Profile,
+        (profile, without): (&Profile, &crate::tools::Withheld),
         asked: &str,
     ) -> Result<(Lab, Option<crate::mcp::Attachment>, crate::insight::Notes)> {
         // A delegated task gets what its thread was asked to pass on.
@@ -785,11 +785,12 @@ impl Store {
             None
         } else {
             self.attachment(db, thread)?
+                .and_then(|a| a.filtered(without))
         };
         // Only an agent with our tools can keep a list or answer the others.
         let mut notes = Vec::new();
         let asked = crate::actionshell::review::unpack(asked, &mut notes);
-        if control.is_some() && crate::mcp::reaches(&profile.command) {
+        if control.as_ref().is_some_and(|a| a.builtin) && crate::mcp::reaches(&profile.command) {
             notes.extend(crate::tasks::brief(db, thread, &profile.command)?.map(|s| ("Tasks", s)));
         }
         if !lab.on
@@ -811,12 +812,13 @@ impl Store {
     fn words(
         db: &Connection,
         at: (i64, Option<i64>),
-        (profile, root): (&Profile, Option<&String>),
+        (profile, root, without): (&Profile, Option<&String>, &crate::tools::Withheld),
         asked: &str,
         (lab, mut notes): (&Lab, crate::insight::Notes),
     ) -> Result<Words> {
-        let spoken =
-            root.map(|root| crate::abilities::speak(profile, std::path::Path::new(root), asked));
+        let spoken = root.map(|root| {
+            crate::abilities::speak(profile, std::path::Path::new(root), asked, without)
+        });
         let (said, command) = spoken.map_or((asked.to_owned(), None), |s| (s.text, s.command));
         if let Some(goal) = crate::goal::brief(db, at.0, "")?.strip_prefix("\n\n") {
             notes.insert(0, ("Goal", goal.into()));
@@ -891,6 +893,27 @@ impl Store {
         Ok((project, parent, profile, roots))
     }
 
+    fn watch_input(
+        &self,
+        db: &Connection,
+        thread: i64,
+        turn: &str,
+        words: Words,
+    ) -> Result<(String, crate::turn::Watch, Option<String>)> {
+        let inbox = crate::alerts::inbox::Inbox::open(db, thread)?;
+        let text = inbox.as_ref().map(|v| v.include(&words.text));
+        let mut layout = words.layout;
+        layout.surround(
+            text.as_ref()
+                .map_or(0, |t| t.len().saturating_sub(words.text.len())),
+            0,
+        );
+        let text = text.unwrap_or(words.text);
+        let mut watch = crate::turn::Watch::new(self, thread, turn, &words.resumed, inbox)?;
+        watch.layout = layout;
+        Ok((text, watch, words.command))
+    }
+
     fn start(
         &self,
         db: &Connection,
@@ -905,12 +928,20 @@ impl Store {
         }
         let asked = crate::goal::begin(db, thread, prompt)?;
         crate::tasks::begin(db, thread, asked)?;
-        let (lab, control, notes) = self.given(db, (thread, parent), &profile, asked)?;
+        let without = crate::tools::Withheld::of(db, &profile.command)?.for_thread();
+        let (lab, control, notes) =
+            self.given(db, (thread, parent), (&profile, &without), asked)?;
         let asked = crate::actionshell::original_request(asked);
         let read = crate::mentions::for_agent(asked);
         let at = (thread, parent);
         let session = Session::for_turn(db, thread, &profile, &lab, &read)?;
-        let words = Self::words(db, at, (&profile, roots.first()), &read, (&lab, notes))?;
+        let words = Self::words(
+            db,
+            at,
+            (&profile, roots.first(), &without),
+            &read,
+            (&lab, notes),
+        )?;
         let message = Self::heard(db, (thread, project), input, asked, words.shared)?;
         if let Some(source) = edit {
             source.link(db, message)?;
@@ -918,24 +949,14 @@ impl Store {
         crate::story::begin_fresh(db, thread, message)?;
         let files = crate::files::TurnFiles::save(db, message, selected)?;
         let turn = crate::work::start(db, thread, message)?;
-        let inbox = crate::alerts::inbox::Inbox::open(db, thread)?;
-        let text = inbox.as_ref().map(|v| v.include(&words.text));
-        let mut layout = words.layout;
-        layout.surround(
-            text.as_ref()
-                .map_or(0, |t| t.len().saturating_sub(words.text.len())),
-            0,
-        );
-        let text = text.unwrap_or(words.text);
-        let mut watch = crate::turn::Watch::new(self, thread, &turn, &words.resumed, inbox)?;
-        watch.layout = layout;
+        let (text, watch, command) = self.watch_input(db, thread, &turn, words)?;
         let request = Request {
             lean: Self::lean_in(db, &profile.command)?
                 || (lab.has(Trick::Lean) && crate::harness::supports(&profile.command)),
             reach: Self::thread_reach_in(db, thread)?,
-            command: words.command,
+            command,
             control,
-            without: crate::tools::Withheld::of(db, &profile.command)?.for_thread(),
+            without,
             session,
             files,
             link_pulls: true,
@@ -1121,13 +1142,15 @@ impl Store {
         let (_, parent, profile, roots) = self.destination(&db, thread, None)?;
         let asked = crate::goal::begin(&db, thread, draft)?;
         crate::tasks::begin(&db, thread, asked)?;
-        let (lab, control, notes) = self.given(&db, (thread, parent), &profile, asked)?;
+        let without = crate::tools::Withheld::of(&db, &profile.command)?.for_thread();
+        let (lab, control, notes) =
+            self.given(&db, (thread, parent), (&profile, &without), asked)?;
         let asked = crate::actionshell::original_request(asked);
         let read = crate::mentions::for_agent(asked);
         let words = Self::words(
             &db,
             (thread, parent),
-            (&profile, roots.first()),
+            (&profile, roots.first(), &without),
             &read,
             (&lab, notes),
         )?;
@@ -1136,7 +1159,7 @@ impl Store {
             lean: Self::lean_in(&db, &profile.command)?
                 || (lab.has(Trick::Lean) && crate::harness::supports(&profile.command)),
             reach: Self::thread_reach_in(&db, thread)?,
-            without: crate::tools::Withheld::of(&db, &profile.command)?.for_thread(),
+            without,
             command: words.command,
             control,
             session: Session::New,

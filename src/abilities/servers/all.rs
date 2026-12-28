@@ -65,7 +65,13 @@ const CLIENTS: &[(&str, &str, &str, &[&str])] = &[
     ),
 ];
 
-#[derive(Default)]
+pub(super) fn client_label(agent: &str) -> Option<&'static str> {
+    CLIENTS
+        .iter()
+        .find(|(id, ..)| *id == agent)
+        .map(|(_, label, ..)| *label)
+}
+
 pub struct ServerLibrary {
     pub groups: BTreeMap<String, ServerGroup>,
     pub skipped: BTreeSet<String>,
@@ -76,7 +82,24 @@ pub struct ServerGroup {
     pub agents: BTreeSet<String>,
     pub programs: BTreeSet<String>,
     pub synced: bool,
+    pub origins: BTreeSet<String>,
+    bundled: bool,
     registrations: Vec<Registration>,
+}
+
+impl Default for ServerLibrary {
+    fn default() -> Self {
+        let builtin = ServerGroup {
+            bundled: true,
+            origins: BTreeSet::from(["CozyCode".into()]),
+            programs: BTreeSet::from(["Thread tools".into()]),
+            ..ServerGroup::default()
+        };
+        Self {
+            groups: BTreeMap::from([(crate::mcp::NAME.into(), builtin)]),
+            skipped: BTreeSet::new(),
+        }
+    }
 }
 
 impl ServerLibrary {
@@ -131,6 +154,10 @@ impl ServerLibrary {
             let group = self.groups.entry(server.name).or_default();
             group.agents.insert(label.to_owned());
             group.programs.insert(server.runs);
+            group.bundled |= reg.bundled;
+            if server.source != "Agent Sync" {
+                group.origins.insert(server.source);
+            }
             group.synced |= reg.sync.is_some();
             if !group.registrations.contains(&reg) {
                 group.registrations.push(reg);
@@ -140,6 +167,22 @@ impl ServerLibrary {
 }
 
 impl ServerGroup {
+    #[must_use]
+    pub fn bundled(&self) -> bool {
+        self.bundled
+    }
+
+    #[must_use]
+    pub fn origin(&self) -> &str {
+        if self.bundled {
+            "CozyCode"
+        } else if self.origins.len() > 1 {
+            "User"
+        } else {
+            self.origins.first().map_or("Agent Sync", String::as_str)
+        }
+    }
+
     /// # Errors
     /// Rejects stale or protected files before writing any configuration.
     pub fn remove(&self) -> Result<()> {
@@ -147,6 +190,7 @@ impl ServerGroup {
     }
 
     fn apply(&self, sync: &Exclusions) -> Result<()> {
+        check(!self.bundled, "Disable bundled servers in Settings.")?;
         check(!self.registrations.is_empty(), "No registrations found.")?;
         let mut files = BTreeMap::<&Path, Vec<&Registration>>::new();
         for reg in &self.registrations {

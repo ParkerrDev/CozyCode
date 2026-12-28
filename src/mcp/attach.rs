@@ -14,6 +14,7 @@ const PATIENCE: u32 = 3600;
 #[derive(Clone, Debug)]
 pub(crate) struct Attachment {
     program: PathBuf,
+    pub(crate) builtin: bool,
     data: PathBuf,
     thread: i64,
     /// A folder of ours with the file Antigravity looks for.
@@ -41,12 +42,24 @@ impl Attachment {
         });
         Ok(Self {
             program,
+            builtin: true,
             data: store.directory().to_owned(),
             thread,
             folder: store.directory().join("agents"),
             others: store.extension_servers(db)?,
             listen,
         })
+    }
+
+    pub(crate) fn filtered(mut self, off: &crate::tools::Withheld) -> Option<Self> {
+        use crate::tools::Kind;
+        self.builtin = off.permits(Kind::Server, NAME);
+        self.others
+            .retain(|(_, name, _)| off.permits(Kind::Server, name));
+        if !self.builtin {
+            self.listen = None;
+        }
+        (self.builtin || !self.others.is_empty()).then_some(self)
     }
 
     /// How an extension's server is started: by us, so that what the person
@@ -113,12 +126,18 @@ impl Attachment {
     pub(crate) fn claude(&self, cmd: &mut Command, free: bool) {
         let mut all = self.others();
         let names: Vec<String> = all.keys().map(|n| format!("mcp__{n}")).collect();
-        all.insert(NAME.into(), self.entry());
+        if self.builtin {
+            all.insert(NAME.into(), self.entry());
+        }
         cmd.arg("--mcp-config")
             .arg(json!({"mcpServers": all}).to_string());
         if !free {
             // Nobody can answer a question here, so it would be a refusal.
-            let allowed = std::iter::once(format!("mcp__{NAME}")).chain(names);
+            let allowed = self
+                .builtin
+                .then(|| format!("mcp__{NAME}"))
+                .into_iter()
+                .chain(names);
             cmd.arg("--allowedTools")
                 .arg(allowed.collect::<Vec<_>>().join(","));
         }
@@ -140,6 +159,9 @@ impl Attachment {
             format!("{name}.default_tools_approval_mode=\"approve\""),
             format!("{name}.tool_timeout_sec={PATIENCE}"),
         ];
+        if !self.builtin {
+            values.clear();
+        }
         for (extension, own, server) in &self.others {
             let name = format!("mcp_servers.{own}");
             if let Some(url) = &server.url {
@@ -161,6 +183,9 @@ impl Attachment {
 
     /// The same for a Codex thread that starts without any other server.
     pub(crate) fn codex_thread(&self) -> Value {
+        if !self.builtin {
+            return json!({});
+        }
         let mut entry = self.entry();
         if let Some(map) = entry.as_object_mut() {
             map.insert("default_tools_approval_mode".into(), json!("approve"));
@@ -178,6 +203,9 @@ impl Attachment {
             .collect();
         let mut all =
             vec![json!({"name": NAME, "command": self.program, "args": ["mcp"], "env": env})];
+        if !self.builtin {
+            all.clear();
+        }
         let home = json!([{"name": "PBRAINCODE_HOME", "value": self.data}]);
         for (extension, name, server) in &self.others {
             all.push(match &server.url {
@@ -192,7 +220,11 @@ impl Attachment {
     /// The names of the servers this brings.
     pub(crate) fn names(&self) -> Vec<&str> {
         let own = self.others.iter().map(|(_, name, _)| name.as_str());
-        std::iter::once(NAME).chain(own).collect()
+        self.builtin
+            .then_some(NAME)
+            .into_iter()
+            .chain(own)
+            .collect()
     }
 
     /// What `OpenCode` adds to its settings for this run.
@@ -203,7 +235,10 @@ impl Attachment {
             .map(|(k, v)| (k.to_owned(), json!(v)))
             .collect();
         let entry = json!({"type": "local", "command": [self.program, "mcp"], "environment": env});
-        let mut all = serde_json::Map::from_iter([(NAME.to_owned(), entry)]);
+        let mut all = serde_json::Map::new();
+        if self.builtin {
+            all.insert(NAME.into(), entry);
+        }
         let home = json!({"PBRAINCODE_HOME": self.data});
         for (extension, name, server) in &self.others {
             let [verb, extension, own] = Self::starter(extension, name);
@@ -224,7 +259,9 @@ impl Attachment {
         std::fs::create_dir_all(&place)?;
         let entry = json!({"command": self.program, "args": ["mcp"]});
         let mut all = self.others();
-        all.insert(NAME.into(), entry);
+        if self.builtin {
+            all.insert(NAME.into(), entry);
+        }
         let body = json!({"mcpServers": all}).to_string();
         write_if_new(&place.join("mcp_config.json"), &body)?;
         cmd.env("PBRAINCODE_HOME", &self.data)

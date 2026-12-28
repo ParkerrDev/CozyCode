@@ -67,6 +67,11 @@ fn begin(
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let mut profile = store.turn_profile(db, thread, &name)?;
+    check(
+        crate::tools::Withheld::of(db, &profile.command)?
+            .permits(crate::tools::Kind::Skill, "organize-threads"),
+        "Enable Organize threads in Settings > Skills & MCP first.",
+    )?;
     if let Some(expected) = target {
         let roots = Store::context_roots(db, project, thread)?;
         expected.verify(&crate::DeliveryTarget::new(
@@ -126,7 +131,7 @@ impl Run {
             link_pulls: false,
             session: crate::run::Session::Resume,
             control: None,
-            without: crate::tools::Withheld::default(),
+            without: crate::tools::Withheld::of(&store.db()?, &self.profile.command)?.for_thread(),
             lean: false,
             reach: crate::harness::Reach::Project,
             command: None,

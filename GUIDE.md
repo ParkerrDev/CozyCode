@@ -1321,7 +1321,20 @@ extra local refresh and leaves current links and registrations in place.
 
 The switches on the shared lists control future Codex, Claude and OpenCode
 chats in one click. **Mixed** means some are off. Click it to enable all three.
+The built-in thread server and Organize threads switches also cover Grok
+and Antigravity. Those agents manage their other tools outside CozyCode.
 Use **Overrides** for a single provider's MCP settings.
+
+The source beside each name identifies the original file or registration.
+A Claude skill linked into Codex still says **Claude**. **User** covers shared
+local files and servers with multiple independent registrations. **Agent Sync**
+identifies hub entries and older copies with no recorded original. Select a
+skill with multiple sources to see each path.
+
+**CozyCode** marks bundled items. Use their switches to disable or restore
+them. The app keeps their files and registrations in place. Turning off the
+**cozycode** MCP server also removes thread tools such as tasks and approvals
+from new runs in those chats. Standalone agent settings stay unchanged.
 
 | Tab | What you can do |
 | --- | --- |

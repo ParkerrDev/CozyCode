@@ -52,15 +52,32 @@ pub fn optional(command: &str) -> bool {
 const OPTIONAL: [&str; 3] = ["claude", "codex", "opencode"];
 
 impl Tool {
+    /// The app controls its own server and organizer even when the harness
+    /// cannot turn off third-party registrations for an individual run.
+    #[must_use]
+    pub fn switchable(command: &str, kind: Kind, name: &str) -> bool {
+        optional(command)
+            || (crate::mcp::reaches(command)
+                && matches!(
+                    (kind, name),
+                    (Kind::Server, crate::mcp::NAME) | (Kind::Skill, "organize-threads")
+                ))
+    }
+
     /// One choice for every harness with per-run tool controls, including
     /// accounts that may be added later.
     #[must_use]
-    pub fn shared(kind: Kind, name: &str) -> [Self; 3] {
-        OPTIONAL.map(|agent| Self {
-            agent: agent.to_owned(),
-            kind,
-            name: name.to_owned(),
-        })
+    pub fn shared(kind: Kind, name: &str) -> Vec<Self> {
+        OPTIONAL
+            .into_iter()
+            .chain(["grok", "agy"])
+            .filter(|agent| Self::switchable(agent, kind, name))
+            .map(|agent| Self {
+                agent: agent.to_owned(),
+                kind,
+                name: name.to_owned(),
+            })
+            .collect()
     }
 }
 
@@ -237,7 +254,7 @@ impl Store {
                     continue;
                 }
                 check(
-                    optional(&tool.agent),
+                    Tool::switchable(&tool.agent, tool.kind, &tool.name),
                     "This agent always starts with all of its tools",
                 )?;
                 check(
@@ -296,7 +313,12 @@ mod tests {
     fn shared_choice_leaves_other_kinds_alone() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let store = Store::at(dir.path())?;
-        let batch = |on| Tool::shared(Kind::Skill, "maps").map(|t| (t, on));
+        let batch = |on| {
+            Tool::shared(Kind::Skill, "maps")
+                .into_iter()
+                .map(|t| (t, on))
+                .collect::<Vec<_>>()
+        };
         store.set_tools(&batch(false))?;
         for agent in OPTIONAL {
             let off = Withheld::of(&store.db()?, agent)?;

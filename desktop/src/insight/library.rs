@@ -575,7 +575,7 @@ impl Studio {
             .and_then(|s| s.copies.get(&name.to_lowercase()))
             .map_or(0, Vec::len);
         let scope = if copies > 1 {
-            format!("{copies} sources")
+            format!("{scope} +{}", copies.saturating_sub(1))
         } else {
             scope.to_owned()
         };
@@ -593,6 +593,8 @@ impl Studio {
         .child(
             text(if copies > 1 {
                 "Choose source".into()
+            } else if item.source.as_ref().is_some_and(Source::bundled) {
+                "Bundled".into()
             } else if let Some(file) = item.source.as_ref().filter(|f| f.skill) {
                 let count = file.installations().count();
                 match count {
@@ -619,10 +621,13 @@ impl Studio {
         if item
             .source
             .as_ref()
-            .is_some_and(|f| f.installations().next().is_some())
+            .is_some_and(|f| f.bundled() || f.installations().next().is_some())
         {
             line = line
                 .child(self.shared_tool_switch(omarchycode::tools::Kind::Skill, &item.item.name));
+        }
+        if item.source.as_ref().is_some_and(Source::bundled) {
+            return line;
         }
         if self.insight.removal_sources(i, true).is_empty() {
             line = line.child(crate::controls::small(

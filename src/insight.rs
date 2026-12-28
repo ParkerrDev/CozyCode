@@ -277,10 +277,10 @@ impl Store {
         let roots = Self::context_roots(&db, thread.project, id)?;
         let gate = self.gate()?;
         let mut parts = references(&profile, &roots);
+        let off = Withheld::of(&db, &profile.command)?.for_thread();
         if let Some(root) = roots.first() {
             let mut local = profile.local_abilities(Path::new(root));
-            local.identify();
-            let off = Withheld::of(&db, &profile.command)?.for_thread();
+            local.identify(&profile.command);
             let skills = local
                 .skills
                 .iter()
@@ -302,7 +302,10 @@ impl Store {
                 }
             }
         }
-        if crate::mcp::reaches(&profile.command) && self.attachment(&db, id)?.is_some() {
+        if crate::mcp::reaches(&profile.command)
+            && off.permits(Kind::Server, crate::mcp::NAME)
+            && self.attachment(&db, id)?.is_some()
+        {
             let tools = crate::mcp::Server::new(self, Some(id)).tools();
             parts.push(part(
                 "CozyCode tools",

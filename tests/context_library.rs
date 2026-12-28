@@ -14,6 +14,8 @@ fn personal_files_and_memory() -> Result<()> {
         personal(&store, &dir)?;
         installations(&store, &dir)?;
         registrations(&dir)?;
+        bundled_skills(&store, &dir)?;
+        server_origins(&dir)?;
         memory(&store)?;
         return Ok(());
     }
@@ -56,6 +58,7 @@ fn personal(store: &Store, dir: &Path) -> Result<()> {
         .find(|d| d.source.skill)
         .context("skill")?;
     assert_eq!(skill.source.aliases().len(), 2);
+    assert_eq!(skill.source.scope, "User");
     assert_eq!(skill.summary, "Check the forecast");
     store.save_context_file(&skill.source, &format!("{body}\nUse metric units."))?;
     assert!(alias.is_symlink());
@@ -122,7 +125,7 @@ fn installations(store: &Store, home: &Path) -> Result<()> {
         .iter()
         .find(|item| item.title == "plot")
         .context("plugin")?;
-    assert_eq!(plot.source.scope, "Plugin · charts");
+    assert_eq!(plot.source.scope, "Codex · charts");
     assert!(plot.source.removals().is_empty());
     let skill = catalog
         .files
@@ -181,5 +184,74 @@ fn registrations(home: &Path) -> Result<()> {
     let after = profile.abilities(home);
     assert_eq!(after.servers.len(), 1);
     assert_eq!(after.servers.first().context("remaining")?.name, "weather");
+    Ok(())
+}
+
+fn bundled_skills(store: &Store, home: &Path) -> Result<()> {
+    use omarchycode::insight::library::Source;
+    let bundle = home.join(".local/share/omarchycode/skills/organize-threads");
+    let link = home.join(".codex/skills/organize-threads");
+    fs::create_dir_all(&bundle)?;
+    fs::write(bundle.join("SKILL.md"), "Bundled")?;
+    symlink(&bundle, &link)?;
+    let custom = home.join(".claude/skills/organize-threads");
+    fs::create_dir_all(&custom)?;
+    fs::write(custom.join("SKILL.md"), "Custom")?;
+    symlink(&custom, home.join(".agents/skills/organize-threads"))?;
+    let catalog = store.context_library(Target::blank(1), true)?;
+    let find = |body: &str| {
+        catalog
+            .files
+            .iter()
+            .find(|f| f.text == body)
+            .map(|f| &f.source)
+    };
+    let skill = find("Bundled").context("bundle")?;
+    assert_eq!(skill.scope, "CozyCode");
+    assert!(skill.bundled() && skill.removals().is_empty());
+    assert!(skill.remove(0).is_err());
+    assert!(Source::remove_from_agents(std::slice::from_ref(skill)).is_err());
+    assert!(store.save_context_file(skill, "").is_err());
+    assert!(link.is_symlink());
+    let independent = find("Custom").context("custom")?;
+    assert_eq!(independent.scope, "Claude");
+    assert!(!independent.bundled() && !independent.removals().is_empty());
+    Ok(())
+}
+
+fn server_origins(home: &Path) -> Result<()> {
+    use omarchycode::abilities::ServerLibrary;
+    let bin = home.join(".local/share/omarchycode/integrations/bin");
+    fs::create_dir_all(&bin)?;
+    let config = home.join(".config/opencode/opencode.json");
+    let settings = serde_json::json!({"mcp":{"servers":{
+        "disk":{"command":["mcp-lazy","--name","disk","--",bin.join("steward"),"mcp"]},
+        "steward":{"command":["/opt/user/steward"]},
+        "charts":{"command":["plot"]},
+    }}});
+    fs::write(&config, settings.to_string())?;
+    fs::write(
+        home.join(".local/share/agent-sync/state.json"),
+        r#"{"library":{"servers":{"opencode":{"charts":"digest"}},"sources":{"charts":["antigravity"]}}}"#,
+    )?;
+    let library = ServerLibrary::scan(&[]);
+    let group = |name| library.groups.get(name).context("server");
+    for name in ["disk", "cozycode"] {
+        let bundled = group(name)?;
+        assert_eq!(bundled.origin(), "CozyCode");
+        assert!(bundled.bundled() && bundled.remove().is_err());
+    }
+    assert_eq!(group("charts")?.origin(), "Antigravity");
+    assert_eq!(group("steward")?.origin(), "OpenCode");
+    let profile: omarchycode::Profile =
+        serde_json::from_value(serde_json::json!({"name":"Work","command":"opencode"}))?;
+    let list = profile.abilities(home);
+    let disk = list
+        .servers
+        .iter()
+        .find(|s| s.name == "disk")
+        .context("disk")?;
+    assert!(disk.bundled() && disk.remove().is_err());
+    assert_eq!(fs::read_to_string(config)?, settings.to_string());
     Ok(())
 }

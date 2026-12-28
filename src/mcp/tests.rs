@@ -604,3 +604,50 @@ fn identity_controls_can_follow_a_file_and_return_to_manual_names() -> anyhow::R
     assert!(status.pointer("/this_thread/identity").is_none());
     Ok(())
 }
+
+#[test]
+fn disable_thread_tools_without_removing_an_extension() -> anyhow::Result<()> {
+    use crate::tools::{Kind, Tool, Withheld};
+    use anyhow::Context;
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let changes = |on| {
+        Tool::shared(Kind::Server, "cozycode")
+            .into_iter()
+            .map(|t| (t, on))
+            .collect::<Vec<_>>()
+    };
+    store.set_tools(&changes(false))?;
+    for command in ["claude", "codex", "opencode", "agy", "grok"] {
+        assert!(!Withheld::of(&store.db()?, command)?.permits(Kind::Server, "cozycode"));
+    }
+    let off = Withheld::of(&store.db()?, "codex")?;
+    assert!(
+        Attachment::new(&store, &store.db()?, 1)?
+            .filtered(&off)
+            .is_none()
+    );
+    let extra = store.extension_home().join("more");
+    std::fs::create_dir_all(&extra)?;
+    std::fs::write(
+        extra.join("extension.json"),
+        r#"{"name":"More","servers":{"here":{"command":"x"}}}"#,
+    )?;
+    store.set_extension("more", true)?;
+    let given = Attachment::new(&store, &store.db()?, 1)?
+        .filtered(&off)
+        .context("extension")?;
+    assert_eq!(given.names(), ["here"]);
+    assert!(given.listen.is_none());
+    assert_eq!(given.codex_thread(), json!({}));
+    assert!(!given.codex().join(" ").contains("mcp_servers.cozycode"));
+    assert!(given.opencode().pointer("/mcp/servers/cozycode").is_none());
+    assert!(given.opencode().pointer("/mcp/servers/here").is_some());
+    let mut claude = Command::new("claude");
+    given.claude(&mut claude, false);
+    let args: Vec<_> = claude.as_std().get_args().collect();
+    assert!(args.iter().any(|s| *s == "mcp__here"));
+    store.set_tools(&changes(true))?;
+    assert!(Withheld::of(&store.db()?, "claude")?.permits(Kind::Server, "cozycode"));
+    Ok(())
+}

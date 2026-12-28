@@ -97,9 +97,12 @@ impl Studio {
             let matches = std::iter::once(name)
                 .chain(&group.agents)
                 .chain(&group.programs)
+                .chain(&group.origins)
                 .any(|s| s.to_lowercase().contains(&query));
             let synced = group.synced && "agent sync".contains(&query);
-            if (matches || synced) && rows.len() < SHOWN {
+            if (matches || synced || group.origin().to_lowercase().contains(&query))
+                && rows.len() < SHOWN
+            {
                 rows.push(self.server_group(name, group));
             }
         }
@@ -149,34 +152,31 @@ impl Studio {
             .cloned()
             .collect::<Vec<_>>()
             .join(", ");
-        let runs = if group.synced {
-            format!("{runs} · Agent Sync")
-        } else {
-            runs
+        let runs = match agents.len() {
+            0 => runs,
+            1 | 2 => format!("{runs} · {}", agents.join(", ")),
+            count => format!("{runs} · {count} agents"),
         };
-        if self.abilities.all.review.as_deref() == Some(name) {
+        if !group.bundled() && self.abilities.all.review.as_deref() == Some(name) {
             return self.review_server_group(name, &agents.join(", "), &runs);
         }
-        let label = if agents.len() <= 2 {
-            agents.join(", ")
-        } else {
-            format!("{} agents", agents.len())
-        };
-        let remove = small(
-            format!("remove-all-{name}"),
-            "Remove from all agents",
-            Icon::Trash,
-            c,
-            Action::Abilities(Input::ReviewAll(Some(name.to_owned()))),
-        );
+        let remove = (!group.bundled()).then(|| {
+            small(
+                format!("remove-all-{name}"),
+                "Remove from all agents",
+                Icon::Trash,
+                c,
+                Action::Abilities(Input::ReviewAll(Some(name.to_owned()))),
+            )
+        });
         Line::new(&format!("all-{name}"), name, &runs).show(
             c,
             row()
                 .gap(8.)
                 .center_y()
-                .child(super::tag(&label, c.muted, c))
+                .child(super::tag(group.origin(), c.muted, c))
                 .child(self.shared_tool_switch(super::Kind::Server, name))
-                .child(remove),
+                .children(remove),
         )
     }
 
@@ -235,6 +235,11 @@ mod tests {
         click(&mut rt, "library-MCP")?;
         wait_until(&mut rt, |s| s.abilities.all.library.is_some())?;
         assert!(rt.state.abilities.all.active);
+        assert!(rt.find("remove-all-cozycode").is_none());
+        click(&mut rt, "shared-Server-cozycode")?;
+        wait_until(&mut rt, |s| s.data.tools_off.len() == 5)?;
+        click(&mut rt, "shared-Server-cozycode")?;
+        wait_until(&mut rt, |s| s.data.tools_off.is_empty())?;
         rt.update(|s, _| {
             let mut group = ServerGroup::default();
             group

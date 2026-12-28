@@ -70,7 +70,7 @@ impl Removal {
 
 impl Source {
     pub(super) fn register(&mut self, alias: &Path, local: bool) {
-        if !self.skill {
+        if !self.skill || self.bundled() {
             return;
         }
         let Some(folder) = alias.parent() else {
@@ -120,6 +120,7 @@ impl Source {
     }
 
     fn lock_skill(&self) -> Result<fs::File> {
+        check(!self.bundled(), "Disable bundled skills in Settings.")?;
         self.verify()?;
         let file = open(&self.real)?;
         file.try_lock()

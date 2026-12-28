@@ -12,7 +12,7 @@ use omarchycode::{
     Profile, Reach,
     abilities::{Abilities, Origin, Server, Skill},
     helpers::HELPERS,
-    tools::{self, Kind, Tool},
+    tools::{Kind, Tool},
 };
 use rune::{El, col, row, text};
 use std::{
@@ -362,7 +362,7 @@ impl Studio {
     /// The tool of the agent behind a provider, when it can go without it.
     fn tool(&self, provider: &str, kind: Kind, name: &str) -> Option<Tool> {
         let profile = self.data.profiles.iter().find(|p| p.name == provider)?;
-        tools::optional(&profile.command).then(|| Tool {
+        Tool::switchable(&profile.command, kind, name).then(|| Tool {
             agent: profile.command.clone(),
             kind,
             name: name.to_owned(),
@@ -393,9 +393,14 @@ impl Studio {
             .filter(|&t| self.data.tools_off.contains(t))
             .count();
         let key = format!("shared-{kind:?}-{name}");
-        let action = Action::Abilities(Input::Use(tools.to_vec(), off != 0));
-        let title = format!("{name} in Codex, Claude and OpenCode");
-        let control = if off == 0 || off == tools.len() {
+        let count = tools.len();
+        let action = Action::Abilities(Input::Use(tools, off != 0));
+        let title = if count > 3 {
+            format!("{name} in Codex, Claude, OpenCode, Grok and Antigravity")
+        } else {
+            format!("{name} in Codex, Claude and OpenCode")
+        };
+        let control = if off == 0 || off == count {
             toggle(&key, &title, off == 0, c, action)
         } else {
             outline(key, "Mixed", c, action)
@@ -595,7 +600,7 @@ impl Studio {
     fn server_removal(&self, server: &Server) -> El {
         let c = self.data.colors;
         let path = server.config().map_or_default(|p| p.display().to_string());
-        let note = if server.source == "Agent Sync" {
+        let note = if server.synced() {
             "Local sync will skip this server for this harness. Other devices keep it."
         } else {
             "The server program stays installed."
@@ -628,6 +633,35 @@ impl Studio {
         .show(c, controls)
     }
 
+    fn server_row(&self, server: &Server) -> El {
+        let c = self.data.colors;
+        let mut marks = row().center_y().gap(6.).shrink_by(0.);
+        let count = server.other_sources.len();
+        let label = if count == 0 {
+            server.source.clone()
+        } else {
+            format!("{} +{count}", server.source)
+        };
+        marks = marks.child(tag(&label, c.muted, c));
+        marks = marks.children(server.config().filter(|_| !server.bundled()).map(|_| {
+            crate::controls::small(
+                format!("remove-server-{}", server.name),
+                "Remove MCP server",
+                Icon::Trash,
+                c,
+                Action::Abilities(Input::Review(Some(Box::new(server.clone())))),
+            )
+        }));
+        let choice = self.tool_switch(Kind::Server, &server.name);
+        marks = marks.child(match choice.filter(|_| server.on) {
+            Some(choice) => choice,
+            None if server.on => tag("On", c.signal, c),
+            None => tag("Off", c.muted, c),
+        });
+        let key = format!("server-{}", server.name);
+        Line::new(&key, &server.name, &server.runs).show(c, marks)
+    }
+
     fn server_section(&self, servers: &[Server]) -> El {
         let c = self.data.colors;
         let mut rows = Vec::new();
@@ -639,36 +673,27 @@ impl Studio {
                     .chain(&server.other_sources)
                     .any(|part| part.to_lowercase().contains(&query))
         };
+        if "cozycode thread tools".contains(&query)
+            && !servers.iter().any(|s| s.name == "cozycode")
+            && let Some(toggle) = self.tool_switch(Kind::Server, "cozycode")
+        {
+            rows.push(
+                Line::new("server-cozycode", "cozycode", "Thread tools").show(
+                    c,
+                    row()
+                        .gap(6.)
+                        .center_y()
+                        .child(tag("CozyCode", c.muted, c))
+                        .child(toggle),
+                ),
+            );
+        }
         for server in servers.iter().filter(matches).take(SHOWN) {
             if self.abilities.removing.as_deref() == Some(server) {
                 rows.push(self.server_removal(server));
                 continue;
             }
-            let mut marks = row().center_y().gap(6.).shrink_by(0.);
-            let count = server.other_sources.len();
-            let label = if count == 0 {
-                server.source.clone()
-            } else {
-                format!("{} +{count}", server.source)
-            };
-            marks = marks.child(tag(&label, c.muted, c));
-            marks = marks.children(server.config().map(|_| {
-                crate::controls::small(
-                    format!("remove-server-{}", server.name),
-                    "Remove MCP server",
-                    Icon::Trash,
-                    c,
-                    Action::Abilities(Input::Review(Some(Box::new(server.clone())))),
-                )
-            }));
-            let choice = self.tool_switch(Kind::Server, &server.name);
-            marks = marks.child(match choice.filter(|_| server.on) {
-                Some(choice) => choice,
-                None if server.on => tag("On", c.signal, c),
-                None => tag("Off", c.muted, c),
-            });
-            let key = format!("server-{}", server.name);
-            rows.push(Line::new(&key, &server.name, &server.runs).show(c, marks));
+            rows.push(self.server_row(server));
         }
         if rows.is_empty() {
             let empty = if servers.is_empty() {

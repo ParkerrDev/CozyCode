@@ -1,6 +1,6 @@
 //! Local desktop sources. A captured path or model message is never a write target.
 mod removal;
-use crate::abilities::origins::{Origins, location};
+use crate::abilities::origins::{Origins, bundled_skill, location};
 use crate::{Result, Store, Target, abilities::disk::header, check, keep::Gate, rpc::invalid};
 pub use removal::Removal;
 use std::{
@@ -26,6 +26,7 @@ pub struct Source {
     aliases: Vec<PathBuf>,
     removals: Vec<Removal>,
     real: PathBuf,
+    bundled: bool,
     version: blake3::Hash,
     pub scope: String,
     pub skill: bool,
@@ -33,6 +34,11 @@ pub struct Source {
 }
 
 impl Source {
+    #[must_use]
+    pub fn bundled(&self) -> bool {
+        self.bundled
+    }
+
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.real
@@ -177,7 +183,9 @@ struct Scan {
 }
 
 fn read_only(real: &Path) -> Option<&'static str> {
-    if real.to_string_lossy().contains("/plugins/cache/")
+    if real.ends_with("SKILL.md") && bundled_skill(real) {
+        Some("Included with CozyCode. Use the switch in Skills to disable it.")
+    } else if real.to_string_lossy().contains("/plugins/cache/")
         || real.to_string_lossy().contains("/skills/.system/")
     {
         Some("Managed by the provider. Change it in the provider or plugin settings.")
@@ -255,6 +263,7 @@ impl Scan {
         let mut source = Source {
             removals: Vec::new(),
             aliases: vec![alias.into()],
+            bundled: skill && bundled_skill(&real),
             real,
             scope,
             skill,
@@ -277,7 +286,7 @@ impl Scan {
         text: &str,
         (title, detail): (&mut String, String),
     ) -> (String, String) {
-        if scope == "Project" {
+        if scope == "Project" && !bundled_skill(real) {
             return (scope.into(), detail);
         }
         let base = if scope == "Plugin" {
@@ -311,6 +320,21 @@ impl Scan {
 
     fn skip(&mut self) {
         self.result.skipped = self.result.skipped.saturating_add(1);
+    }
+
+    fn bundle(&mut self, root: &Path) {
+        self.personal(root);
+        for name in ["cozycode", "agent-browser", "chatgpt", "steward"] {
+            let folder = root.join("integrations").join(name).join("skill");
+            if let Ok(entries) = folder.read_dir() {
+                for entry in entries.take(32).flatten() {
+                    let path = entry.path().join("SKILL.md");
+                    if path.canonicalize().is_ok_and(|p| bundled_skill(&p)) {
+                        self.add(&path, "Local", None);
+                    }
+                }
+            }
+        }
     }
 
     fn personal(&mut self, dir: &Path) {
@@ -394,6 +418,7 @@ impl Scan {
             (
                 doc.source.skill,
                 doc.title.to_lowercase(),
+                !doc.source.bundled(),
                 doc.source.real.clone(),
             )
         });
@@ -439,7 +464,12 @@ impl Store {
                 }
                 scan.tree(&home.join(".codex/plugins/cache"), "Plugin");
                 scan.tree(&home.join(".claude/plugins/cache"), "Plugin");
-                scan.personal(&home.join(".local/share/omarchycode"));
+                scan.bundle(&home.join(".local/share/omarchycode"));
+            }
+            if cfg!(target_os = "macos")
+                && let Ok(bin) = crate::install_dir()
+            {
+                scan.bundle(&bin.join("../share/omarchycode"));
             }
             if let Some(dir) = actionshellengine::craft::own_dir().parent() {
                 scan.personal(dir);

@@ -408,6 +408,10 @@ impl Studio {
             self.note = Some("Enable a provider to organize threads.".into());
             return;
         }
+        if self.skill_off(&provider, "organize-threads") {
+            self.note = Some("Enable Organize threads in Settings > Skills & MCP first.".into());
+            return;
+        }
         let target = if self.is_away(&self.active) {
             self.blank_here(self.active.target.project)
         } else {
