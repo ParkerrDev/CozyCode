@@ -49,7 +49,7 @@ impl Store {
     /// Reports a message that was not accepted.
     pub fn send_apart(&self, thread: i64, text: &str) -> Result<crate::Turn> {
         crate::validate_body(text)?;
-        let program = std::env::current_exe()?.with_file_name("omarchycode");
+        let program = crate::install_dir()?.join("omarchycode");
         let mut runner = Command::new(program)
             .args(["send", &thread.to_string(), "-"])
             .env("TASTO_HOME", self.directory())

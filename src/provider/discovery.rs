@@ -2,6 +2,7 @@ mod listing;
 mod opencode;
 pub use listing::{ListedModel, split_effort};
 pub use opencode::OpenCodeModel;
+pub mod claude_reset;
 mod limits;
 mod reset;
 use super::{
@@ -65,7 +66,7 @@ impl Client {
             completed: vec![],
             pending: None,
         };
-        client.request(1,"initialize",json!({"clientInfo":{"name":"tasto","title":"BooCode","version":env!("CARGO_PKG_VERSION")}})).await?;
+        client.request(1,"initialize",json!({"clientInfo":{"name":"tasto","title":"CozyCode","version":env!("CARGO_PKG_VERSION")}})).await?;
         client.send(json!({"method":"initialized"})).await?;
         Ok(client)
     }

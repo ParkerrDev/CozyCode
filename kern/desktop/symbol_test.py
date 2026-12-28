@@ -1,4 +1,4 @@
-"""Compare native control paths with P3 artwork, without opening a window."""
+"""Compare native control paths with the reference artwork, without opening a window."""
 from hashlib import sha256
 from io import BytesIO
 import os
@@ -14,14 +14,13 @@ import cairo
 
 from host import HERE, connect, control_path
 from paint import control, control_mask, rgb
-from artwork_reference import SIDES
+from artwork_reference import SIDES, control_paths
 from artwork_test import read_strokes, stroke_bank, trace
 import gi
 gi.require_version("Rsvg", "2.0")
 from gi.repository import Rsvg
 
-SOURCE = (HERE.parents[1] / "desktop/src/controls.rs").read_text()
-ART = dict(re.findall(r'^    (\w+), "[^"]+", "([^"]+)";', SOURCE, re.M))
+ART = control_paths()
 KEYS = """ArrowRight queue-next
 Up queue-up|turn-previous
 Down queue-down|fold|scroll-end|turn-next|pane-1/providers

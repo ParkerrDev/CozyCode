@@ -59,7 +59,9 @@ def exercise(home):
     new_command = command.with_name('p3code')
     tasto = command.with_name('tasto')
     app = home/'Applications/Tasto.app'
-    branded = app.with_name('BooCode.app')
+    branded = app.with_name('CozyCode.app')
+    old_brand = app.with_name('BooCode.app')
+    cozy = command.with_name('cozycode')
     p3 = app.with_name('P3 Code.app')
     boo = command.with_name('boocode')
     old_app = app.with_name('pBrainCode.app')
@@ -75,6 +77,8 @@ def exercise(home):
         assert app.stat().st_ino == inode
         installer['verify'](app,'dev.parkerr.omarchycode')
         assert command.is_symlink() and command.resolve() == app/'Contents/MacOS/omarchycode'
+        assert old_brand.is_symlink() and old_brand.resolve(strict=True) == app
+        assert cozy.is_symlink() and cozy.resolve(strict=True) == command.resolve(strict=True)
         assert p3.is_symlink() and p3.resolve(strict=True) == app
         assert boo.is_symlink() and boo.resolve(strict=True) == command.resolve(strict=True)
         assert branded.is_symlink() and branded.resolve(strict=True) == app
@@ -95,11 +99,13 @@ def exercise(home):
     try:
         install(root/'terminal.py')
     except SystemExit as error:
-        if 'Existing BooCode.app' not in str(error):
+        if 'Existing CozyCode.app' not in str(error):
             raise
     else:
         raise RuntimeError('Replaced an unrelated app')
     branded.rmdir()
+    old_brand.unlink()
+    cozy.unlink()
     p3.unlink()
     boo.unlink()
     assert app.stat().st_ino == first
@@ -120,7 +126,7 @@ def exercise(home):
     assert backup.stat().st_ino == first
     installer['verify'](backup,'dev.parkerr.omarchycode')
     # Recreate the two app names and command links from the pBrainCode installer.
-    for link in (branded, p3, boo, legacy, old_app, command, previous, tasto, new_command):
+    for link in (branded, old_brand, cozy, p3, boo, legacy, old_app, command, previous, tasto, new_command):
         link.unlink()
     app.rename(old_app)
     legacy.symlink_to(old_app)

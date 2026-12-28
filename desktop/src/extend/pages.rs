@@ -21,7 +21,7 @@ const TIMES: [&str; 4] = [
     "daily 09:00",
     "weekdays 09:00",
 ];
-const NEW_EXTENSION: &str = "$boocode-extensions Make a BooCode extension that ";
+const NEW_EXTENSION: &str = "$cozycode-extensions Make a CozyCode extension that ";
 
 fn act(input: Input) -> Action {
     Action::Extend(input)

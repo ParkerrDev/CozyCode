@@ -5,7 +5,8 @@ use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
 /// Files that are only there once the person chose something.
-const CHOSEN: [&str; 5] = [
+const CHOSEN: [&str; 6] = [
+    "identities.json",
     "providers.json",
     "preferences.json",
     "keybindings.json",

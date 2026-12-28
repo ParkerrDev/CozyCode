@@ -37,7 +37,7 @@ def draw(scene, w):
 
     def show(ctx, layout):
         text = layout.get_text()
-        if w.tree[0].key == "harness-settings" or text.startswith(("Use P3 Code", "Use Harness")):
+        if w.tree[0].key == "harness-settings" or text.startswith(("Use CozyCode", "Use Harness")):
             assert not layout.is_ellipsized(), (text, width, height)
         render(ctx, layout)
 
@@ -84,7 +84,7 @@ def settings(root):
             for name in ("codex", "claude"):
                 for flag, mode in enumerate(("default", "lean")):
                     key = f"harness-{name}-{mode}"
-                    assert text(p, key) == ("Harness default", "P3 Code lean")[flag]
+                    assert text(p, key) == ("Harness default", "CozyCode lean")[flag]
                     assert painter.pointer_event(p, *point(p, key))[0] == 13
                     assert click(p, key) == ("set-harness", (2 if name == "codex" else 1,
                                                              int(name == "codex"), flag))
@@ -115,11 +115,11 @@ def replies(root):
     target = Harness(scene)
     with connect(scene) as w:
         painter = draw(scene, w)
-        assert text(w, "first-request-1") == "First request · 0 tokens · P3 Code lean"
+        assert text(w, "first-request-1") == "First request · 0 tokens · CozyCode lean"
         assert text(w, "first-request-3") == "First request · 42 tokens · Harness default"
         assert text(w, "first-request-7") == "First request · 99 tokens · Harness default"
         assert not any(n.key in ("first-request-2", "harness-switch-2") for n in w.tree)
-        assert text(w, "harness-switch-1") == "Use P3 Code lean"
+        assert text(w, "harness-switch-1") == "Use CozyCode lean"
         assert text(w, "harness-switch-3") == "Use Harness default"
         assert click(w, "harness-switch-1") == ("set-harness", (1, 0, 1, 1, 1, 1))
         assert click(w, "harness-switch-7") == ("set-harness", (1, 0, 1, 1, 7, 0))
@@ -127,7 +127,7 @@ def replies(root):
         name, args = click(w, "harness-switch-3")
         assert (name, args) == ("set-harness", (2, 1, 0, 2, 3, 0))
         with closing(target.apply(w.handover(), args)) as changed:
-            assert text(changed.window, "harness-switch-3") == "Use P3 Code lean"
+            assert text(changed.window, "harness-switch-3") == "Use CozyCode lean"
             assert text(changed.window, "first-request-3") == text(w, "first-request-3")
         refuse(target, w, args, "changed elsewhere")
         stale = click(w, "harness-switch-1")[1]
@@ -144,7 +144,7 @@ def limits(root):
     scene = sample(root, "disabled", 3, 4)
     with connect(scene) as w:
         assert text(w, "first-request-5") == "First request · 0 tokens · Harness default"
-        assert text(w, "first-request-6") == "First request · 17 tokens · P3 Code lean"
+        assert text(w, "first-request-6") == "First request · 17 tokens · CozyCode lean"
         assert not any(n.key.startswith("harness-switch-") for n in w.tree)
     plain = Workspace(scene.directory)
     with connect(plain) as w:
@@ -159,7 +159,7 @@ def limits(root):
     disabled = Table(("rowid", "name"), ((1, "Claude"),))
     (scene.directory / "disabled.ktb").write_bytes(encode(disabled))
     with connect(scene) as w:
-        assert text(w, "first-request-1") == "First request · 0 tokens · P3 Code lean"
+        assert text(w, "first-request-1") == "First request · 0 tokens · CozyCode lean"
         assert not any(n.key.startswith("harness-switch-") for n in w.tree)
 
 
@@ -171,7 +171,7 @@ def long_history(root):
     for name, table in views.items():
         (scene.directory / f"{name}.ktb").write_bytes(encode(table))
     with connect(scene) as w:
-        assert text(w, "first-request-64") == "First request · 1 token · P3 Code lean"
+        assert text(w, "first-request-64") == "First request · 1 token · CozyCode lean"
         assert click(w, "harness-switch-64") == ("set-harness", (1, 0, 1, 1, 64, 0))
         assert not any(n.key == "first-request-1" for n in w.tree)
         w.send(16, 0, 480, 360)

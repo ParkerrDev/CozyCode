@@ -30,7 +30,7 @@ pub fn access(now: Reach) -> Sheet {
             "computer",
             "Asks before each sudo command.",
         ),
-        level(Reach::Sudo, "sudo", "Runs sudo without asking."),
+        level(Reach::Sudo, "sudo", "Runs tools and sudo without asking."),
     ];
     Sheet::new(Over::Access, rows)
 }

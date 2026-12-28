@@ -15,17 +15,17 @@ from . import credentials, hub, install, instructions, mcp, oauth, publish, vaul
 from .core import (DATA_DIR, HUB, SECRETS_FILE, Report, SyncError, load_machine,
                    load_state, read_json, save_state, write_json)
 
-USAGE = """BooCode's sync: the same skills, MCP servers and rules for every agent, on every machine
+USAGE = """CozyCode's sync: the same skills, MCP servers and rules for every agent, on every machine
 
-  boocode sync now               bring this machine and the hub into step, both ways
-  boocode sync status            what the last run did, and what it could not
-  boocode sync login SERVER      sign in once for the enrolled machines and harnesses
-  boocode sync auth status       list shared MCP credentials by name and login state
-  boocode sync auth rekey        encrypt existing credentials for the pinned recipient list
-  boocode sync lazy on|off       start MCP servers when they are used, or with every agent
-  boocode sync logout NAME       clear a shared key or OAuth login
-  boocode sync secret set NAME   share a configured MCP API key (read from stdin)
-  boocode sync secret list       the names of the secrets kept here
+  cozycode sync now               bring this machine and the hub into step, both ways
+  cozycode sync status            what the last run did, and what it could not
+  cozycode sync login SERVER      sign in once for the enrolled machines and harnesses
+  cozycode sync auth status       list shared MCP credentials by name and login state
+  cozycode sync auth rekey        encrypt existing credentials for the pinned recipient list
+  cozycode sync lazy on|off       start MCP servers when they are used, or with every agent
+  cozycode sync logout NAME       clear a shared key or OAuth login
+  cozycode sync secret set NAME   share a configured MCP API key (read from stdin)
+  cozycode sync secret list       the names of the secrets kept here
 """
 
 
@@ -81,7 +81,7 @@ def status(as_json: bool = False) -> int:
         print(json.dumps({"last": last, "lazy": mcp.starts_lazily()}))
         return 0
     if not last:
-        print("The sync has not run here yet: boocode sync now")
+        print("The sync has not run here yet: cozycode sync now")
         return 0
     print(f"last run {last['at']}, in step with {', '.join(last['reached']) or 'nothing'}")
     for line in last.get("problems", []):
@@ -158,7 +158,7 @@ def dispatch(argv: list[str]) -> int:
         return 0
     if command == "lazy" and argv[2:] in (["on"], ["off"]):
         mcp.start_lazily(argv[2] == "on")
-        print("The next sync writes it into every agent's settings: boocode sync now")
+        print("The next sync writes it into every agent's settings: cozycode sync now")
         return 0
     if command not in {"sync", "status", "secret"}:
         print(USAGE, file=sys.stderr if command not in {"-h", "--help", "help"} else sys.stdout)

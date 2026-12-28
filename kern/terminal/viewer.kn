@@ -581,11 +581,6 @@ task {
     return ok;
   }
 
-  proc passfd_or_self(fd) {
-    let x=passfd(fd);
-    if x==0 { return fd; }
-    return x;
-  }
 
   proc main() {
     if options()==0 { return viewer_usage(); }
@@ -602,8 +597,8 @@ task {
     modes();
     try let fd=ttywatch() else { fail("Cannot watch terminal signals."); }
     listeners[0]=fd;
-    let input=passfd_or_self(0);
-    let output=passfd_or_self(1);
+    try let input=passfd(0) else { fail("Cannot pass terminal input."); }
+    try let output=passfd(1) else { fail("Cannot pass terminal output."); }
     tty_in=input; tty_out=output;
     let n=arguments(input,output,creating_store);
     if n==0 { return viewer_usage(); }
@@ -618,7 +613,7 @@ task {
     if interrupted!=0 { return interrupted; }
     if ok==1 { return 0; }
     if reason_n>0 {
-      let prefix=put(path,0,"P3 Code: ");
+      let prefix=put(path,0,"CozyCode: ");
       write(2,path,0,prefix);
       write(2,reason,0,reason_n);
       return 2;

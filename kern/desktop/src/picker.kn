@@ -21,7 +21,7 @@
   }
 
   proc picker_launch(r, at) {
-    if candidate_value(r, put(name, 0, "lean")) == 1 { return put(ar, at, "P3 Code lean"); }
+    if candidate_value(r, put(name, 0, "lean")) == 1 { return put(ar, at, "CozyCode lean"); }
     return put(ar, at, "Harness default");
   }
 

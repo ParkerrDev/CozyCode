@@ -71,7 +71,7 @@ command shown in the review. To insert revision 4 into an empty terminal
 draft, enter `/brain skill use release-titles 4 --consent`. To revert the
 saved change, enter `/brain skill undo release-titles 4 --consent`.
 
-For scripts use `p3code brain skill THREAD OPERATION ARGUMENTS --consent`.
+For scripts use `cozycode brain skill THREAD OPERATION ARGUMENTS --consent`.
 The response is JSON. The `use` operation returns the draft prefix. P3
 does not automatically run instructions or turn the text into an executable
 Action.
@@ -119,7 +119,7 @@ Run `bin/skill-results` to check the [raw observations](../website/skill-compari
 including teaching corrections and retries. The comparison harness,
 `tests/skill_compare.py`, left the suite on December 13, 2026 because it
 depends on a local model's output; restore it from commit 20ef2c9 for a
-new comparison. `python3 -B tests/skill_outputs.py ~/.local/bin/p3code`
+new comparison. `python3 -B tests/skill_outputs.py ~/.local/bin/cozycode`
 still checks the reply schema.
 
 ## Reproduce the checks
@@ -144,9 +144,9 @@ runs. The model followed the restored rule in ten.
 For a new run use an empty output path and the same local model.
 
 ```sh
-python3 -B tests/project_skills.py ~/.local/bin/p3code
-python3 -B tests/terminal_learning.py ~/.local/bin/p3code
-python3 -B tests/skill_transfer.py ~/.local/bin/p3code /tmp/project-skills.json
+python3 -B tests/project_skills.py ~/.local/bin/cozycode
+python3 -B tests/terminal_learning.py ~/.local/bin/cozycode
+python3 -B tests/skill_transfer.py ~/.local/bin/cozycode /tmp/project-skills.json
 ```
 
 With a paired Mac available, `python3 -B tests/paired_skills.py mac` checks

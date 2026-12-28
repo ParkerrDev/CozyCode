@@ -31,126 +31,175 @@ impl Studio {
         }
     }
 
-    /// The tab on the composer's shoulder. It saves what is typed, and shows
-    /// how many prompts are saved. With neither, there is no tab.
+    /// A single tab opens the drawer. Before the first save it also offers
+    /// a mouse target for the keyboard shortcut.
     pub fn stash_tab(&self, pane: &Pane, multiple: bool) -> Option<El> {
         let c = self.data.colors;
         let n = pane.number;
-        let count = self.stashed().len();
-        let typed = !pane.draft.text.trim().is_empty() && !pane.organizing();
-        if !typed && (count == 0 || n != self.active.number) {
+        if n != self.active.number || pane.organizing() || self.menu_over(n) {
             return None;
         }
-        let mut tab = c
-            .frost(row())
-            .key(format!("pane-{n}/stash"))
-            .center_y()
-            .h(26.)
-            .px(3.)
-            .gap(1.)
-            .radius(c.round(12.).min(13.))
-            .border(1., c.text.alpha(if c.dark() { 0.06 } else { 0.09 }));
-        if typed {
-            tab = tab.child(
-                Self::tab_button(
-                    button(
-                        format!("pane-{n}/save-draft"),
-                        "Stash this prompt",
-                        c,
-                        Action::Drafts(Input::Save(n)),
-                    ),
-                    "Save this prompt for later  Ctrl S",
-                )
-                .disabled(self.shelf.pending || self.pending.write)
-                .child(Icon::Bookmark.draw(13., c.muted))
-                .child(text("Stash").font(CAPTION).color(c.muted)),
-            );
-        }
-        if count > 0 {
-            let open = self.shelf.open == Some(n);
-            let mut saved = Self::tab_button(
-                button(
-                    format!("pane-{n}/stashed"),
-                    format!("Stashed prompts: {count}"),
-                    c,
-                    Action::Drafts(Input::Menu((!open).then_some(n))),
-                ),
-                "Saved prompts",
-            );
-            if !typed {
-                saved = saved
-                    .child(Icon::Bookmark.draw(13., c.muted))
-                    .child(text("Stash").font(CAPTION).color(c.muted));
-            }
-            tab = tab.child(saved.child(text(count.to_string()).font(CAPTION).color(c.text)));
-        }
+        let count = self.stashed().len();
+        let (key, label, help, action) = if count > 0 {
+            (
+                "stashed",
+                format!("Stashed prompts: {count}. Open stash"),
+                "Open stash",
+                Input::Menu(Some(n)),
+            )
+        } else if !pane.draft.text.trim().is_empty() {
+            (
+                "save-draft",
+                "Stash this prompt".into(),
+                "Save this prompt for later  Ctrl S",
+                Input::Save(n),
+            )
+        } else {
+            return None;
+        };
+        let tab = button(format!("pane-{n}/{key}"), label, c, Action::Drafts(action))
+            .h(if multiple { 26. } else { 30. })
+            .px(9.)
+            .gap(9.)
+            .radius(c.round(11.))
+            .help(help)
+            .disabled(self.shelf.pending || self.pending.write)
+            .child(Icon::Bookmark.draw(14., c.muted))
+            .child(text("Stash").font(LABEL).color(c.muted))
+            .children((count > 0).then(|| text(count.to_string()).font(LABEL).color(c.muted)));
         Some(
             row()
                 .w_full()
                 .max_w(self.column_width())
-                .pr(12.)
-                .pb(if multiple { 3. } else { 5. })
+                .pr(22.)
                 .child(el().grow(1.))
-                .child(tab),
+                .child(
+                    self.drawer(row().key(format!("pane-{n}/stash")).padding(3.))
+                        .child(tab),
+                ),
         )
     }
 
-    fn tab_button(item: El, help: &'static str) -> El {
-        item.h(20.).px(7.).gap(5.).radius(9.).help(help)
-    }
-
-    /// The saved prompts, one line each, over the tab that opened them.
     pub fn stash_menu(&self) -> Option<El> {
         let n = self.shelf.open?;
         let rows = self.stashed();
-        if rows.is_empty() || self.panel.is_some() {
+        if n != self.active.number || self.panel.is_some() {
             return None;
         }
         let c = self.data.colors;
         let mut list = scroll("stash-list").gap(1.);
+        if rows.is_empty() {
+            list = list.child(
+                text("Nothing stashed yet.")
+                    .font(LABEL)
+                    .color(c.muted)
+                    .pl(12.),
+            );
+        }
         for (index, draft) in rows.iter().enumerate() {
             list = list.child(self.stash_row(draft, index));
         }
-        let height = f32::from(u16::try_from(rows.len()).unwrap_or(u16::MAX))
-            .mul_add(31., 38.)
-            .min(286.);
-        Some(
-            self.attach(
-                c.popover(col().key("stash-menu").w(380.).h(height).padding(4.))
-                    .modal_tx(true, |s: &mut Self, tx| {
-                        s.shelf.open = None;
-                        s.focus_editor(tx);
-                    })
-                    .child(self.stash_head(rows.len()))
-                    .child(list),
-                format!("pane-{n}/stash"),
-                (Side::Top, Align::End, 4.),
-            ),
-        )
+        let height =
+            f32::from(u16::try_from(rows.len().clamp(1, 8)).unwrap_or(8)).mul_add(31., 43.);
+        let [_, _, width, _] = self.suggest.card;
+        let drawer = col()
+            .key("stash-menu")
+            .w((width - 44.).max(180.))
+            .h(height)
+            .padding(5.)
+            .on_key_preview(Self::stash_key)
+            .modal_tx(true, |s: &mut Self, tx| {
+                s.shelf.open = None;
+                s.focus_editor(tx);
+            })
+            .child(self.stash_head(rows.len()))
+            .child(list);
+        Some(self.follow_anchor(
+            self.drawer(drawer),
+            format!("pane-{n}/card"),
+            (Side::Top, Align::Center, 0.),
+        ))
     }
 
     fn stash_head(&self, count: usize) -> El {
         let c = self.data.colors;
-        let words = if count == 1 {
-            "1 stashed prompt".to_owned()
-        } else {
-            format!("{count} stashed prompts")
-        };
-        row()
-            .center_y()
-            .pl(10.)
-            .child(text(words).font(CAPTION).color(c.muted).grow(1.))
-            .child(
-                small(
-                    "stash-expand",
-                    "Search and read them in full",
-                    Icon::Expand,
-                    c,
-                    Action::Show(Panel::Stash),
-                )
-                .w(28.)
-                .h(26.),
+        let close = button(
+            "stash-close",
+            "Close stash",
+            c,
+            Action::Drafts(Input::Menu(None)),
+        )
+        .h(30.)
+        .px(8.)
+        .gap(10.)
+        .grow(1.)
+        .child(Icon::Bookmark.draw(14., c.muted))
+        .child(text("Stash").font(LABEL).color(c.muted).grow(1.))
+        .child(text(count.to_string()).font(LABEL).color(c.muted))
+        .child(Icon::Up.draw(13., c.muted));
+        let save = (!self.active.draft.text.trim().is_empty()).then(|| {
+            small(
+                "stash-save",
+                "Stash current prompt",
+                Icon::Bookmark,
+                c,
+                Action::Drafts(Input::Save(self.active.number)),
             )
+            .disabled(self.shelf.pending)
+        });
+        row().center_y().child(close).children(save).child(
+            small(
+                "stash-expand",
+                "Search and read them in full",
+                Icon::Expand,
+                c,
+                Action::Show(Panel::Stash),
+            )
+            .w(28.)
+            .h(26.),
+        )
+    }
+
+    pub fn stash_key(&mut self, event: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+        use rune::Key;
+        if self.shelf.open != Some(self.active.number) || self.panel.is_some() {
+            return false;
+        }
+        let plain = event.mods == rune::Mods::NONE;
+        let last = self.stashed().len().saturating_sub(1);
+        let at = self.shelf.highlight.min(last);
+        let action = match event.key {
+            Key::Escape if plain => Input::Menu(None),
+            Key::Up | Key::Down if plain => {
+                let next = match event.key {
+                    Key::Up if at == 0 => last,
+                    Key::Up => at.saturating_sub(1),
+                    _ if at == last => 0,
+                    _ => at.saturating_add(1),
+                };
+                self.shelf.highlight = next;
+                tx.scroll_into_view(format!("stash-{next}"));
+                return true;
+            }
+            Key::Enter if plain => {
+                let Some(row) = self.stashed().get(at) else {
+                    return true;
+                };
+                Input::Restore(row.id.clone())
+            }
+            Key::Backspace
+                if (event.mods.cmd || event.mods.ctrl) && !event.mods.shift && !event.mods.alt =>
+            {
+                let Some(row) = self.stashed().get(at) else {
+                    return true;
+                };
+                Input::Remove(row.id.clone())
+            }
+            Key::Enter => return true,
+            _ => return false,
+        };
+        self.draft_input(action, tx);
+        true
     }
 
     /// The larger view: a search, and enough of each prompt to tell it apart.
@@ -285,6 +334,12 @@ impl Studio {
         row()
             .key(format!("stash-row-{}", draft.id))
             .hover_group()
+            .fill(c.text.alpha(if self.shelf.highlight == index {
+                0.085
+            } else {
+                0.
+            }))
+            .radius(c.soft(8.))
             .center_y()
             .h(30.)
             .child(
@@ -387,6 +442,42 @@ mod tests {
         assert_eq!(rt.state.active.draft.text, "Check the parser");
         assert_eq!(rt.state.shelf.rows.len(), 0);
         rt.state.shelf.undo.as_ref().context("undo kept")?;
+        Ok(())
+    }
+
+    #[test]
+    fn keyboard_restores_the_highlight_and_keeps_the_existing_prompt() -> Result<()> {
+        use rune::{Key, KeyEvent, Mods};
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 1)?;
+        let store = rt.state.store.clone().context("store")?;
+        let project = rt.state.active.target.project;
+        store.save_draft(project, "First")?;
+        store.save_draft(project, "Second")?;
+        rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+        pump_until(&mut rt, crate::Studio::shelf_ready)?;
+        rt.paste("Current");
+        rt.frame(0.);
+        click(&mut rt, "pane-1/stashed")?;
+        for key in [Key::Up, Key::Enter] {
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::NONE,
+            });
+            rt.frame(0.);
+        }
+        pump_until(&mut rt, crate::Studio::shelf_ready)?;
+        assert_eq!(rt.state.active.draft.text, "Current\n\nFirst");
+        assert_eq!(rt.state.shelf.rows.len(), 1);
+        click(&mut rt, "pane-1/stashed")?;
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::NONE,
+        });
+        rt.frame(0.);
+        assert!(rt.state.shelf.open.is_none());
+        assert_eq!(rt.state.active.draft.text, "Current\n\nFirst");
+        assert_eq!(store.project_drafts(project, 0)?.len(), 1);
         Ok(())
     }
 }

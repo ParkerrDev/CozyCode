@@ -89,7 +89,7 @@ fn a_send_skips_a_signed_out_account_and_says_why() -> Result<()> {
     let notes = store.fallback_notes(id)?;
     let note = &notes.first().context("note")?.body;
     assert!(
-        note.starts_with("Switched to Spare. Main is out of usage."),
+        note.starts_with("Switched to Spare. OpenAI (Main) is out of usage."),
         "{note}"
     );
     assert!(note.contains("Away is signed out."), "{note}");
@@ -281,7 +281,7 @@ for line in sys.stdin:
         if home == "Main":
             error = dict(message="You have hit your usage limit.", codexErrorInfo="usageLimitExceeded")
             if os.path.exists(os.path.join(os.environ["HOME"], "nobody")):
-                error = dict(message="Main is signed out. Sign in once and send it again.")
+                error = dict(message="OpenAI (Main) is signed out. Sign in once and send it again.")
             turn = dict(id="turn", status="failed", error=error)
         else:
             send(method="item/completed", params=dict(threadId="t", turnId="turn",
@@ -343,7 +343,10 @@ fn child(dir: &tempfile::TempDir, name: &str) -> Result<()> {
 }
 
 /// Sends one message to Main and waits until Spare has answered it.
-fn answered_on_spare(root: &std::path::Path) -> Result<(tempfile::TempDir, Runtime<Studio>, i64)> {
+fn answered_on_spare(
+    root: &std::path::Path,
+    prompt: &str,
+) -> Result<(tempfile::TempDir, Runtime<Studio>, i64)> {
     let data = tempfile::tempdir_in(root)?;
     accounts(root, data.path())?;
     let store = Store::at(data.path())?;
@@ -352,13 +355,13 @@ fn answered_on_spare(root: &std::path::Path) -> Result<(tempfile::TempDir, Runti
     let mut rt = open(&data, (1420., 900.))?;
     rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
     click(&mut rt, "pane-1/prompt")?;
-    rt.paste("Fix the parser");
+    rt.paste(prompt);
     rt.frame(0.);
     click(&mut rt, "pane-1/send")?;
     let replied = |s: &Studio| {
         s.jobs.is_empty()
-            && s.active.target.thread != Some(origin)
-            && s.data.histories.values().any(|h| {
+            && s.active.target.thread == Some(origin)
+            && s.data.histories.get(&origin).is_some_and(|h| {
                 h.messages
                     .iter()
                     .any(|m| m.role == "assistant" && m.body == "Done on Spare")
@@ -366,27 +369,33 @@ fn answered_on_spare(root: &std::path::Path) -> Result<(tempfile::TempDir, Runti
     };
     crate::tests::pump_until(&mut rt, replied)
         .with_context(|| format!("{:?}", store.messages(origin)))?;
+    assert_eq!(store.snapshot()?.threads.len(), 1);
+    assert_eq!(store.thread_by_id(origin)?.provider, "Spare");
     Ok((data, rt, origin))
 }
 
 fn signed_out_fixture(root: &std::path::Path) -> Result<()> {
-    let (data, rt, origin) = answered_on_spare(root)?;
+    let (data, mut rt, origin) = answered_on_spare(root, "Fix the parser")?;
     let store = Store::at(data.path())?;
     assert_eq!(rt.state.active.provider, "Spare");
     let moved = rt.state.active.target.thread.context("thread")?;
     let notes = store.fallback_notes(moved)?;
     let note = &notes.first().context("note")?.body;
-    assert!(note.contains("Main is signed out"), "{note}");
+    assert!(note.contains("OpenAI (Main) is signed out"), "{note}");
     // It has usage left, so nothing waits for a reset.
     assert!(!store.fallback_state()?.limits.contains_key("Main"));
     let said = store.messages(origin)?;
     let error = said.iter().find(|m| m.role == "error").context("error")?;
-    assert!(rt.state.sign_in_again("Main", error).is_some());
+    rt.state.accounts.known.insert(
+        "Spare".into(),
+        Ok(omarchycode::AccountStatus::Connected("ready".into())),
+    );
+    assert!(rt.state.sign_in_again(&rt.state.active, error).is_some());
     Ok(())
 }
 
 fn continue_fixture(root: &std::path::Path) -> Result<()> {
-    let (data, mut rt, origin) = answered_on_spare(root)?;
+    let (data, mut rt, origin) = answered_on_spare(root, "Fix the parser")?;
     let store = Store::at(data.path())?;
     let moved = rt.state.active.target.thread.context("thread")?;
     assert_eq!(rt.state.active.provider, "Spare");
@@ -396,16 +405,26 @@ fn continue_fixture(root: &std::path::Path) -> Result<()> {
     );
     let note = store.fallback_notes(moved)?;
     let note = &note.first().context("note")?.body;
-    assert!(note.contains("Main is out of usage"), "{note}");
+    assert!(note.contains("OpenAI (Main) is out of usage"), "{note}");
     assert!(note.contains("Away is signed out."), "{note}");
     assert_ne!(store.fallback_notes(origin)?.len(), 0);
     assert!(store.fallback_state()?.limits.contains_key("Main"));
+    let messages = store.messages(origin)?;
+    let failure = messages
+        .iter()
+        .find(|m| m.role == "error")
+        .context("limit")?;
+    assert!(
+        failure.body.contains("OpenAI (Main) is out of usage"),
+        "{}",
+        failure.body
+    );
     crate::tests::pump_until(&mut rt, |s| {
         [Kind::Limit, Kind::Switch, Kind::Finished]
             .iter()
             .all(|k| s.data.notices.iter().any(|n| n.kind == *k))
     })?;
-    // The next message to Main moves before it is sent.
+    // Opening the original again must keep the working account.
     rt.update(move |s, tx| {
         s.select(
             Target {
@@ -419,8 +438,114 @@ fn continue_fixture(root: &std::path::Path) -> Result<()> {
     crate::tests::pump_until(&mut rt, |s| {
         s.pending.read == crate::RequestState::Idle && s.data.histories.contains_key(&origin)
     })?;
-    assert_eq!(rt.state.active.provider, "Main");
+    assert_eq!(rt.state.active.provider, "Spare");
     let input = Submission::new(&rt.state.active, "And the tests".into());
-    assert!(matches!(rt.state.send_change(input), Change::Fallback(_)));
+    assert!(
+        matches!(rt.state.send_change(input), Change::Start(_, account, _) if account == "Spare")
+    );
+    Ok(())
+}
+
+#[test]
+fn the_goal_keeps_its_thread_and_uses_the_new_account_on_the_next_turn() -> Result<()> {
+    let Some(root) = std::env::var_os("FALLBACK_FIXTURE") else {
+        return child(
+            &tempfile::tempdir()?,
+            "the_goal_keeps_its_thread_and_uses_the_new_account_on_the_next_turn",
+        );
+    };
+    let root = std::path::Path::new(&root);
+    let (data, mut rt, id) = answered_on_spare(root, "/goal Fix the parser")?;
+    let store = Store::at(data.path())?;
+    let goal = store.goal(id)?.context("goal")?;
+    assert_eq!(goal.turns, 2);
+    assert_eq!(goal.wanted, "Fix the parser");
+    assert_eq!(goal.state, omarchycode::goal::State::Active);
+    store.resume_goal(id)?;
+    rt.update(|s, _| s.refresh());
+    crate::tests::pump_until(&mut rt, |s| {
+        s.jobs.is_empty() && s.data.goals.get(&id).is_some_and(|g| g.turns == 3)
+    })?;
+    assert_eq!(
+        std::fs::read_to_string(root.join("turns"))?,
+        "Main\nSpare\nSpare\n"
+    );
+    assert_eq!(rt.state.active.target.thread, Some(id));
+    assert_eq!(store.snapshot()?.threads.len(), 1);
+    assert_eq!(store.fallback_notes(id)?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn fallback_keeps_the_source_default_even_if_the_spare_defaults_to_max() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, id) = three(&dir)?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    for (name, effort) in [("Main", "high"), ("Spare", "max")] {
+        rt.state
+            .selector
+            .defaults
+            .insert(name.into(), ("astra".into(), effort.into()));
+    }
+    let plan = spent(&mut rt)?;
+    let probe = Fake {
+        signed_in: &["Spare"],
+        out: true,
+    };
+    let _done = plan.apply_with(&store, &probe)?;
+    let row = store.thread_by_id(id)?;
+    assert_eq!(row.provider, "Spare");
+    assert_eq!(row.model.as_deref(), Some("astra"));
+    assert_eq!(row.effort.as_deref(), Some("high"));
+    Ok(())
+}
+
+#[test]
+fn a_model_specific_limit_can_switch_models_without_switching_accounts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, id) = three(&dir)?;
+    let target = Target {
+        thread: Some(id),
+        ..Target::blank(1)
+    };
+    store.configure_model(target, "Main", Some("astra"), Some("medium"))?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.state.selector.available.insert(
+        "Main".into(),
+        ["astra", "nova"]
+            .map(|model| crate::picker::Choice {
+                provider: "Main".into(),
+                id: model.into(),
+                levels: vec!["medium".into(), "max".into()],
+                ..crate::picker::Choice::default()
+            })
+            .to_vec(),
+    );
+    rt.state.data.usage = vec![omarchycode::UsageAccount {
+        name: "Main".into(),
+        signed_in: true,
+        enabled: true,
+        windows: vec![omarchycode::UsageWindow {
+            label: "Weekly Astra".into(),
+            used: 100.,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let input = Submission::new(&rt.state.active, "Next".into());
+    let Change::Fallback(plan) = rt.state.send_change(input) else {
+        anyhow::bail!("no model fallback");
+    };
+    let _done = plan.apply_with(
+        &store,
+        &Fake {
+            signed_in: &["Main"],
+            out: true,
+        },
+    )?;
+    let row = store.thread_by_id(id)?;
+    assert_eq!(row.provider, "Main");
+    assert_eq!(row.model.as_deref(), Some("nova"));
+    assert_eq!(row.effort.as_deref(), Some("medium"));
     Ok(())
 }

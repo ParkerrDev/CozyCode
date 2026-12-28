@@ -1,4 +1,5 @@
 mod body;
+mod notes;
 mod tool;
 use crate::{Result, Store, check};
 pub use body::{Body, Edits};
@@ -10,8 +11,8 @@ pub use tool::{Tool, ToolState};
 /// The name of a line that holds what an agent said on the way to its answer.
 pub const NOTE: &str = "Note";
 /// Calls of a turn the work log shows, the newest. Notes come on top.
-const SHOWN: u32 = 64;
-const LINES: u32 = 512;
+const SHOWN: u32 = 1024;
+const LINES: u32 = 2048;
 
 #[derive(Clone, Debug)]
 pub struct Work {
@@ -19,6 +20,8 @@ pub struct Work {
     pub elapsed_ms: u32,
     pub tools: u32,
     pub issues: u32,
+    /// The agent said something before its answer, or without one.
+    pub notes: bool,
 }
 
 pub fn start(db: &Connection, thread: i64, prompt: i64) -> Result<String> {
@@ -42,6 +45,7 @@ pub struct Log {
     ids: Registry,
     failures: u32,
     running: u32,
+    notes: notes::Notes,
 }
 
 impl Log {
@@ -53,6 +57,7 @@ impl Log {
             ids: Registry::default(),
             failures: 0,
             running: 0,
+            notes: notes::Notes::default(),
         }
     }
 
@@ -77,6 +82,8 @@ impl Log {
         if next.state == ToolState::Running {
             self.running = self.running.saturating_add(1);
         }
+        // What was said before this call stands above it.
+        self.next_message();
         self.total = number;
         if self.tools.len() >= 1024 {
             self.tools.pop_front();
@@ -94,11 +101,15 @@ impl Log {
     /// Remove the calls an earlier progress save stored for this turn.
     fn clear_tools(db: &Connection, thread: i64, turn: &str) -> Result<()> {
         let prefix = format!("local:{turn}:");
-        db.execute(
-            "DELETE FROM tool_details WHERE activity IN (SELECT id FROM activity
-             WHERE thread=?1 AND kind='tool_call' AND substr(source,1,length(?2))=?2)",
-            params![thread, prefix],
-        )?;
+        for table in ["tool_details", "tool_bodies"] {
+            db.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE activity IN (SELECT id FROM activity
+                     WHERE thread=?1 AND kind='tool_call' AND substr(source,1,length(?2))=?2)"
+                ),
+                params![thread, prefix],
+            )?;
+        }
         db.execute(
             "DELETE FROM activity
              WHERE thread=?1 AND kind='tool_call' AND substr(source,1,length(?2))=?2",
@@ -145,8 +156,10 @@ impl Log {
         let mut details = db.prepare_cached(
             "INSERT INTO tool_details(activity,detail,elapsed_ms,number) VALUES(?,?,?,?)",
         )?;
+        let mut next = 0;
         for entry in self.tools.iter().take(1024) {
             let tool = &entry.tool;
+            self.save_notes(db, (thread, turn), &mut next, Some(tool.number))?;
             let index = tool.number.saturating_sub(1);
             insert.execute(params![
                 thread,
@@ -166,7 +179,7 @@ impl Log {
                 tool.number
             ])?;
         }
-        Ok(())
+        self.save_notes(db, (thread, turn), &mut next, None)
     }
 
     pub fn save(&self, db: &Connection, thread: i64, turn: &str, message: i64) -> Result<()> {
@@ -213,10 +226,15 @@ impl Store {
     /// # Errors
     /// Returns database errors or an invalid turn reference.
     pub fn reply_tools(&self, thread: i64, turn: &str) -> Result<Vec<Tool>> {
+        let rows = Self::turn_lines(&self.db()?, thread, turn)?;
+        Ok(rows.into_iter().map(|(_, tool)| tool).collect())
+    }
+
+    /// The lines of a turn in the order they came, each with its row.
+    pub(super) fn turn_lines(db: &Connection, thread: i64, turn: &str) -> Result<Vec<(i64, Tool)>> {
         check(valid_turn(turn), "Invalid activity reference")?;
-        let db = self.db()?;
         let mut stmt = db.prepare(
-            "SELECT substr(a.title,1,256),a.status,d.detail,d.elapsed_ms,coalesce(d.number,0)
+            "SELECT substr(a.title,1,256),a.status,d.detail,d.elapsed_ms,coalesce(d.number,0),a.id
              FROM activity a LEFT JOIN tool_details d ON d.activity=a.id
              WHERE a.thread=?1 AND a.source GLOB ?2 AND a.kind='tool_call' AND (a.title=?3 OR a.id IN
               (SELECT id FROM activity WHERE thread=?1 AND source GLOB ?2 AND kind='tool_call'
@@ -235,7 +253,7 @@ impl Store {
                 );
                 tool.elapsed_ms = r.get(3)?;
                 tool.number = r.get(4)?;
-                Ok(tool)
+                Ok((r.get(5)?, tool))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.reverse();
@@ -259,13 +277,14 @@ impl Store {
             return Ok(None);
         };
         let total: i64 = db.query_row(
-            "SELECT count(*) FROM activity WHERE thread=? AND source GLOB ? AND kind='tool_call'",
-            params![thread, format!("local:{turn}:*")],
+            "SELECT count(*) FROM activity WHERE thread=? AND source GLOB ? AND kind='tool_call'
+             AND title IS NOT ?",
+            params![thread, format!("local:{turn}:*"), NOTE],
             |r| r.get(0),
         )?;
         // Progress saves store a call still running as interrupted, the
         // final save's word for it; while the turn is live it is running.
-        let mut tools = self.reply_tools(thread, &turn)?;
+        let mut tools = Self::lines_with_words(&db, (thread, &turn), false)?;
         for tool in &mut tools {
             if tool.state == ToolState::Interrupted {
                 tool.state = ToolState::Running;
@@ -325,8 +344,8 @@ mod tests {
             Some((1025, 1))
         );
         let tools = store.reply_tools(thread, turn)?;
-        assert_eq!(tools.len(), 64);
-        assert!(tools.first().is_some_and(|t| t.name == "step-961"));
+        assert_eq!(tools.len(), 1024);
+        assert!(tools.first().is_some_and(|t| t.name == "step-1"));
         assert!(
             tools
                 .last()

@@ -55,7 +55,7 @@ impl Event {
     #[must_use]
     pub fn title(self) -> &'static str {
         match self {
-            Self::AppStarted => "BooCode opens",
+            Self::AppStarted => "CozyCode opens",
             Self::TurnStarted => "An agent starts",
             Self::TurnFinished => "An agent finishes",
             Self::TurnFailed => "An agent fails",
@@ -204,7 +204,52 @@ pub fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b))
 }
 
+impl Server {
+    // Recognize explicit entry points only. Other arguments may be output
+    // paths or module names, neither of which must exist at startup.
+    fn missing_entry(&self) -> Option<&Path> {
+        if self.url.is_some() {
+            return None;
+        }
+        let program = Path::new(&self.command);
+        if program.is_absolute() && !program.is_file() {
+            return Some(program);
+        }
+        let script = match (program.file_name()?.to_str()?, self.args.as_slice()) {
+            ("uv", [run, script, ..])
+                if run == "run"
+                    && Path::new(script)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("py")) =>
+            {
+                script
+            }
+            ("python" | "python3" | "node" | "bash" | "sh", [script, ..]) => script,
+            _ => return None,
+        };
+        let path = Path::new(script);
+        (path.is_absolute() && !path.exists()).then_some(path)
+    }
+}
+
 impl Manifest {
+    fn check_servers(&mut self) -> Option<String> {
+        let mut problem = None;
+        self.servers.retain(|name, server| {
+            let Some(path) = server.missing_entry() else {
+                return true;
+            };
+            problem.get_or_insert_with(|| {
+                format!(
+                    "{name} cannot start. Restore {} or update its path in extension.json.",
+                    path.display()
+                )
+            });
+            false
+        });
+        problem
+    }
+
     /// Reads and checks the file of a folder.
     /// # Errors
     /// Says what is wrong with it.
@@ -335,9 +380,9 @@ impl Extension {
     #[must_use]
     pub fn variables(&self) -> Vec<(String, String)> {
         let mut all = vec![
-            ("BOOCODE_EXTENSION".into(), self.id.clone()),
+            ("COZYCODE_EXTENSION".into(), self.id.clone()),
             (
-                "BOOCODE_EXTENSION_DATA".into(),
+                "COZYCODE_EXTENSION_DATA".into(),
                 self.folder.join("data").to_string_lossy().into_owned(),
             ),
         ];
@@ -422,7 +467,7 @@ impl Store {
                     .query_row([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                     .optional()?
                     .unwrap_or_default();
-                let (manifest, problem) = match Manifest::read(&folder) {
+                let (mut manifest, problem) = match Manifest::read(&folder) {
                     Ok(found) => (found, None),
                     Err(error) => (
                         Manifest {
@@ -437,9 +482,9 @@ impl Store {
                     settings: serde_json::from_str(&settings).unwrap_or_default(),
                     id,
                     folder,
+                    problem: problem.or_else(|| manifest.check_servers()),
                     manifest,
                     source,
-                    problem,
                 })
             })
             .collect()
@@ -536,7 +581,7 @@ impl Store {
         std::fs::create_dir_all(&folder)?;
         let start = serde_json::json!({
             "name": name, "about": "", "version": "0.1.0",
-            "on": {"turn-finished": "echo \"$BOOCODE_TITLE is done\""}
+            "on": {"turn-finished": "echo \"$COZYCODE_TITLE is done\""}
         });
         std::fs::write(folder.join(FILE), serde_json::to_string_pretty(&start)?)?;
         Ok(folder)

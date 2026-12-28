@@ -1,4 +1,4 @@
-mod banked;
+pub(crate) mod banked;
 mod codex;
 mod panel;
 use super::Profile;

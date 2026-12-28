@@ -2,7 +2,7 @@
 from pathlib import Path
 from phone_review import observe, serve
 import os
-import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -10,7 +10,8 @@ import tempfile
 
 def check(app, path):
     stub = path/'grok'
-    shutil.copyfile(Path(__file__).with_name('provider-fixture.py'), stub)
+    source = Path(__file__).with_name('provider-fixture.py').read_text()
+    stub.write_text(f'#!{sys.executable}\n' + source.partition('\n')[2])
     stub.chmod(0o700)
     env = dict(OMARCHYCODE_KEEP='off', HOME=str(path/'data'), PATH=str(path)+os.pathsep+os.environ['PATH'],
                OMARCHYCODE_HOME=str(path/'data'))
@@ -74,6 +75,13 @@ def check(app, path):
         succeeded = case == 'complete'
         assert (run.returncode == 0) == succeeded, (case, run)
         assert run.stdout == ('exact reply\n' if succeeded else ''), (case, run)
+
+    # Even a provider started with automatic approval may send a tool request.
+    with sqlite3.connect(path/'data'/'state.db') as db:
+        db.execute("INSERT INTO thread_access(thread,reach) VALUES(?, 'sudo')", (thread,))
+    (path/'data'/'sudo-fixture').touch()
+    assert cli('send', thread, 'review tool') == 'received'
+    assert cli('permission', thread) == 'null'
 
 
 if __name__ == '__main__':

@@ -16,6 +16,35 @@ pub struct Repo {
     pub private: bool,
 }
 
+pub(crate) fn create(name: &str, public: bool) -> Answer<String> {
+    use super::gh::{command, exchange, trouble};
+    block(async {
+        let mut cmd = command();
+        cmd.args([
+            "api",
+            "--hostname",
+            "github.com",
+            "--method",
+            "POST",
+            "user/repos",
+            "--input",
+            "-",
+        ]);
+        let body = serde_json::json!({"name": name, "private": !public});
+        let reply = exchange(
+            cmd,
+            Some(body.to_string()),
+            std::time::Duration::from_secs(40),
+        )
+        .await?;
+        if reply.code != Some(0) {
+            return Err(trouble(reply.code, &reply.errors));
+        }
+        let repo: Value = serde_json::from_str(&reply.out)?;
+        Ok(text(&repo, "/full_name"))
+    })
+}
+
 fn read(page: &Value) -> Vec<Repo> {
     page.as_array()
         .into_iter()
@@ -35,6 +64,36 @@ fn read(page: &Value) -> Vec<Repo> {
 /// Says when `gh` is missing, signed out or offline.
 pub fn repos() -> Answer<Vec<Repo>> {
     block(async { Ok(read(&rest(PAGE).await?)) })
+}
+
+/// Read names and short descriptions for local matching. Let gh follow GitHub's pagination links
+/// before applying our output bound, independently of the picker page size.
+pub(crate) fn inventory() -> Answer<std::collections::BTreeMap<String, String>> {
+    use super::gh::{command, exchange, trouble};
+    block(async {
+        let mut cmd = command();
+        cmd.args(["api", "--hostname", "github.com", "--paginate", "--jq",
+            r#".[] | [.full_name, ((.description // "")[:300])] | @tsv"#, "user/repos?per_page=100&visibility=all&affiliation=owner,collaborator,organization_member"]);
+        let reply = exchange(cmd, None, std::time::Duration::from_secs(40)).await?;
+        if reply.code != Some(0) {
+            return Err(trouble(reply.code, &reply.errors));
+        }
+        Ok(reply
+            .out
+            .lines()
+            .filter(|s| s.contains('/'))
+            .map(|line| {
+                let (name, about) = line.split_once('\t').unwrap_or((line, ""));
+                (name.to_owned(), about.to_owned())
+            })
+            .collect())
+    })
+}
+
+pub(crate) fn canonical(origin: &str) -> Option<String> {
+    let path = format!("repos/{origin}");
+    let value = block(rest(&path)).ok()?;
+    value.get("full_name")?.as_str().map(str::to_owned)
 }
 
 #[cfg(test)]

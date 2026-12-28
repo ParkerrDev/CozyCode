@@ -73,6 +73,58 @@ fn accounts_of_one_provider_share_a_button_and_can_be_changed() -> Result<()> {
 }
 
 #[test]
+fn the_account_list_keeps_hidden_models_out_of_keyboard_selection() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = shared(&dir)?;
+    click(&mut rt, "picker-accounts")?;
+    assert!(rt.state.choices().is_empty());
+    rt.state.worker = Some(crate::worker::Worker::new(
+        Store::at(dir.path())?,
+        std::sync::Arc::new(|| {}),
+    ));
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Command('1'),
+        mods: rune::Mods::CMD,
+    });
+    assert!(!rt.state.pending.write);
+    click(&mut rt, "picker-filter")?;
+    rt.key(rune::Key::Enter.into());
+    assert!(!rt.state.pending.write);
+    rt.paste("gpt-9");
+    rt.frame(0.);
+    assert_eq!(rt.state.choices().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn arrow_keys_follow_the_visible_efforts_including_the_named_default() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = shared(&dir)?;
+    let first = rt
+        .state
+        .selector
+        .available
+        .get_mut("Work")
+        .and_then(|models| models.first_mut())
+        .context("first model")?;
+    first.levels = vec!["low".into(), "medium".into(), "high".into()];
+    first.default = "medium".into();
+    click(&mut rt, "picker-filter")?;
+    assert!(rt.find("effort-0").is_none());
+    for (key, level) in [
+        (rune::Key::Right, "medium"),
+        (rune::Key::Down, "high"),
+        (rune::Key::Down, "low"),
+        (rune::Key::Up, "high"),
+    ] {
+        rt.key(key.into());
+        rt.frame(0.);
+        assert_eq!(rt.state.selector.level.as_deref(), Some(level));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_new_draft_leaves_an_account_that_ran_out() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = shared(&dir)?;

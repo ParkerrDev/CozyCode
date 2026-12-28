@@ -2,7 +2,7 @@
   "name": "Git pulse",
   "about": "The project's branch, changes and commits of the last two weeks",
   "version": "1.0.0",
-  "author": "BooCode",
+  "author": "CozyCode",
   "needs": ["git"],
   "panels": [{"title": "Git pulse", "icon": "chart", "place": "side", "run": "sh pulse.sh", "every": 15}]
 }

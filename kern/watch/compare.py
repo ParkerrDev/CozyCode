@@ -182,7 +182,7 @@ def faults(work):
         before = workspace_image(data)
         result = subprocess.run(command(data), input=frame("paired"), timeout=5, capture_output=True)
         assert result.returncode == 2 and not result.stdout, result
-        assert result.stderr == b"This workspace uses a newer format. Update P3 Code before opening it.\n", result
+        assert result.stderr == b"This workspace uses a newer format. Update CozyCode before opening it.\n", result
         assert workspace_image(data) == before
     data, _ = setup(work, "invalid")
     before = image(data)

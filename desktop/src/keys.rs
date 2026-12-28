@@ -33,7 +33,7 @@ const fn command(
     }
 }
 
-pub const COMMANDS: [Command; 46] = [
+pub const COMMANDS: [Command; 47] = [
     command("General", "settings", "Settings", &["mod+,"]),
     command(
         "General",
@@ -52,6 +52,7 @@ pub const COMMANDS: [Command; 46] = [
         "New thread without a project",
         &["mod+alt+n", "mod+shift+n"],
     ),
+    command("Threads", "organize", "Organize threads", &[]),
     command("Threads", "find", "Find in thread", &["mod+f"]),
     command("Threads", "search", "Search workspace", &["mod+shift+f"]),
     command(
@@ -252,26 +253,36 @@ impl Bindings {
         use std::io::Read;
         let path = folder.join(FILE);
         self.path = Some(path.clone());
-        self.changed.clear();
+        let mut next = BTreeMap::new();
         let file = match std::fs::File::open(&path) {
             Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.changed.clear();
+                return Ok(());
+            }
             Err(e) => return Err(e.into()),
         };
         let mut raw = String::new();
-        file.take(LIMIT).read_to_string(&mut raw)?;
+        file.take(LIMIT.saturating_add(1))
+            .read_to_string(&mut raw)?;
+        anyhow::ensure!(
+            u64::try_from(raw.len())? <= LIMIT,
+            "Shortcuts exceed 64 KiB"
+        );
         let saved: BTreeMap<String, Option<String>> = serde_json::from_str(&raw)?;
-        for (id, keys) in saved.into_iter().take(256) {
+        anyhow::ensure!(saved.len() <= 256, "Too many shortcuts");
+        for (id, keys) in saved {
             match keys {
-                None => self.changed.insert(id, None),
+                None => next.insert(id, None),
                 Some(raw) => {
                     let Some(keys) = canonical(&raw) else {
                         anyhow::bail!("{raw} is not a shortcut.");
                     };
-                    self.changed.insert(id, Some(keys))
+                    next.insert(id, Some(keys))
                 }
             };
         }
+        self.changed = next;
         Ok(())
     }
 
@@ -441,6 +452,7 @@ impl Studio {
             "close" if !self.others.is_empty() => Action::Close(slot),
             "close" | "quit" => Action::Quit,
             "new" => Action::New,
+            "organize" => Action::Library(crate::library::Input::Draft),
             "scratch" => Action::Thread(crate::threads::Input::Scratch),
             "find" => self.find_action(),
             "search" => Action::Thread(crate::threads::Input::Search),

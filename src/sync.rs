@@ -34,9 +34,8 @@ fn program() -> Option<PathBuf> {
     if std::env::var_os("OMARCHYCODE_SYNC").is_some() {
         return companion::find("agent-sync", "OMARCHYCODE_SYNC");
     }
-    let app = std::env::current_exe().ok()?.canonicalize().ok()?;
-    let own = app
-        .parent()?
+    let own = crate::install_dir()
+        .ok()?
         .join("../share/omarchycode/integrations/sync/agent-sync");
     own.is_file()
         .then_some(own)

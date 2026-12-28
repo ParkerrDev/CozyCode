@@ -625,6 +625,7 @@ ZOOM, WIDER, REPAINT = alt('z'), b'\x1b[1;7C', b'\x1b[15~'
 
 
 def panes(root):
+    # The badge follows the program. All four accounts use cat.
     config = [{'name': name, 'command': 'cat'} for name in ('Aster', 'Birch', 'Cedar', 'Dune')]
     (root/'providers.json').write_text(json.dumps(config))
     exercise(root, [
@@ -633,10 +634,10 @@ def panes(root):
         *command('/brain help', 'Local project only'),
         *command('/brain run private', 'Nothing was sent'),
         (b'hello\r', lambda s: s.text().count('hello') > 2),
-        (ctrl('\\'), 'New thread with'), (b'Birch\r', 'B Birch'),
+        (ctrl('\\'), 'New thread with'), (b'Birch\r', 'C Birch'),
         (ctrl('\\'), 'New thread with'), (b'Cedar\r', 'C Cedar'),
-        (alt('t'), 'Get help from'), (b'Dune\r', 'D Dune'),
-        (click(120, 4), None), (ZOOM, lambda s: 'B Birch' in s.text() and 'D Dune' not in s.text()),
+        (alt('t'), 'Get help from'), (b'Dune\r', 'C Dune'),
+        (click(120, 4), None), (ZOOM, lambda s: 'C Birch' in s.text() and 'C Dune' not in s.text()),
         (bracketed('paste\nsecond'), 'second'), (ENTER, lambda s: s.text().count('second') > 1),
         (b'', gone('Working')),
     ], columns=180)
@@ -644,7 +645,7 @@ def panes(root):
     saved = json.loads(session.read_text())
     assert saved['focus'] == 2 and saved['zoom'], saved
     exercise(root, [
-        (b'', 'B Birch'), (ZOOM, 'D Dune'), (WIDER, None), (b'unsent', box('unsent'))], columns=180)
+        (b'', 'C Birch'), (ZOOM, 'C Dune'), (WIDER, None), (b'unsent', box('unsent'))], columns=180)
     saved = json.loads(session.read_text())
     assert saved['focus'] == 2 and saved['columns'] == 55 and not saved['zoom'], saved
     print('PASS local commands, four panes, delegation, click, zoom, sizes and pasted lines')
@@ -924,7 +925,9 @@ def branches(root):
         *find('', 'edited'), (alt('u'), 'Change undone'), (b'', gone('alternative')),
         *find('', 'Agent'), (alt('y'), 'Changed again'), (b'', 'alternative'),
         *find('You', 'You'), (ENTER, box('initial')), (ctrl('u')+b'replay', box('replay')),
-        (ctrl('s'), lambda s: s.text().count('replay') > 2), (b'', gone('Working')),
+        # A fork keeps the original title. Check the prompt and echo in chat.
+        (ctrl('s'), lambda s: sum('replay' in line[38:] for line in s.text().splitlines()) == 2),
+        (b'', gone('Working')),
         (alt('l'), 'Branches'), (b'', 'The original'), (b'initial', None), (ENTER, 'initial'),
         # The list keeps the branch, the conversation has let go of it.
         (b'', lambda s: all('replay' not in line[38:] for line in s.text().split('\n'))),

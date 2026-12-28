@@ -22,7 +22,7 @@ impl State {
         self.room.set((single, size));
     }
 
-    fn beside(&self) -> bool {
+    pub(super) fn beside(&self) -> bool {
         let (single, [width, _]) = self.room.get();
         single && width >= LEAST + WIDTH + GAP
     }
@@ -35,7 +35,7 @@ impl Studio {
 
     /// Whether a thread's list is open: as chosen, or once it has a task and
     /// there is room for it.
-    fn tasks_open(&self, thread: i64) -> bool {
+    pub(super) fn tasks_open(&self, thread: i64) -> bool {
         let chosen = self.tasks.open.get(&thread).copied();
         chosen.unwrap_or_else(|| self.tasks.beside() && !self.thread_tasks(thread).is_empty())
     }
@@ -53,6 +53,8 @@ impl Studio {
         self.tasks.open.insert(thread, open);
         if open && self.thread_tasks(thread).is_empty() {
             tx.focus(ADD, true);
+        } else if open {
+            tx.scroll_to_bottom_instant(format!("tasks-{thread}"));
         }
         tx.animated();
     }
@@ -124,14 +126,48 @@ impl Studio {
                 line = line.child(el().w(WIDTH + GAP).shrink_by(0.));
             }
             let card = self
-                .side_card(pane, thread, height)
+                .task_stack(pane, thread, height)
                 .pin(None, Some(2.), Some(2.), None);
             line = line.child(self.paced(card, Transition::move_edge(Edge::Trailing)));
         }
         line
     }
 
-    fn side_card(&self, pane: &Pane, thread: i64, height: f32) -> El {
+    fn task_stack(&self, pane: &Pane, thread: i64, height: f32) -> El {
+        // Give the checklist its own bottom-anchored viewport. Expanding
+        // lineage must never push the current task or composer off screen.
+        let room = (height - 48.).max(180.);
+        let order = self.live.order("tasks");
+        let gap = self.live.size("task_gap");
+        let reserved = if !order.contains(&"checkout") {
+            0.
+        } else if self.display.checkout_folded {
+            46.
+        } else {
+            (room * 0.48).min(330.)
+        };
+        let tall = (room - reserved - 78. - gap).clamp(ROW * 2., (height * 0.6).max(ROW * 2.));
+        let count =
+            num_traits::ToPrimitive::to_f32(&self.thread_tasks(thread).len()).unwrap_or_default();
+        let rows = if self.tasks.writing.is_some() {
+            tall
+        } else {
+            (count * ROW).min(tall)
+        };
+        let stack = col()
+            .key(format!("pane-{}/task-stack", pane.number))
+            .w(WIDTH)
+            .gap(gap);
+        order.into_iter().fold(stack, |stack, part| match part {
+            "checklist" => stack.child(self.side_card(pane, thread, tall)),
+            "checkout" => {
+                stack.child(self.workspace_card(pane, thread, (room - rows - 78. - gap).max(46.)))
+            }
+            _ => stack,
+        })
+    }
+
+    fn side_card(&self, pane: &Pane, thread: i64, tall: f32) -> El {
         let c = self.data.colors;
         let tasks = self.thread_tasks(thread);
         let head = row()
@@ -152,17 +188,27 @@ impl Studio {
             .radius(c.round(16.))
             .border(1., c.text.alpha(if c.dark() { 0.07 } else { 0.1 }))
             .child(head)
-            .child(self.task_lines(thread, tasks, (height * 0.6).max(ROW * 3.)))
+            .child(self.task_lines(thread, tasks, tall))
             .child(self.add_task(thread))
     }
 
     /// The rows, which scroll once they are taller than there is room for.
     fn task_lines(&self, thread: i64, tasks: &[Task], tall: f32) -> El {
-        tasks.iter().fold(
+        // Keep the saved plan in order. On an overflowing card put finished
+        // work above the open rows, with the current step always in view.
+        let mut rows: Vec<_> = tasks.iter().collect();
+        if num_traits::ToPrimitive::to_f32(&rows.len()).unwrap_or_default() * ROW > tall {
+            rows.sort_by_key(|t| match t.state {
+                Stage::Done => 0,
+                Stage::Todo | Stage::Waiting => 1,
+                Stage::Doing => 2,
+            });
+        }
+        rows.into_iter().fold(
             col()
                 .key(format!("tasks-{thread}"))
                 .w_full()
-                .scroll(ScrollSpec::default())
+                .scroll(ScrollSpec::stick_bottom())
                 .max_h(tall),
             |list, task| list.child(self.task_row(task)),
         )

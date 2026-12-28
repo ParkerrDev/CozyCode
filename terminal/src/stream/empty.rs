@@ -4,38 +4,35 @@ use crate::draw::{Area, Canvas, Ink, columns};
 
 const WORDS: &str = "What should we work on?";
 
-/// The bird of the app, two rows of it in every line.
-const BIRD: [&str; 12] = [
-    "....ppppp...",
-    "...ppppppp..",
-    "..rrrpppppp.",
-    ".rrrlwwwpppp",
-    ".bbrlwkwllpp",
-    "bbbklwwwlllp",
-    "bbbkklllllll",
-    "bb.gllllllgg",
-    ".b..glllgggg",
-    "....gggggggg",
-    ".....ggggggg",
-    ".......ggggg",
+/// Cortado in half blocks. Unpainted cells show the terminal underneath.
+const CUP: [&str; 12] = [
+    "...wwwwwww......",
+    ".wwaaaaaaaww....",
+    "waccacccaccaw...",
+    "wacaaacaaacawww.",
+    "waccacaaaccaw..w",
+    ".wwaaaaaaawws..w",
+    ".wcpwwwwppps..ps",
+    ".wccwpppppss.ps.",
+    "..wcpwpppsssss..",
+    "...wpppppss.....",
+    "....ppppss......",
+    ".....ssss.......",
 ];
 
 fn color(dot: u8) -> Option<u32> {
     Some(match dot {
-        b'p' => 0x00a6_9afa,
-        b'g' => 0x0077_c952,
-        b'l' => 0x00b4_e95e,
-        b'r' => 0x00fa_5359,
-        b'k' => 0x0013_1319,
-        b'b' => 0x00ff_e4b9,
-        b'w' => 0x00ff_f2cd,
+        b'w' => 0x00ff_fbf5,
+        b'p' => 0x00ef_ded4,
+        b's' => 0x00bd_a39e,
+        b'a' => 0x00b9_571d,
+        b'c' => 0x00ff_f4d6,
         _ => return None,
     })
 }
 
-/// Half blocks. Where the bird is not, the terminal shows.
-fn bird(canvas: &mut Canvas, area: Area) {
-    for (y, rows) in (0_u16..).zip(BIRD.chunks(2)) {
+fn cup(canvas: &mut Canvas, area: Area) {
+    for (y, rows) in (0_u16..).zip(CUP.chunks(2)) {
         let [high, low] = rows else { continue };
         for (x, (high, low)) in (0_u16..).zip(high.bytes().zip(low.bytes())) {
             let place = area.line(y).left(x).1.left(1).0;
@@ -70,7 +67,7 @@ pub fn draw(canvas: &mut Canvas, area: Area, view: &View<'_>) -> bool {
     }
     let (_, mut room) = area.top(area.h.saturating_sub(used) / 2);
     if high > 0 {
-        bird(canvas, middle(room.top(6).0, 12));
+        cup(canvas, middle(room.top(6).0, 16));
         room = room.top(high).1;
     }
     let line = middle(room.line(0), columns(WORDS));

@@ -19,7 +19,7 @@ mod talk;
 mod tests;
 
 use crate::{Action, Panel, Studio, worker::Event};
-pub use marks::{file_mark, phase_mark};
+pub use marks::{phase_icon, phase_mark};
 use omarchycode::github::{
     Method, Verdict,
     forge::{self, Ask, Board, Done, Draft, File, Kind, Report, SavedPage, Scope, Trouble},

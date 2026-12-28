@@ -38,6 +38,31 @@ fn a_code_from_outside_waits_for_a_tap_and_the_camera_does_not() -> Result<()> {
 }
 
 #[test]
+fn unreachable_computer_keeps_the_unused_code_for_a_manual_retry() -> Result<()> {
+    let mut code = home("desk", 'c');
+    code.addresses = vec!["127.0.0.1".into()];
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    code.port = socket.local_addr()?.port();
+    drop(socket);
+    for page in [Page::Connect, Page::Projects] {
+        let mut rt = phone(pair())?;
+        rt.state.page = page;
+        let result = Gateway::join((Fleet::default(), code.clone()))?;
+        rt.update(|s, tx| s.accept(result, tx));
+        let s = &rt.state;
+        assert!(s.error.contains(&code.port.to_string()));
+        assert!(s.error.contains("Sharing & access"));
+        assert!(matches!(&s.invitation, Some(Invite::Home(saved)) if *saved == code));
+        assert_eq!(s.aside.sheet == Some(Sheet::Invite), page == Page::Projects);
+        assert!(!s.busy && s.aside.joining.is_none());
+        rt.update(State::cancel_invite);
+        assert!(rt.state.error.is_empty() && rt.state.invitation.is_none());
+        assert!(rt.state.aside.sheet.is_none());
+    }
+    Ok(())
+}
+
+#[test]
 fn closing_the_camera_leaves_everything_alone() -> Result<()> {
     let mut rt = phone(pair())?;
     rt.update(|s, tx| {

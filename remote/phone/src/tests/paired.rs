@@ -85,7 +85,7 @@ fn keep_order(rt: &mut Runtime<State>) -> Result<()> {
 
 #[test]
 fn a_scanned_code_opens_the_computer_until_it_is_forgotten() -> Result<()> {
-    let Ok(code) = std::env::var("BOOCODE_PHONE_CODE") else {
+    let Ok(code) = std::env::var("COZYCODE_PHONE_CODE") else {
         return Ok(());
     };
     let mut rt = Runtime::new(
@@ -121,8 +121,8 @@ fn a_scanned_code_opens_the_computer_until_it_is_forgotten() -> Result<()> {
 #[test]
 fn two_scanned_codes_are_one_list_and_the_computers_meet() -> Result<()> {
     let codes = (
-        std::env::var("BOOCODE_PHONE_CODE"),
-        std::env::var("BOOCODE_OTHER_CODE"),
+        std::env::var("COZYCODE_PHONE_CODE"),
+        std::env::var("COZYCODE_OTHER_CODE"),
     );
     let (Ok(one), Ok(other)) = codes else {
         return Ok(());
@@ -143,6 +143,17 @@ fn two_scanned_codes_are_one_list_and_the_computers_meet() -> Result<()> {
             && s.fleet().is_some_and(|f| f.strangers.is_empty())
             && !s.aside.introduced.is_empty()
     })?;
+    rt.update(|s, _| s.aside.sheet = None);
+    tap(&mut rt, "tab-usage")?;
+    wait(&mut rt, "separate limit reports", |s| {
+        s.aside
+            .usage
+            .as_ref()
+            .is_some_and(|u| u.by_computer.len() == 2)
+    })?;
+    for slot in [0, 1] {
+        assert!(rt.find(&format!("limits-device-{slot}")).is_some());
+    }
     assert!(rt.state.error.is_empty(), "{}", rt.state.error);
     Ok(())
 }

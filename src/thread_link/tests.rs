@@ -12,17 +12,17 @@ fn link(thread: i64) -> ThreadLink {
 #[test]
 fn a_link_round_trips_and_rejects_near_misses() {
     let url = link(42).url();
-    assert_eq!(url, "p3code://thread/0123456789abcdef0011223344556677/42");
+    assert_eq!(url, "cozycode://thread/0123456789abcdef0011223344556677/42");
     assert_eq!(ThreadLink::parse(&format!("  {url}\n")), Some(link(42)));
     for bad in [
         format!("{url}x"),
         format!("{url}/"),
-        "p3code://thread/0123456789ABCDEF0011223344556677/42".into(),
-        "p3code://thread/0123456789abcdef0011223344556677/042".into(),
-        "p3code://thread/0123456789abcdef0011223344556677/0".into(),
-        "p3code://thread/0123456789abcdef001122334455667/42".into(),
-        "p3code://thread/0123456789abcdef0011223344556677/99999999999999999999".into(),
-        "p3code://pair#2~x".into(),
+        "cozycode://thread/0123456789ABCDEF0011223344556677/42".into(),
+        "cozycode://thread/0123456789abcdef0011223344556677/042".into(),
+        "cozycode://thread/0123456789abcdef0011223344556677/0".into(),
+        "cozycode://thread/0123456789abcdef001122334455667/42".into(),
+        "cozycode://thread/0123456789abcdef0011223344556677/99999999999999999999".into(),
+        "cozycode://pair#2~x".into(),
     ] {
         assert_eq!(ThreadLink::parse(&bad), None, "{bad}");
     }
@@ -131,7 +131,7 @@ fn links_open_only_threads_of_this_workspace() -> crate::Result<()> {
     let err = store.linked_thread(foreign).err().map(|e| e.to_string());
     assert_eq!(
         err.as_deref(),
-        Some("This thread belongs to another BooCode workspace")
+        Some("This thread belongs to another CozyCode workspace")
     );
     let gone = ThreadLink {
         thread: id.saturating_add(100),
@@ -142,7 +142,7 @@ fn links_open_only_threads_of_this_workspace() -> crate::Result<()> {
         err.as_deref(),
         Some("This thread is no longer in this workspace")
     );
-    assert!(store.thread_argument("p3code://thread/x").is_err());
+    assert!(store.thread_argument("cozycode://thread/x").is_err());
     assert!(store.thread_link(id.saturating_add(100)).is_err());
     Ok(())
 }

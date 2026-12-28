@@ -46,7 +46,7 @@ def direct():
             for args, data in commands:
                 response = subprocess.run([PROJECTS, db, *args], input=data, capture_output=True, timeout=5)
                 assert response.returncode == 2 and not response.stdout, response
-                assert response.stderr == b"This workspace uses a newer format. Update P3 Code before opening it.\n"
+                assert response.stderr == b"This workspace uses a newer format. Update CozyCode before opening it.\n"
                 assert snapshot(db) == before
             if original is None:
                 path.unlink()

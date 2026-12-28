@@ -36,6 +36,9 @@ struct Known {
 pub struct State {
     known: BTreeMap<Key, Known>,
     asking: BTreeSet<Key>,
+    stamps: BTreeMap<Key, omarchycode::abilities::Stamp>,
+    next_scan: Option<Instant>,
+    scanning: bool,
     /// Counts the lists that arrived.
     pub revision: u64,
     /// The provider whose list Settings shows.
@@ -45,6 +48,7 @@ pub struct State {
 
 #[derive(Clone)]
 pub enum Input {
+    Reload,
     Show(String),
     /// Start the agent with this one, or without.
     Use(Tool, bool),
@@ -78,7 +82,55 @@ impl Studio {
     /// Reads a provider's list again when it is a minute old. What was known
     /// shows until the answer comes.
     pub fn ask_abilities(&mut self, provider: &str) {
-        let key = (provider.to_owned(), self.abilities_folder());
+        self.request_abilities((provider.to_owned(), self.abilities_folder()));
+    }
+
+    fn pane_key(&self, pane: &crate::Pane) -> Key {
+        let folder = self
+            .chip_folder(pane)
+            .or_else(|| {
+                self.any_project(pane.target.project)?
+                    .roots
+                    .first()
+                    .cloned()
+            })
+            .unwrap_or_else(|| self.abilities_folder());
+        (pane.provider.clone(), folder)
+    }
+
+    pub fn pane_skill(&self, pane: &crate::Pane, name: &str) -> Option<&Skill> {
+        let known = self.abilities.known.get(&self.pane_key(pane))?;
+        known.found.skills.iter().find(|s| s.name == name)
+    }
+
+    /// A reopened conversation can have skill mentions before the first edit.
+    pub fn read_message_skills(&mut self) {
+        let keys: BTreeSet<_> = self
+            .panes()
+            .filter(|pane| !self.is_away(pane))
+            .filter_map(|pane| {
+                let page = self.data.histories.get(&pane.target.thread?)?;
+                let mentions = page
+                    .messages
+                    .iter()
+                    .any(|m| m.role == "user" && m.body.contains('$'));
+                mentions.then(|| self.pane_key(pane))
+            })
+            .collect();
+        for key in keys {
+            if !self.abilities.known.contains_key(&key) {
+                self.request_abilities(key);
+            }
+        }
+    }
+
+    pub fn ask_pane_abilities(&mut self, number: u8) {
+        if let Some(pane) = self.pane(number) {
+            self.request_abilities(self.pane_key(pane));
+        }
+    }
+
+    fn request_abilities(&mut self, key: Key) {
         let fresh = |k: &Known| k.at.elapsed() < FRESH;
         if self.abilities.known.get(&key).is_some_and(fresh)
             || self.abilities.asking.contains(&key)
@@ -86,18 +138,98 @@ impl Studio {
         {
             return;
         }
-        let Some(profile) = self.data.profiles.iter().find(|p| p.name == provider) else {
+        let Some(profile) = self.data.profiles.iter().find(|p| p.name == key.0) else {
             return;
         };
         let Some(worker) = &self.worker else { return };
         let (profile, asked) = (profile.clone(), key.clone());
         let sent = worker.task(move |_| {
+            let stamp = profile.ability_stamp(Path::new(&asked.1), None);
             let found = profile.abilities(Path::new(&asked.1));
-            Event::Abilities(asked, Box::new(found))
+            Event::Abilities(asked, Box::new(found), stamp)
         });
         if sent.is_ok() {
             self.abilities.asking.insert(key);
         }
+    }
+
+    pub(crate) fn scan_abilities(&mut self, tx: &mut rune::Tx) {
+        if self.abilities.known.is_empty()
+            || self.abilities.scanning
+            || !self.library_ui.interactive
+        {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(next) = self.abilities.next_scan.filter(|t| *t > now) {
+            tx.wake_after(next.saturating_duration_since(now));
+            return;
+        }
+        let scans = self.catalog_scans();
+        self.abilities.next_scan = now.checked_add(Duration::from_secs(3));
+        tx.wake_after(Duration::from_secs(3));
+        if scans.is_empty() {
+            return;
+        }
+        self.abilities.scanning = true;
+        self.check_catalogs(scans);
+    }
+
+    fn catalog_scans(&self) -> Vec<(Key, Profile)> {
+        let mut keys: BTreeSet<_> = self
+            .panes()
+            .filter(|p| !self.is_away(p))
+            .map(|p| self.pane_key(p))
+            .collect();
+        keys.insert((self.abilities_provider(), self.abilities_folder()));
+        keys.into_iter()
+            .filter(|key| self.abilities.known.contains_key(key))
+            .filter_map(|key| {
+                self.data
+                    .profiles
+                    .iter()
+                    .find(|p| p.name == key.0)
+                    .cloned()
+                    .map(|p| (key, p))
+            })
+            .collect()
+    }
+
+    fn check_catalogs(&mut self, scans: Vec<(Key, Profile)>) {
+        self.ask_still(
+            move |_| {
+                Ok(scans
+                    .into_iter()
+                    .map(|(key, p)| {
+                        let stamp = p.ability_stamp(Path::new(&key.1), None);
+                        (key, stamp)
+                    })
+                    .collect::<Vec<_>>())
+            },
+            |s, result, _| {
+                s.abilities.scanning = false;
+                for (key, stamp) in result.unwrap_or_default() {
+                    if s.abilities
+                        .stamps
+                        .insert(key.clone(), stamp)
+                        .is_some_and(|old| old != stamp)
+                    {
+                        s.abilities.known.remove(&key);
+                        s.request_abilities(key);
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn received_catalog(
+        &mut self,
+        key: Key,
+        found: Abilities,
+        stamp: omarchycode::abilities::Stamp,
+    ) {
+        self.abilities.stamps.insert(key.clone(), stamp);
+        self.accept_abilities(key, found);
     }
 
     pub fn accept_abilities(&mut self, key: Key, found: Abilities) {
@@ -111,6 +243,7 @@ impl Studio {
                 .map(|(key, _)| key.clone());
             if let Some(old) = oldest {
                 self.abilities.known.remove(&old);
+                self.abilities.stamps.remove(&old);
             }
         }
         let at = Instant::now();
@@ -121,6 +254,23 @@ impl Studio {
 
     pub fn abilities_input(&mut self, input: Input) {
         match input {
+            Input::Reload => {
+                let provider = self.abilities_provider();
+                self.abilities
+                    .known
+                    .remove(&(provider.clone(), self.abilities_folder()));
+                if self.active.provider == provider
+                    && !self.is_away(&self.active)
+                    && let Some(id) = self.active.target.thread
+                {
+                    self.ask_still(
+                        move |store| store.request_tool_reload(id),
+                        |s, result, _| {
+                            s.got(result);
+                        },
+                    );
+                }
+            }
             Input::Show(name) => self.abilities.shown = Some(name),
             Input::Use(tool, on) => {
                 self.use_tool(tool, on);
@@ -220,9 +370,8 @@ impl Studio {
             .map_or_default(|p| p.name.clone())
     }
 
-    pub fn abilities_page(&self, list: El) -> El {
+    fn ability_tabs(&self, provider: &str) -> El {
         let c = self.data.colors;
-        let provider = self.abilities_provider();
         let mut tabs = row().flex_wrap().gap(6.).px(16.);
         for agent in self.agents() {
             let on = agent.name == provider;
@@ -244,6 +393,20 @@ impl Studio {
                 ),
             );
         }
+        tabs = tabs.child(crate::controls::tool(
+            "reload-tools",
+            "Reload skills and MCP tools",
+            Icon::Refresh,
+            c,
+            Action::Abilities(Input::Reload),
+        ));
+        tabs
+    }
+
+    pub fn abilities_page(&self, list: El) -> El {
+        let c = self.data.colors;
+        let provider = self.abilities_provider();
+        let tabs = self.ability_tabs(&provider);
         let title = self
             .pool_of(&provider)
             .map_or_default(|p| self.pool_title(&p));
@@ -294,8 +457,16 @@ impl Studio {
                 let key = format!("helper-open-{}", helper.program);
                 marks = marks.child(outline(key, "Open", c, Action::Section(page)));
             }
+            if helper.program == "keep"
+                && helper.installed()
+                && let Some(toggle) = self.tool_switch(Kind::Server, "keep")
+            {
+                marks = marks.child(toggle);
+            }
             let (word, tone, detail) = if !helper.installed() {
                 ("Not installed", c.muted, helper.about.to_owned())
+            } else if matches!(helper.program, "omarchycode" | "keep") {
+                ("Built in", c.muted, helper.about.to_owned())
             } else if has {
                 ("Ready", c.signal, helper.about.to_owned())
             } else if servers.is_none() {
@@ -356,13 +527,7 @@ impl Studio {
         let query = self.abilities.filter.text.trim();
         let mut found: Vec<(u32, &Skill)> = skills
             .iter()
-            .filter_map(|s| {
-                let origin = s.origin.label();
-                Some((
-                    omarchycode::suggest::skill(&s.name, &s.detail, origin, query)?,
-                    s,
-                ))
-            })
+            .filter_map(|s| Some((s.answers(query)?, s)))
             .collect();
         found.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
         let rows: Vec<El> = found
@@ -447,14 +612,14 @@ impl Studio {
                             .center_y()
                             .gap(8.)
                             .child(
-                                text(skill.name.clone())
+                                text(skill.shown().to_owned())
                                     .font(TITLE)
                                     .color(c.text)
                                     .min_w(0.)
                                     .shrink()
                                     .truncate(),
                             )
-                            .child(suggest::origin_badge(skill.origin, c)),
+                            .child(suggest::origin_badge(skill.origin, false, c)),
                     )
                     .child(
                         text(skill.detail.lines().next().unwrap_or_default().to_owned())
@@ -479,7 +644,7 @@ impl Studio {
         let c = self.data.colors;
         section(
             c,
-            "BooCode's own",
+            "CozyCode's own",
             [jump(
                 "learned-skills",
                 "Learned in this project",

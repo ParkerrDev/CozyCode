@@ -186,7 +186,7 @@ def run_cli(cli, root, *args, code=78):
 
 
 def declarations(cli, current):
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).resolve().parent / "reference/sqlite"
     original = (src / "schema.sql").read_text() + (src / "catalog.sql").read_text()
     cases = [
         ("cost_micros INTEGER", "cost_micros TEXT"),
@@ -270,7 +270,7 @@ def domain_cases():
 
 
 def domains(root, current):
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).resolve().parent / "reference/sqlite"
     db = root / "state.db"
     with closing(sqlite3.connect(db)) as con:
         con.create_function("reusable", 1, lambda _: 1)
@@ -398,7 +398,7 @@ def watcher_changes(cli, root):
 
 
 def legacy_refusal(cli):
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).resolve().parent / "reference/sqlite"
     schema = (src / "schema.sql").read_text() + (src / "catalog.sql").read_text()
     for version, change in (
         (3, "ALTER TABLE name_formats ADD COLUMN future TEXT DEFAULT 'keep'"),

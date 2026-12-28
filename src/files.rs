@@ -22,10 +22,12 @@ pub struct DraftFile {
 }
 
 #[path = "attachment_type.rs"]
-mod attachment_type;
+pub(crate) mod attachment_type;
 
 fn mime(data: &[u8]) -> &'static str {
-    if let Some(image) = attachment_type::image_type(data) {
+    if let Some(image) =
+        crate::metal::image_kind(data).or_else(|| attachment_type::image_type(data))
+    {
         image
     } else if !data.contains(&0) && std::str::from_utf8(data).is_ok() {
         "text/plain"
@@ -84,7 +86,10 @@ impl Store {
         self.stage_bytes(&name, &data)
     }
 
-    fn stage_bytes(&self, name: &str, data: &[u8]) -> Result<DraftFile> {
+    /// Keep a copy of something that has no file of its own, such as a pasted image.
+    /// # Errors
+    /// Rejects unusable names and oversized data.
+    pub fn stage_bytes(&self, name: &str, data: &[u8]) -> Result<DraftFile> {
         self.write(|db| Self::stage_in(db, name, data))
     }
 
@@ -184,7 +189,7 @@ impl TurnFiles {
                 .create_new(true)
                 .open(&path)?
                 .write_all(&data)?;
-            entries.push(serde_json::json!({"name":file.name,"mime":file.mime,"path":path,"bytes":file.bytes}));
+            entries.push(serde_json::json!({"name":file.name,"ref":file.reference(),"mime":file.mime,"path":path,"bytes":file.bytes}));
             paths.push(path);
         }
         let manifest = serde_json::to_string(&entries)?;
@@ -228,6 +233,12 @@ pub(crate) fn readable(data: &[u8]) -> Option<&str> {
 }
 
 impl DraftFile {
+    /// Names this copy among all others.
+    #[must_use]
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
     /// The file itself, to send it to another computer.
     /// # Errors
     /// Rejects a file that is no longer kept.

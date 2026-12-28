@@ -11,7 +11,7 @@
 //! domains. The agent says which tab; the page says where it really is.
 
 use crate::item::Item;
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use serde_json::{json, Value};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::UnixStream;

@@ -27,7 +27,7 @@ def send(num, data):
 
 
 hello = read("initialize", 1)
-assert hello["clientInfo"]["title"] == "P3 Code"
+assert hello["clientInfo"]["title"] == "CozyCode"
 print("PRIVATE", file=sys.stderr)
 if scenario == "wait":
     signal.pause()

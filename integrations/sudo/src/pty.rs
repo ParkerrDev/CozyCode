@@ -239,7 +239,7 @@ fn prompt_matchers(extra: Option<&str>) -> Result<RegexSet, Error> {
         }
         for probe in [
             &b"total 24"[..],
-            b"Compiling BooCode v0.1.0",
+            b"Compiling CozyCode v0.1.0",
             b"  Downloading crates ...",
             b"$ ",
         ] {

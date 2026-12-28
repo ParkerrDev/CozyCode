@@ -10,7 +10,7 @@ use std::io::Write as _;
 /// The time now, as an RFC 3339 string in UTC.
 #[must_use]
 pub fn now() -> String {
-    boocode_sudo::audit::now_rfc3339()
+    cozycode_sudo::audit::now_rfc3339()
 }
 
 /// Add one line. A log that cannot be written does not stop the work, but the

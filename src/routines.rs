@@ -1,4 +1,4 @@
-//! What runs by the clock while `BooCode` is open: a prompt that starts a
+//! What runs by the clock while `CozyCode` is open: a prompt that starts a
 //! thread in a project, or a command. Extensions bring their own.
 #[cfg(test)]
 mod tests;

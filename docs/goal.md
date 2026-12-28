@@ -1,8 +1,8 @@
 <a id="finish-pbraincode"></a>
 
-# Finish BooCode in Rust and Rune
+# Finish CozyCode in Rust and Rune
 
-BooCode is the current name for P3 Code. Keep all the original workflows,
+CozyCode is the current name for CozyCode. Keep all the original workflows,
 compatibility requirements and [verification checks](progress.md), including
 consent for pBrain and pBrainShell. Earlier names identify the versions
 used in those checks.
@@ -59,7 +59,7 @@ the [desktop test record](draft-restart-checks.json), which lists the six tests
 run separately, [OpenCode variant routing](model-rankings.md#opencode-variants)
 and both desktop render sets. Use `python3 -B tests/opencode_catalog.py`
 to check automatic discovery and routing with two local connections. Compare the [effort picker](effort-live.json)
-with `python3 -B tests/effort_desktop.py ~/.local/bin/p3code ~/.local/bin/omarchycode-desktop /tmp/p3-effort`
+with `python3 -B tests/effort_desktop.py ~/.local/bin/cozycode ~/.local/bin/omarchycode-desktop /tmp/p3-effort`
 in a new output directory. The benchmark command
 also checks the original six [interrupted desktop sends](countdown-recovery.json),
 [three restarts and an active turn on the browser release](desktop-recovery.json)
@@ -67,34 +67,34 @@ plus [provider changes during the first countdown](first-send.json)
 and [40 simultaneous send trials](phone-delivery.json). The
 [skill release checks](skill-output-workflows.json) repeat the send races,
 changes of destination, draft recovery and live withdrawal. Reproduce the races
-with `python3 -B tests/phone_delivery.py ~/.local/bin/p3code --runs 20`
+with `python3 -B tests/phone_delivery.py ~/.local/bin/cozycode --runs 20`
 on each computer. Both clients use local test providers.
-Run `python3 -B tests/first_send.py ~/.local/bin/p3code /tmp/p3-first-send`
+Run `python3 -B tests/first_send.py ~/.local/bin/cozycode /tmp/p3-first-send`
 in a new output directory on either host. Add `--desktop` on Omarchy
 to exercise the installed Rune client in an isolated desk.
 Use `tests/active_turn_desktop.py` with
 the CLI and a new output directory to check Escape during a running turn.
 For [repeated Escape](escape-draft.json), use
-`python3 -B tests/escape_draft.py ~/.local/bin/p3code /tmp/p3-escape`
+`python3 -B tests/escape_draft.py ~/.local/bin/cozycode /tmp/p3-escape`
 on either computer. Use a fresh directory with `--desktop` for the Rune
 test on Omarchy. Check deliberate cancellation with
-`python3 -B tests/escape_stop.py ~/.local/bin/p3code` in either terminal
-and `python3 -B tests/desktop_stop.py ~/.local/bin/p3code` on Omarchy.
+`python3 -B tests/escape_stop.py ~/.local/bin/cozycode` in either terminal
+and `python3 -B tests/desktop_stop.py ~/.local/bin/cozycode` on Omarchy.
 Reproduce [private draft recovery](draft-restarts.json) with
-`python3 -B tests/draft_restart.py ~/.local/bin/p3code /tmp/p3-draft`.
+`python3 -B tests/draft_restart.py ~/.local/bin/cozycode /tmp/p3-draft`.
 Use a fresh output directory for each run. Add `--retry` to interrupt a
 write and `--desktop` for Rune on Omarchy. To test continuous input and
 a new draft during Undo, run
-`python3 -B tests/draft_typing.py ~/.local/bin/p3code /tmp/p3-typing`.
+`python3 -B tests/draft_typing.py ~/.local/bin/cozycode /tmp/p3-typing`.
 Run
-`python3 -B tests/terminal.py ~/.local/bin/p3code --send-only` for
+`python3 -B tests/terminal.py ~/.local/bin/cozycode --send-only` for
 a failed session write and a send that interrupts the agent.
 Run `bin/request-results --installed` to compare the installed CLI,
 desktop, gateway and engine to the [installed build](installed-checks.json).
 It replays 164 count requests and checks failed inputs, explicit retries,
 branch rules, rollback, pick history, Grok failures, queue recovery, project
 skill approval, terminal draft recovery and context transfer in empty projects.
-Run `python3 -B tests/grok_tool_inputs.py ~/.local/bin/p3code` to check
+Run `python3 -B tests/grok_tool_inputs.py ~/.local/bin/cozycode` to check
 [nested Grok tool inputs](grok-turn-checks.json) and terminal queue
 recovery offline. The separate `bin/verify-grok --handoff`
 uses real Grok and Codex quota for a temporary file and two replies.
@@ -141,7 +141,7 @@ matching an upstream method name. For a new thread with no unfinished
 goal, `bin/goal --command` prints the following command.
 
 ```text
-/goal Finish BooCode in Rust and Rune on the private rust-branch against docs/goal.md, both December briefs and the December 13 requests (diagnose straight into a draft, T3's usage window with reset credits for every linked ChatGPT account and easy account management, T3's usage statistics, first-request context per reply, harness default versus P3 Code lean launch). Aim for 100% completion. Keep implementing, testing, measuring and fixing until reproducible evidence supports at least 99.5% completion overall and in every category, with every required outcome verified. Cover Rust/Rune desktop, terminal, iPhone, browser, Omarchy, Mac, sync, providers, Actions, learning, Boo, the site, integrations, migrations and proofs. Close the T3, Herdr, Hermes and OpenCode workflow gaps. Benchmark every category on matched workloads and improve until leading on comparable metrics. Report losses and missing evidence. Preserve data, licenses and originals through verified recovery. Keep approval gates for upstream ports and external submissions. Continue independent work through blockers. Keep docs/progress.md current with evidence, remaining gaps and next actions. Never round up, drop a requirement or declare success from a test count alone. Follow the subsequent December 13 and 14 instructions while completing this checklist. Keep the Slop rewrite with its separate owner on slop-branch. Preserve concurrent edits and keep application sources private. Use a single low-priority job, focused checks and the quiet build limits. Protect desktop responsiveness and leave local-model work until last.
+/goal Finish CozyCode in Rust and Rune on the private rust-branch against docs/goal.md, both December briefs and the December 13 requests (diagnose straight into a draft, T3's usage window with reset credits for every linked ChatGPT account and easy account management, T3's usage statistics, first-request context per reply, harness default versus CozyCode lean launch). Aim for 100% completion. Keep implementing, testing, measuring and fixing until reproducible evidence supports at least 99.5% completion overall and in every category, with every required outcome verified. Cover Rust/Rune desktop, terminal, iPhone, browser, Omarchy, Mac, sync, providers, Actions, learning, Boo, the site, integrations, migrations and proofs. Close the T3, Herdr, Hermes and OpenCode workflow gaps. Benchmark every category on matched workloads and improve until leading on comparable metrics. Report losses and missing evidence. Preserve data, licenses and originals through verified recovery. Keep approval gates for upstream ports and external submissions. Continue independent work through blockers. Keep docs/progress.md current with evidence, remaining gaps and next actions. Never round up, drop a requirement or declare success from a test count alone. Follow the subsequent December 13 and 14 instructions while completing this checklist. Keep the Slop rewrite with its separate owner on slop-branch. Preserve concurrent edits and keep application sources private. Use a single low-priority job, focused checks and the quiet build limits. Protect desktop responsiveness and leave local-model work until last.
 ```
 
 ## Establish the baseline
@@ -177,7 +177,7 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
 
 ### A. Replace T3 Code
 
-- **A1.** Implement all audited T3 workflows in P3 Code. Cover projects,
+- **A1.** Implement all audited T3 workflows in CozyCode. Cover projects,
   threads, search, attachments, context, streaming messages and tool activity,
   approvals, cancellation, retry, resume, model and session controls, settings,
   shortcuts, notifications, background jobs and scheduling. Include embedded
@@ -206,7 +206,7 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   necessary platform bindings, packaging, extension glue and proof files outside
   Rust. Inventory and justify those boundaries. A launcher or shell wrapper
   around another product leaves its replacement open.
-  Ship pBrain and P3 Code as one product. Test with pBrainShell absent.
+  Ship pBrain and CozyCode as one product. Test with pBrainShell absent.
 
 ### B. Design the workspace
 
@@ -243,7 +243,7 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   and top-bar button. Show each provider's real limits, usage windows, remaining
   allowance, reset times and available free resets. Distinguish unsupported,
   stale and offline readings from zero. Test refresh, disable and re-enable.
-  Adapt Omarchy’s native Agents layout for P3 Code. Let users review and
+  Adapt Omarchy’s native Agents layout for CozyCode. Let users review and
   redeem a supported provider’s free reset from its row. Confirm the
   account and credit before spending it and preserve token history.
 - **C3.** Let a user or parent agent delegate work to another provider and
@@ -264,11 +264,11 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
 
 - **D1.** Build, install, upgrade, launch and verify the GUI and TUI on strixy
   and Parker's physical Mac. Verify a clean Omarchy installation too. Make
-  Super+Ctrl+Shift+A and the default bug diagnosis action open P3 Code.
+  Super+Ctrl+Shift+A and the default bug diagnosis action open CozyCode.
   Show a reviewable diagnosis draft before sharing logs. Preserve other bindings
   and provide a tested undo path. Leave system-managed Omarchy files untouched.
-  - **D1-inbox.** Accept application crashes, P3 Code failures and tool
-    failures into P3 Code. Allow a user to start a scoped repair. Draft
+  - **D1-inbox.** Accept application crashes, CozyCode failures and tool
+    failures into CozyCode. Allow a user to start a scoped repair. Draft
     issues for diagnosed Omarchy bugs and require review and explicit approval
     before publication. Check privacy, repeated crashes and ambiguous delivery.
 - **D2.** Deliver a signed, installed Rune client on Parker's physical iPhone.
@@ -301,7 +301,7 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
 Audit each source at a recorded revision, including local changes and unpublished
 commits. Track each capability, its Rust destination, tests and remaining callers.
 Reconcile duplicated features. Preserve licenses, notices and history. Integrate
-the following sources into P3 Code.
+the following sources into CozyCode.
 
 | Source | Workflows to exercise |
 | --- | --- |
@@ -316,8 +316,8 @@ the following sources into P3 Code.
 | [browser-control](https://github.com/TheSethRose/browser-control) | Licensed browser actions and content handling |
 
 Reproduce the [installed MCP checks](mcp-cancellation.json) with
-`python3 -B integrations/lazy/tests/starting.py ~/.local/bin/p3code tool`
-and `python3 -B integrations/lazy/tests/profiles.py ~/.local/bin/p3code tool`.
+`python3 -B integrations/lazy/tests/starting.py ~/.local/bin/cozycode tool`
+and `python3 -B integrations/lazy/tests/profiles.py ~/.local/bin/cozycode tool`.
 Both use a local test server and disposable profiles.
 
 For each owned project, migrate callers, installers, hooks and stored data.
@@ -360,7 +360,7 @@ pending retirements separately from completed ports.
   lightning for Actions. Organize threads opens a separate thread with
   an editable, unsent `$organize-threads` skill draft. Let the user choose
   the provider, model and reasoning effort before explicitly sending.
-- B. Use P3 Code branding with the P3 monogram. Compare type, state feedback,
+- B. Use CozyCode branding with the P3 monogram. Compare type, state feedback,
   gestures, animation, pickers, resizing and support with T3. Simplify the site
   using the T3 Code, Blood and OpenCode references.
 - B and C. Open composer actions, prompts and Artificial Analysis in place.
@@ -407,7 +407,7 @@ pending retirements separately from completed ports.
 - **Website.** Show how an Action is learned and repeated, the other learning
   loops, and differences from T3, OpenCode and Hermes. Test Boo's head turn,
   particle brain, reduced motion and fallback. Connect claims to the measured
-  builds and retain comparisons where P3 Code loses or lacks evidence.
+  builds and retain comparisons where CozyCode loses or lacks evidence.
 
 ## December 13 requests
 
@@ -417,7 +417,7 @@ stable IDs and count like every other outcome.
 - **G13-diagnose.** "Diagnose with AI", from the crash notification or the
   inbox, puts Omarchy's own crash prompt (the text `omarchy-agent-crash`
   gives OpenCode and Claude Code) and the `coredumpctl` logs straight into
-  a new P3 Code draft. No review window, no extra questions, no send.
+  a new CozyCode draft. No review window, no extra questions, no send.
 - **G13-limits.** Settings, Usage limits matches T3 Code's usage window:
   one pooled card per quota window, one bar per account with the even-pace
   line, reset countdown and banked credits, an account card with plan,
@@ -431,8 +431,8 @@ stable IDs and count like every other outcome.
   and token share by provider, the token chart over time and the models table.
 - **G13-context.** Under each reply, show how many tokens the first model
   request carried, as the provider reported it, and which launch produced it.
-- **G13-harness.** For each agent harness P3 Code can slim (Codex, Claude
-  Code), switch between the harness's own default and P3 Code's lean launch,
+- **G13-harness.** For each agent harness CozyCode can slim (Codex, Claude
+  Code), switch between the harness's own default and CozyCode's lean launch,
   from Settings, Providers and from the reply caption. The lean launch keeps
   the user's instructions, sign-in and built-in tools, and leaves out MCP
   servers, plugins, apps and skills. Measure both launches on the same
@@ -444,7 +444,7 @@ stable IDs and count like every other outcome.
   a loop.
 - **G13-t3-parity.** T3 Code's message buttons, new project sources and
   context handoff row, measured against the upstream source.
-- **G13-name.** BooCode was selected. Preserve the older command names for upgrades.
+- **G13-name.** CozyCode was selected. Preserve the older command names for upgrades.
 - **G13-tests.** Every test in the suite gives a clear signal. A build or test
   run can never starve the desktop: `bin/test` runs under `bin/guard`, and
   the agents' slice has a memory ceiling well under the machine's memory.

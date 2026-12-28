@@ -230,6 +230,7 @@ fn a_new_thread_beside_a_copy_runs_on_this_computer() -> Result<()> {
     ensure!(own(&rt.state), "split into the other computer's project");
     click(&mut rt, "pane-1/title")?;
     crate::check::act(&mut rt, Action::New);
+    click(&mut rt, "project-pick-1")?;
     ensure!(own(&rt.state), "started in the other computer's project");
     Ok(())
 }
@@ -431,5 +432,92 @@ fn a_terminal_and_this_window_keep_the_same_doubt() -> Result<()> {
     let left = omarchycode::seat::Waiting::from(&sent);
     ensure!(left.doubt == sent.doubt && left.delivery.is_none());
     ensure!(Submission::from(left).doubt == sent.doubt);
+    Ok(())
+}
+
+#[test]
+fn a_remote_row_opens_beside_the_current_thread() -> Result<()> {
+    let (_dir, mut rt, host) = paired(ECHO)?;
+    let there = named(&host, "Remote work")?;
+    let original = rt.state.active.target;
+    start(&mut rt);
+    pump_until(&mut rt, |s| {
+        s.data.elsewhere.iter().any(|e| !e.threads.is_empty())
+    })?;
+    let device = rt.state.data.elsewhere.first().context("no device")?;
+    let key = format!("away-{}-{there}", device.device);
+    rt.settle_all();
+    rt.frame(0.);
+    let (x, y) = rt.find(&key).context("remote thread")?;
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(0.);
+    click(&mut rt, "thread-menu-beside")?;
+    pump_until(&mut rt, |s| s.is_away(&s.active))?;
+    ensure!(rt.state.others.values().any(|p| p.target == original));
+    Ok(())
+}
+
+#[test]
+fn clicking_an_open_guest_focuses_its_prompt_even_when_offline() -> Result<()> {
+    let (_dir, mut rt, host) = paired(ECHO)?;
+    let there = named(&host, "Open in another pane")?;
+    let copy = open_there(&mut rt, there)?;
+    let from = rt.state.data.elsewhere.first().context("no computer")?;
+    let key = format!("away-{}-{there}", from.device);
+    crate::check::act(&mut rt, Action::Split);
+    rt.update(|s, _| s.devices.computers = crate::devices::computers::Computers::default());
+    rt.frame(0.);
+    click(&mut rt, &key)?;
+    assert_eq!(rt.state.active.target.thread, Some(copy));
+    assert_eq!(rt.presented_focus_key(), Some("pane-1/prompt"));
+    assert_eq!(rt.state.ids(), [copy]);
+    Ok(())
+}
+
+#[test]
+fn limits_follow_the_pairing_without_creating_local_accounts() -> Result<()> {
+    let (_dir, mut rt, host) = paired(ECHO)?;
+    let file = host.store.directory().join("usage.json");
+    let accounts = serde_json::json!([{
+        "name":"Office", "command":"cat", "usage_file":file, "usage_account":"work"
+    }]);
+    std::fs::write(
+        host.store.directory().join("providers.json"),
+        accounts.to_string(),
+    )?;
+    std::fs::write(
+        file,
+        r#"{"accounts":[{"id":"work","limits":[{"label":"Weekly",
+        "percent":0.6,"resetsAt":"2099-03-01T12:30:00Z"}]}]}"#,
+    )?;
+    start(&mut rt);
+    let peer = rt
+        .state
+        .devices
+        .computers
+        .list
+        .first()
+        .context("pairing")?
+        .id
+        .clone();
+    let key = format!("quota-{peer}-Office");
+    rt.update(|s, tx| {
+        s.library_ui.interactive = true;
+        s.poll_peer_limits(tx, true);
+    });
+    pump_until(&mut rt, |s| s.peer_share(&peer, "Office") == Some(40))?;
+    ensure!(rt.find(&key).is_some());
+    click(&mut rt, &key)?;
+    ensure!(rt.find(&format!("limits-device-{peer}")).is_some());
+    ensure!(rt.state.usage_groups().iter().all(|g| g.title != "Office"));
+    let client = omarchycode_remote::clients(&host.store)?
+        .first()
+        .context("grant")?
+        .id;
+    omarchycode_remote::set_uses(&host.store, client, false)?;
+    rt.update(|s, tx| s.poll_peer_limits(tx, true));
+    pump_until(&mut rt, |s| s.peer_share(&peer, "Office").is_none())?;
+    ensure!(rt.find(&key).is_none());
     Ok(())
 }

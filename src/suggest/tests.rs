@@ -31,6 +31,9 @@ fn paths_money_addresses_and_line_marks_open_nothing() {
         "$1,000+",
         "$20/month",
         "€40mn",
+        "$1e6",
+        "$5\"",
+        "$3k–$5e2,",
         "me@host",
         "@table.tsx:266-271",
         "(@src/a.ts)",
@@ -87,4 +90,34 @@ fn files_go_by_name_first_and_pull_requests_by_number_or_words() {
     assert_eq!(pull(142, "Fix zoom", "42"), Some(1));
     assert_eq!(pull(9, "Fix zoom steps", "zoom-fix"), Some(2));
     assert_eq!(pull(9, "Fix zoom", "menu"), None);
+}
+
+#[test]
+fn models_answer_words_that_begin_their_names() {
+    let made = |name: &str, short: &str, agent: &str, account: &str, slug: &str| {
+        [name, short, "", agent, account, slug].map(str::to_owned)
+    };
+    let all = [
+        made(
+            "Claude Opus 5.6",
+            "Opus 5.6",
+            "claude",
+            "Claude",
+            "claude-opus-5-6",
+        ),
+        made(
+            "Claude Sonnet 5.6",
+            "Sonnet 5.6",
+            "claude",
+            "Claude",
+            "claude-sonnet-5-6",
+        ),
+        made("GPT-6.1 Sol", "6.1 Sol", "codex", "My Codex", "gpt-6.1-sol"),
+    ];
+    assert_eq!(super::models(&all, "o"), [0_usize; 0]);
+    assert_eq!(super::models(&all, "op"), [0]);
+    assert_eq!(super::models(&all, "claude"), [0, 1]);
+    assert_eq!(super::models(&all, "claude-son"), [1]);
+    assert_eq!(super::models(&all, "codex/sol"), [2]);
+    assert_eq!(super::models(&all, "pus"), [0_usize; 0]);
 }

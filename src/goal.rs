@@ -3,9 +3,8 @@
 //! `/goal` and what is wanted, sent like any message, gives a thread its goal.
 //! Each turn the agent is told what it works toward and how to say that it is
 //! there. When a turn ends otherwise, the app that runs the thread sends it on.
-//! Two switches, changed at any time, say what else may end it: whether it can
-//! be paused, and whether the agent may give up. With both off nothing but the
-//! goal itself, or the person ending it, stops the thread.
+//! The switches control pauses after errors and whether the agent may give up.
+//! Stopping a running thread always pauses its goal until the person resumes it.
 use crate::{Result, Store, check};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -18,6 +17,7 @@ pub const GO_ON: &str = "Go on with the goal.";
 
 const REACHED: &str = "GOAL REACHED";
 const BLOCKED: &str = "GOAL BLOCKED";
+const STOPPED: &str = "Stopped";
 /// The longest goal. It goes along with every turn.
 const MOST: usize = 8_000;
 /// The longest wait between two tries, in seconds.
@@ -59,6 +59,7 @@ pub struct Rules {
 pub struct Goal {
     pub thread: i64,
     pub wanted: String,
+    pub can_edit: bool,
     pub state: State,
     pub rules: Rules,
     /// Turns that ended.
@@ -72,6 +73,12 @@ pub struct Goal {
 }
 
 impl Goal {
+    /// A stopped turn holds the goal independently of its retry rules.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.state == State::Paused && self.note == STOPPED
+    }
+
     /// What starts the next turn.
     #[must_use]
     pub fn next_prompt(&self) -> String {
@@ -83,7 +90,8 @@ impl Goal {
     }
 }
 
-const COLUMNS: &str = "thread,wanted,state,can_pause,can_give_up,turns,begun,due,ended,note";
+const COLUMNS: &str = "thread,wanted,state,can_pause,can_give_up,turns,begun,due,ended,note,
+    EXISTS(SELECT 1 FROM switches WHERE name='goal-edit-'||goals.thread AND value=goals.begun)";
 
 fn read(r: &Row<'_>) -> rusqlite::Result<Goal> {
     Ok(Goal {
@@ -99,10 +107,11 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Goal> {
         due: r.get(7)?,
         ended: r.get(8)?,
         note: r.get(9)?,
+        can_edit: r.get(10)?,
     })
 }
 
-fn find(db: &Connection, thread: i64) -> Result<Option<Goal>> {
+pub(crate) fn find(db: &Connection, thread: i64) -> Result<Option<Goal>> {
     Ok(db
         .query_row(
             &format!("SELECT {COLUMNS} FROM goals WHERE thread=?"),
@@ -135,10 +144,12 @@ pub(crate) fn begin<'a>(db: &Connection, thread: i64, prompt: &'a str) -> Result
 /// Give a thread its goal. One it had before is replaced, and its switches stay.
 /// The same one sent again, as after a crash, has gone on all along.
 fn put(db: &Connection, thread: i64, wanted: &str) -> Result<()> {
-    check(!wanted.is_empty(), "Say what the goal is after /goal")?;
-    check(
-        wanted.len() <= MOST,
-        "Keep the goal within 8,000 characters",
+    validate(wanted)?;
+    // A replacement goal needs its own grant, even in the same second.
+    db.execute(
+        "DELETE FROM switches WHERE name='goal-edit-'||?1 AND NOT EXISTS(
+        SELECT 1 FROM goals WHERE thread=?1 AND state='active' AND wanted=?2)",
+        params![thread, wanted],
     )?;
     let rules = rules_in(db)?;
     db.execute(
@@ -149,6 +160,15 @@ fn put(db: &Connection, thread: i64, wanted: &str) -> Result<()> {
           begun=CASE WHEN state='active' AND wanted=excluded.wanted THEN begun
                 ELSE excluded.begun END",
         params![thread, wanted, rules.can_pause, rules.can_give_up],
+    )?;
+    Ok(())
+}
+
+fn validate(wanted: &str) -> Result<()> {
+    check(!wanted.is_empty(), "Say what the goal is after /goal")?;
+    check(
+        wanted.len() <= MOST,
+        "Keep the goal within 8,000 characters",
     )?;
     Ok(())
 }
@@ -164,6 +184,11 @@ pub(crate) fn brief<'a>(db: &Connection, thread: i64, text: &'a str) -> Result<C
 }
 
 fn instructions(goal: &Goal) -> String {
+    let edit = if goal.can_edit {
+        "You may revise this goal with CozyCode's goal tool (do=set, goal=the revised text). Keep the person's intent and requirements.\n"
+    } else {
+        ""
+    };
     let giving_up = if goal.rules.can_give_up {
         format!(
             "If the goal cannot be reached, and at least three ways that really differ have \
@@ -186,7 +211,7 @@ fn instructions(goal: &Goal) -> String {
     };
     format!(
         "<thread-goal>\nThis thread works toward a goal, and is sent on after every turn until it is \
-         reached:\n{wanted}\n\nStart from what is already done: look at the real state, not at \
+         reached:\n{wanted}\n\n{edit}Start from what is already done: look at the real state, not at \
          what was said about it. Get as far as you can in this turn. The goal is reached when \
          every part of it is there and you have checked each part yourself, by running it, \
          reading it or looking at it. Then, and only then, end the reply with the line \
@@ -238,8 +263,22 @@ pub(crate) fn active(db: &Connection, thread: i64) -> Result<bool> {
     Ok(find(db, thread)?.is_some_and(|g| g.state == State::Active))
 }
 
+/// Record the pause with the stop request, even if the worker exits before
+/// saving its reply. A second call at turn completion cannot count it twice.
+pub(crate) fn stop(db: &Connection, thread: i64) -> Result<()> {
+    db.execute(
+        "UPDATE goals SET state='paused',note=?2,misses=0,due=unixepoch(),
+         ended=unixepoch(),turns=turns+1 WHERE thread=?1 AND state='active'",
+        params![thread, STOPPED],
+    )?;
+    Ok(())
+}
+
 /// Decide what comes after a turn.
 pub(crate) fn settle(db: &Connection, thread: i64, ended: &Ended<'_>) -> Result<()> {
+    if ended.status == "stopped" {
+        return stop(db, thread);
+    }
     let Some(goal) = find(db, thread)?.filter(|g| g.state == State::Active) else {
         return Ok(());
     };
@@ -264,9 +303,6 @@ pub(crate) fn settle(db: &Connection, thread: i64, ended: &Ended<'_>) -> Result<
             let misses = if quick { misses.saturating_add(1) } else { 0 };
             ("active", why, misses, pause(misses, 5))
         }
-        ("stopped", _) if can_pause => ("paused", "Stopped", 0, 0),
-        // Time to end the goal instead, or to say something.
-        ("stopped", _) => ("active", "", 0, 10),
         (_, _) if can_pause => ("paused", ended.text, 0, 0),
         _ => {
             let misses = misses.saturating_add(1);
@@ -332,6 +368,47 @@ impl Store {
         self.write(|db| put(db, thread, wanted.trim()))
     }
 
+    /// Let this agent revise the current objective until it is replaced or ended.
+    /// # Errors
+    /// Refuses a stale goal or one that has finished.
+    pub fn allow_goal_edits(&self, thread: i64, begun: i64, allow: bool) -> Result<()> {
+        self.write(|db| {
+            let goal = find(db, thread)?;
+            check(
+                goal.is_some_and(|g| g.begun == begun && g.state != State::Reached),
+                "Review the current goal first",
+            )?;
+            if allow {
+                db.execute(
+                    "INSERT OR REPLACE INTO switches VALUES('goal-edit-'||?,?)",
+                    params![thread, begun],
+                )?;
+            } else {
+                db.execute("DELETE FROM switches WHERE name='goal-edit-'||?", [thread])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Revise only the text, preserving progress, timing and permissions.
+    /// # Errors
+    /// Requires the person's permission on the current active goal.
+    pub fn edit_own_goal(&self, thread: i64, wanted: &str) -> Result<()> {
+        let wanted = wanted.trim();
+        validate(wanted)?;
+        self.write(|db| {
+            check(
+                find(db, thread)?.is_some_and(|g| g.state == State::Active && g.can_edit),
+                "Turn on Agent can edit above the prompt to let the agent revise this goal",
+            )?;
+            db.execute(
+                "UPDATE goals SET wanted=? WHERE thread=?",
+                params![wanted, thread],
+            )?;
+            Ok(())
+        })
+    }
+
     /// What the next goal starts with: what was chosen last.
     /// # Errors
     /// Returns storage errors.
@@ -340,7 +417,7 @@ impl Store {
     }
 
     /// Choose what may stop goals from now on, and the one a thread has. One
-    /// that stands still for a reason that no longer counts goes on.
+    /// paused by Stop waits for an explicit resume regardless of these rules.
     /// # Errors
     /// Returns storage errors.
     pub fn set_goal_rules(&self, thread: Option<i64>, rules: Rules) -> Result<()> {
@@ -360,8 +437,8 @@ impl Store {
             )?;
             db.execute(
                 "UPDATE goals SET state='active',due=unixepoch(),ended=NULL WHERE thread=?1
-                 AND ((state='paused' AND NOT ?2) OR (state='blocked' AND NOT ?3))",
-                params![thread, can_pause, can_give_up],
+                 AND ((state='paused' AND note<>?4 AND NOT ?2) OR (state='blocked' AND NOT ?3))",
+                params![thread, can_pause, can_give_up, STOPPED],
             )?;
             Ok(())
         })
@@ -389,21 +466,33 @@ impl Store {
     /// Go on with a goal, whatever it stands still for, and now rather than
     /// after a wait.
     /// # Errors
-    /// Rejects a thread without a goal.
+    /// Rejects a missing goal or a turn still processing Stop.
     pub fn resume_goal(&self, thread: i64) -> Result<()> {
-        let found = self.change(
-            "UPDATE goals SET state='active',due=unixepoch(),misses=0,ended=NULL WHERE thread=?",
-            [thread],
-        )?;
-        check(found == 1, "This thread has no goal")
+        self.write(|db| {
+            check(
+                !Self::inspect_in(db, thread)?.stopping,
+                "Wait for the turn to stop before resuming the goal",
+            )?;
+            let found = db.execute(
+                "UPDATE goals SET state='active',due=unixepoch(),misses=0,ended=NULL,
+                 note=CASE WHEN note=?2 THEN '' ELSE note END WHERE thread=?1",
+                params![thread, STOPPED],
+            )?;
+            check(found == 1, "This thread has no goal")
+        })
     }
 
     /// End a goal, or put away one that is over. The turn that runs goes on.
     /// # Errors
     /// Rejects a thread without a goal.
     pub fn end_goal(&self, thread: i64) -> Result<()> {
-        let found = self.change("DELETE FROM goals WHERE thread=?", [thread])?;
-        check(found == 1, "This thread has no goal")
+        self.write(|db| {
+            db.execute("DELETE FROM switches WHERE name='goal-edit-'||?", [thread])?;
+            check(
+                db.execute("DELETE FROM goals WHERE thread=?", [thread])? == 1,
+                "This thread has no goal",
+            )
+        })
     }
 
     /// Take the next turn of a goal, when it is due and nobody else has it.

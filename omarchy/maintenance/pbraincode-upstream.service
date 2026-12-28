@@ -1,5 +1,5 @@
 [Unit]
-Description=BooCode upstream commit reviews
+Description=CozyCode upstream commit reviews
 ConditionFileIsExecutable=%h/.local/bin/tasto
 
 [Service]

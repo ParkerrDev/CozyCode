@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build BooCode from the Metal sources in this repository into OUT:
-#   boocode           the launcher (kern/cli/boocode.metl)
-#   boocode-remote    the remote server (kern/remote/omarchycode-remote.metl)
-#   boocode-desktop   the desktop (kern/desktop), with its data files
+# Build CozyCode from the Metal sources in this repository into OUT:
+#   cozycode           the launcher (kern/cli/cozycode.metl)
+#   cozycode-remote    the remote server (kern/remote/omarchycode-remote.metl)
+#   cozycode-desktop   the desktop (kern/desktop), with its data files
 # and the workers they start, side by side. Only the Metal compiler and
 # Python build scripts run: no Rust toolchain.
 set -euo pipefail
@@ -20,13 +20,14 @@ build() { # SOURCE OUTPUT FLAG...
   "$KERN" build "$source" --include "$KERN_TREE" "$@" -o "$output"
 }
 
-build "$here/cli/boocode.metl" "$out/boocode" --io --spawn
+build "$here/core/core.kn" "$out/core" --io
+build "$here/cli/cozycode.metl" "$out/cozycode" --io --spawn
 build "$here/analysis/models.metl" "$out/models" --io --spawn --files
-build "$here/remote/omarchycode-remote.metl" "$out/boocode-remote" --io --files
+build "$here/remote/omarchycode-remote.metl" "$out/cozycode-remote" --io --files
 # The launcher starts the remote by its older name.
-cp "$out/boocode-remote" "$out/omarchycode-remote"
+cp "$out/cozycode-remote" "$out/omarchycode-remote"
 
-# The terminal viewer and the workers it starts (boocode tui).
+# The terminal viewer and the workers it starts (cozycode tui).
 python3 -B "$here/terminal/build.py" "$out/terminal-x86_64/terminal"
 
 # The desktop build reads the Inter faces from a Rune checkout; the ones it
@@ -36,8 +37,8 @@ for file in "$work"/desktop/*; do
   name=${file##*/}
   case $name in
     *.kn) ;;                                    # generated source, not shipped
-    desktop) cp "$file" "$out/boocode-desktop" ;;
-    desktop.*) cp "$file" "$out/boocode-desktop.${name#desktop.}" ;;
+    desktop) cp "$file" "$out/cozycode-desktop" ;;
+    desktop.*) cp "$file" "$out/cozycode-desktop.${name#desktop.}" ;;
     *) [[ -e $out/$name ]] || cp "$file" "$out/$name" ;;
   esac
 done

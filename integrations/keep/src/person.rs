@@ -60,7 +60,7 @@ fn notify(summary: &str, body: &str, actions: &[(&str, &str)], taken: &dyn Fn() 
     let wait = settings::current().notice_wait();
     let mut cmd = Command::new("notify-send");
     cmd.args([
-        "--app-name=keep",
+        "--app-name=CozyCode",
         "--urgency=critical",
         "--icon=dialog-password",
         "--wait",
@@ -172,10 +172,14 @@ impl Person for Desktop {
         Command::new("setsid")
             .arg("-f")
             .arg("xdg-terminal-exec")
-            .args(["--app-id=org.omarchy.terminal", "--title=keep"])
+            .args([
+                "--app-id=org.omarchy.terminal",
+                "--title=CozyCode passwords",
+            ])
             .arg("-e")
             .arg(me)
-            .args(["answer", id])
+            .args(["passwords", "answer", id])
+            .env_remove("OMARCHYCODE_THREAD")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

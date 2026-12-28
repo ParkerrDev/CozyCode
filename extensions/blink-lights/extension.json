@@ -2,7 +2,7 @@
   "name": "Blink lights",
   "about": "Blinks the keyboard and your lights when an agent is done or needs you",
   "version": "1.0.0",
-  "author": "BooCode",
+  "author": "CozyCode",
   "on": {
     "all-done": "sh blink.sh",
     "needs-you": "sh blink.sh",

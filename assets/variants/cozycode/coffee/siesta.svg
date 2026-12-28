@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 212" width="1320" height="424" role="img" aria-label="CozyCode"><rect width="660" height="212" fill="#f3ecd9"/><g transform="translate(44 46)"><path fill="#47756a" fill-rule="evenodd" d="M90 47C132 31 132 92 88 89L88 77C113 77 116 51 89 61Z"/><path fill="#47756a" fill-rule="evenodd" d="M10 46Q10 40 18 40H94Q100 40 99 47L96 82Q94 110 55 110T13 82Z"/><path stroke="#fff3dd" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M23 63Q32 76 41 63M66 63Q75 76 84 63M49 76Q54 82 59 76"/><path stroke="#47756a" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M48 7Q36 7 40 15Q41 21 32 21Q41 21 40 27Q39 33 48 33M61 7Q73 7 69 15Q68 21 77 21Q68 21 69 27Q70 33 61 33"/></g><g transform="translate(191 64)"><path stroke="#27493f" fill="none" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" d="M40 19C32 6 3 8 3 40S29 77 41 61
+M77 29C54 29 51 70 76 70C100 70 101 29 77 29Z
+M111 30H139L109 69H140
+M154 30V54C154 76 185 75 185 52M185 30V75Q185 98 155 88
+M241 19C231 6 203 8 203 40S229 77 241 61
+M277 29C254 29 251 70 276 70C300 70 301 29 277 29Z
+M345 49C345 23 310 22 310 50S345 75 345 50M345 10V69
+M365 51L399 46C398 21 362 23 363 50Q365 80 395 66"/></g></svg>

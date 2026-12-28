@@ -172,52 +172,66 @@ impl Studio {
         models
     }
 
+    /// Without measurements, cover the providers before repeating a model.
+    /// Another login can still offer a model missing on the first account.
     fn plain_presets(&self) -> Vec<Preset> {
-        let home = self.active.provider.as_str();
-        let mut list = vec![];
-        let first = self
-            .suggested_account(home)
-            .and_then(|_| self.lineup(home).into_iter().next());
-        if let Some(m) = &first {
-            let has = |level: &str| m.options().iter().any(|l| l == level);
-            list.extend(
-                ["low", "medium", "high"]
-                    .into_iter()
-                    .filter(|l| has(l))
-                    .map(|l| stop_for(m, Some(l))),
-            );
-            if list.is_empty() {
-                list.push(stop_for(m, None));
-            }
-        }
-        if let Some(m) = &first
-            && let Some(top) = ["ultra", "max", "xhigh"]
-                .into_iter()
-                .find(|l| m.options().iter().any(|v| v == l))
-        {
-            list.push(stop_for(m, Some(top)));
-        }
-        // One stop for each other provider, however many accounts it has.
-        let mut pools: Vec<String> = self.pool_of(home).into_iter().collect();
+        let mut pools = std::collections::BTreeMap::new();
+        let mut options = Vec::new();
+        let now = crate::limits::now();
         for p in self.data.profiles.iter().take(64) {
-            let pool = p.pool();
-            if list.len() >= MAX_PRESETS
-                || pools.contains(&pool)
-                || self.suggested_account(&p.name).is_none()
-            {
+            if self.suggested_account(&p.name).is_none() {
                 continue;
             }
-            if let Some(m) = self.lineup(&p.name).first() {
-                let stop = stop_for(m, Some("high"));
-                let word = self.preset_word(&stop);
-                // Two providers may run the same model. It is one stop.
-                if list.iter().all(|other| self.preset_word(other) != word) {
-                    list.push(stop);
+            let pool = p.pool();
+            let rate = self.account_rate(&p.name);
+            for m in self.lineup(&p.name).iter().take(256) {
+                if self.folded(m) || self.spent_for(&p.name, &m.id) {
+                    continue;
                 }
-                pools.push(pool);
+                let rung = omarchycode::ladder::Rung {
+                    preset: stop_for(m, None),
+                    pool: pool.clone(),
+                    rate,
+                    windows: self.windows_for(&p.name, &m.id),
+                    billing: omarchycode::ladder::billing(&p.command, &m.id),
+                    standing: None,
+                };
+                options.push((rung.spend(now), pool.clone(), m.clone()));
             }
         }
-        list
+        options.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut list = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (_, pool, m) in options {
+            if !seen.insert((pool.clone(), m.id.clone())) {
+                continue;
+            }
+            let count = pools.entry(pool).or_insert(0_usize);
+            let levels = ["low", "medium", "high", "xhigh", "max", "ultra"];
+            let mut stops = vec![stop_for(&m, None)];
+            for l in levels
+                .iter()
+                .filter(|l| m.options().iter().any(|v| v == *l))
+            {
+                let stop = stop_for(&m, Some(l));
+                if !stops.contains(&stop) {
+                    stops.push(stop);
+                }
+            }
+            for stop in stops {
+                list.push((*count, stop));
+                *count = count.saturating_add(1);
+            }
+        }
+        list.sort_by_key(|(n, _)| *n);
+        list.truncate(MAX_PRESETS);
+        list.sort_by_key(|(_, p)| match self.parts(p).1 {
+            Some("low" | "minimal" | "none") => 0,
+            Some("high") => 2,
+            Some("xhigh" | "max" | "ultra") => 3,
+            _ => 1,
+        });
+        list.into_iter().map(|(_, p)| p).collect()
     }
 
     /// The stop that matches what the pane will run, if it is one of them.
@@ -243,6 +257,7 @@ impl Studio {
     }
 
     pub(crate) fn refresh_presets(&mut self) {
+        self.auto.invalidate();
         if self.panel == Some(Panel::Presets)
             && self.presets.drag.is_none()
             && !self.presets.editing
@@ -254,7 +269,7 @@ impl Studio {
     }
 
     fn slide(&mut self, index: usize, position: f32) {
-        if self.busy() || self.pending.write || self.presets.editing {
+        if self.pick_busy() || self.presets.editing {
             return;
         }
         if let Some(drag) = &mut self.presets.drag {
@@ -305,7 +320,7 @@ impl Studio {
         let list = self.presets();
         let drag = self.presets.drag.take();
         self.presets.thumb = None;
-        if self.busy() || self.pending.write || self.presets.editing {
+        if self.pick_busy() || self.presets.editing {
             return;
         }
         if drag.as_ref().is_some_and(|d| d.saved != self.prefs.presets) {
@@ -332,12 +347,7 @@ impl Studio {
         }
         self.presets.thumb = Some(index);
         self.leave_auto();
-        self.write(Change::Pick(
-            self.active.target,
-            p.provider.clone(),
-            Some(p.model.clone()),
-            p.effort.clone(),
-        ));
+        self.pick_model(p.provider.clone(), Some(p.model.clone()), p.effort.clone());
     }
 
     fn edit_presets(&mut self, change: impl FnOnce(&mut Vec<Preset>)) {
@@ -510,7 +520,7 @@ impl Studio {
     }
 
     fn toggle_fast(&mut self) {
-        if self.busy() || self.pending.write || !self.fast_offered(&self.active) {
+        if self.pick_busy() || !self.fast_offered(&self.active) {
             return;
         }
         let next = !self.fast_on(&self.active);
@@ -618,10 +628,9 @@ impl Studio {
         let mut all = vec![];
         for p in self.data.profiles.iter().take(64) {
             if self.usable(&p.name) {
-                all.extend(self.lineup(&p.name).into_iter().take(64));
+                all.extend(self.lineup(&p.name).into_iter().take(256));
             }
         }
-        all.truncate(256);
         all
     }
 

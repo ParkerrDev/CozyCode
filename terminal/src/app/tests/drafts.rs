@@ -95,7 +95,7 @@ fn a_reference_is_copied_and_pasted_with_its_name() -> Result<()> {
     })?;
     let link = rig.app.clipboard.clone().context("Nothing copied")?;
     assert!(
-        link.starts_with("p3code://thread/") && link.ends_with("/1"),
+        link.starts_with("cozycode://thread/") && link.ends_with("/1"),
         "{link}"
     );
     rig.app.input(Input::Paste(link.clone()))?;
@@ -235,7 +235,7 @@ fn a_reference_is_the_pull_request_and_a_link_is_the_thread() -> Result<()> {
     rig.app.input(Input::Paste(pull))?;
     assert_eq!(rig.draft(), PULL, "a pull request stays a link");
     let here = store.workspace_id()?;
-    let link = format!("p3code://thread/{here:032x}/{plain}");
+    let link = format!("cozycode://thread/{here:032x}/{plain}");
     assert_eq!(copy(&mut rig, plain, false)?, link);
     rig.app.input(Input::Paste(format!(" and {link}")))?;
     let named = format!("{PULL} and [Write the release notes]({link})");
@@ -243,7 +243,7 @@ fn a_reference_is_the_pull_request_and_a_link_is_the_thread() -> Result<()> {
     rig.press(KeyCode::Char('u'), CTRL)?;
 
     let link = copy(&mut rig, linked, true)?;
-    assert_eq!(link, format!("p3code://thread/{here:032x}/{linked}"));
+    assert_eq!(link, format!("cozycode://thread/{here:032x}/{linked}"));
     let foreign = format!("p3code://thread/{:032x}/{plain}", here ^ 1);
     let gone = format!("p3code://thread/{here:032x}/{}", plain.saturating_add(9));
     let text = format!("{foreign} {gone} [Named]({link})");

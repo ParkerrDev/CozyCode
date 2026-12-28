@@ -20,7 +20,7 @@ desk's Wayland socket and graphics devices. Neither app gets an account,
 an installed provider session or a live inference task.
 
 Prepare both profiles with their normal setup controls. Choose Continue
-locally in P3 Code. In T3 Code, skip sign-in, start without an agent and
+locally in CozyCode. In T3 Code, skip sign-in, start without an agent and
 open the same folder. Close the apps and warm up their saved profiles.
 Calibration captures the empty composer, the phrase `Measure this input`
 and the same phrase with `w` appended. Compare fixed grayscale regions
@@ -99,7 +99,7 @@ desk and calibration. We restarted from the first pair.
 
 ## December 12 results
 
-P3 Code met all four timing criteria in both groups.
+CozyCode met all four timing criteria in both groups.
 All [40 pairs](../website/desktop-input.jsonl) completed on the same Intel
 Core i9-14900HX with Linux 7.3.6-17-omarchy. Each group includes
 20 launches of each app. Each cell gives the median, nearest-rank p95

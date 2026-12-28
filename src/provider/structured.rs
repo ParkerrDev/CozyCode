@@ -218,14 +218,17 @@ pub(super) async fn permission(
     let Some(watch) = &req.watch else {
         return Ok(false);
     };
+    let Some(ticket) = watch.ask(what)? else {
+        return Ok(true);
+    };
     let request = crate::Permission {
-        ticket: watch.ask(what)?,
+        ticket,
         what: what.to_owned(),
         wants: crate::access::Wants::Tool,
     };
     emit(Output::Permission(Some(&request)));
     emit(Output::Progress(&format!(
-        "Permission requested · {what}\nReview with boocode permission {}",
+        "Permission requested · {what}\nReview with cozycode permission {}",
         req.thread
     )));
     let result = watch.wait_for_decision(&request.ticket).await;

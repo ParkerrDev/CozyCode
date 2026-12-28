@@ -334,15 +334,30 @@ fn calls() -> Vec<Tool> {
         ("WebFetch", done, "https://doc.rust-lang.org/std/", "", ""),
         ("Bash", done, "cargo test session", "3 passed", ""),
     ];
+    let note = |text: &str| {
+        let line = Tool::new(omarchycode::NOTE, done);
+        line.describe(text.lines().next().unwrap_or_default())
+            .carry("", text)
+    };
     let tools = (1_u32..).zip(items);
-    tools
-        .map(|(number, (name, state, input, output, diff))| {
-            let mut tool = Tool::new(name, state).carry(input, output).changed(diff);
-            tool.number = number;
-            tool.elapsed_ms = Some(number.saturating_pow(2).saturating_mul(170));
-            tool
-        })
-        .collect()
+    let tools = tools.map(|(number, (name, state, input, output, diff))| {
+        let mut tool = Tool::new(name, state).carry(input, output).changed(diff);
+        tool.number = number;
+        tool.elapsed_ms = Some(number.saturating_pow(2).saturating_mul(170));
+        tool
+    });
+    let mut lines = vec![note(
+        "I read how the queue is filled first, then I run its tests.",
+    )];
+    for tool in tools {
+        if tool.number == 6 {
+            lines.push(note(
+                "The test fails as you described: `pop` takes the newest item.\n\nI take the oldest one instead.",
+            ));
+        }
+        lines.push(tool);
+    }
+    lines
 }
 
 fn story(now: i64) -> Vec<Happened> {
@@ -373,7 +388,7 @@ fn story(now: i64) -> Vec<Happened> {
     ]
 }
 
-/// Tool calls, changed lines and what `BooCode` did, in the conversation.
+/// Tool calls, changed lines and what `CozyCode` did, in the conversation.
 fn timeline(rt: &mut Runtime<Studio>, thread: i64, capture: &mut Capture<'_>) -> Result<()> {
     click(rt, "side")?;
     rt.update(move |s, tx| {
@@ -394,6 +409,7 @@ fn timeline(rt: &mut Runtime<Studio>, thread: i64, capture: &mut Capture<'_>) ->
                     elapsed_ms: 72_000,
                     tools: 9,
                     issues: 1,
+                    notes: true,
                 });
             }
         }
@@ -412,10 +428,15 @@ fn timeline(rt: &mut Runtime<Studio>, thread: i64, capture: &mut Capture<'_>) ->
         settle(rt);
         anyhow::ensure!(rt.find(opened).is_none(), "{key} did not close");
     }
-    click(rt, "calls-4-4")?;
-    settle(rt);
-    click(rt, "calls-4-5")?;
-    settle(rt);
+    for key in [
+        "calls-4-0-group",
+        "calls-4-4",
+        "calls-4-5-group",
+        "calls-4-5",
+    ] {
+        click(rt, key)?;
+        settle(rt);
+    }
     capture(rt, "timeline", 1420, 900)
 }
 

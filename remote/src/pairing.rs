@@ -352,6 +352,37 @@ impl SyncProfile {
         Ok(link)
     }
 
+    /// Read the signed release envelope over this computer's existing pairing.
+    /// # Errors
+    /// Rejects replaced profiles, revoked grants and oversized indexes.
+    pub fn desktop_index(&self) -> Result<Option<Vec<u8>>> {
+        runtime()?.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(6), async {
+                paired(self.reviewed()?).await?.build_index().await
+            })
+            .await
+            .context("Paired desktop did not respond")?
+        })
+    }
+
+    /// Fetch the native archive to a new file after the caller verifies its signed index.
+    /// # Errors
+    /// Rejects profile changes, failed transfers and mismatched lengths or digests.
+    pub fn desktop_package(
+        &self,
+        dest: &Path,
+        size: u64,
+        digest: &str,
+        progress: impl Fn(u64) -> bool,
+    ) -> Result<()> {
+        runtime()?.block_on(async {
+            paired(self.reviewed()?)
+                .await?
+                .download_build(dest, size, digest, progress)
+                .await
+        })
+    }
+
     /// List codes offered to this paired device without disclosing any local links.
     /// # Errors
     /// Rejects changed profiles and inaccessible or mismatched workspaces.
@@ -493,7 +524,7 @@ impl SyncProfile {
         match status.as_u16() {
             200 => Ok(()),
             401 | 404 => bail!(
-                "It has an older BooCode, so it cannot use the threads here. Update BooCode there and pair again."
+                "It has an older CozyCode, so it cannot use the threads here. Update CozyCode there and pair again."
             ),
             412 => bail!("It cannot use the threads here yet. Pair the two computers again."),
             403 => bail!("It did not accept a way back, so it cannot use the threads here."),

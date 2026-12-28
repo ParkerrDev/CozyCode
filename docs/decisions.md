@@ -168,7 +168,7 @@ transaction leaves the workspace as it was.
 - Each provider thread becomes a `session` record. It is `resumable` when
   T3 stored a native ID made of letters, digits and `-_.:`, and
   `unavailable` otherwise. Codex and Claude records include the command
-  that resumes them in the provider's own CLI. P3 Code continues an
+  that resumes them in the provider's own CLI. CozyCode continues an
   imported conversation from its imported history, not from the native
   session. A session that moves to another conversation in T3 stops the
   import for review.
@@ -176,7 +176,7 @@ transaction leaves the workspace as it was.
   mode, model selection, T3 enabled flag and run count. A webhook trigger
   is recorded as present, but its token and secret are not copied. A task
   that moves to another project stops the import for review.
-- Thread and project fields without a P3 Code equivalent are kept in
+- Thread and project fields without a CozyCode equivalent are kept in
   `t3_thread_state` and `t3_project_state`. Guest share links are counted
   but not copied. `t3_unsupported` counts each such field and, with
   `--config`, each settings key that is not applied. The inventory is
@@ -187,16 +187,16 @@ transaction leaves the workspace as it was.
 
 ## What still requires T3
 
-| State | Why it stays in T3 | Visible in P3 Code |
+| State | Why it stays in T3 | Visible in CozyCode |
 | --- | --- | --- |
 | Running and queued turns | The provider process belongs to T3. Resending would repeat side effects. | `run` records, paused |
 | Waiting approvals and questions | Only the T3 provider turn that asked can receive the answer. | `request` records, paused |
 | Outbox side effects in flight | Only T3 can finish or roll back its own checkpoints, turns and cleanups. | `effect` records, paused |
-| Background tasks | The processes run under T3's provider runtime. P3 Code cannot attach to them. | `background` records, paused |
-| Continuations after a usage limit | P3 Code never continues a conversation automatically. | `resume` records, paused |
-| Goals | P3 Code has no goal runner yet. | `goal` records, paused |
-| Scheduled tasks and webhooks | P3 Code has no scheduler, and webhook credentials are not copied. | `t3-schedules` |
-| Provider-native sessions | P3 Code drives providers from its own history. | `session` records, resumable in the provider CLI |
+| Background tasks | The processes run under T3's provider runtime. CozyCode cannot attach to them. | `background` records, paused |
+| Continuations after a usage limit | CozyCode never continues a conversation automatically. | `resume` records, paused |
+| Goals | CozyCode has no goal runner yet. | `goal` records, paused |
+| Scheduled tasks and webhooks | CozyCode has no scheduler, and webhook credentials are not copied. | `t3-schedules` |
+| Provider-native sessions | CozyCode drives providers from its own history. | `session` records, resumable in the provider CLI |
 | Pins, settling, snoozes, branches, pull request links, runtime and interaction modes, lineage | No equivalent fields yet. | `t3-state`, `t3-unsupported` |
 | Project scripts, icons, default models, pins and archives | Scripts are executable and are not installed. The rest has no equivalent yet. | `t3-state project`, `t3-unsupported` |
 | Desktop settings, keybindings, provider instance commands and other unmapped settings keys | Shortcuts and commands are never installed from an import. | `t3-unsupported` with `--config` |
@@ -296,7 +296,7 @@ visible, but the importers do not merge them yet.
 - Make saved drafts explicit. Project names must be unique on both ends
   before computers exchange drafts. Keep unsaved text local. A phone is
   paired once from Settings > Sharing & access and finds the computer again.
-- Keep P3 Code and its existing installation identifiers. Boo appears in
+- Keep CozyCode and its existing installation identifiers. Boo appears in
   the website illustration. Pure black with a blue accent is the
   default for new workspaces. System remains available in Appearance.
 
@@ -343,7 +343,23 @@ visible, but the importers do not merge them yet.
 - Upstream reviews are maintenance work, not a feature. They run from the
   command line and `bin/upstream-service`. The app opens **Pull requests**
   and **Issues** in their place.
-- One paperclip attaches files. `@` in the prompt inserts a path.
+- A turn reads in the order it happened, as in T3 Code: a message, the calls it
+  led to, the next message. Providers say where a message ends, and what was
+  said on the way is stored as lines of the turn between its calls. Only the
+  answer is a message of the thread, so nothing else reaches a later prompt.
+- One paperclip attaches files, a folder or a secret, as in T3 Code. A folder is
+  named in the prompt, not copied.
+- What a prompt points to is a chip, as in T3 Code: files, folders, skills,
+  models, threads, computers, pull requests and attached files. A word becomes
+  one only when it names something that is there. The prompt that is sent and
+  saved has plain words in their place, so every agent can read it.
+- A chip opens what it names. Resting on one says the path and size, or the
+  thread's project, branch and model. Skills and models have a card instead.
+- A pasted image is attached, as in T3 Code. Text that comes with a picture of
+  itself, as from Word, stays text. A pasted or dropped file is attached, and a
+  folder is named in the prompt. A send waits for files still being read.
+- Images show as images, in the prompt and in messages. Copying one always
+  gives PNG, which every program can paste.
 - Show saved Artificial Analysis scores in the leaderboard. Its terms do not
   allow automated collection, so the page never fetches the site itself.
 - Fall back to another account or model by measured intelligence and the
@@ -377,9 +393,9 @@ visible, but the importers do not merge them yet.
   toolbar so they never push the page.
 - Apply a theme at once and read the desktop's colors in the background. The
   read runs several commands and used to hold the window.
-- ActionShell keeps the shared actions. BooCode reads and writes them through
-  its command, and its own two live in one file, `boocode.act`. Nothing is
-  copied, so the two cannot drift. BooCode works the same without it.
+- ActionShell keeps the shared actions. CozyCode reads and writes them through
+  its command, and its own two live in one file, `cozycode.act`. Nothing is
+  copied, so the two cannot drift. CozyCode works the same without it.
 - Offer to run a typed action only when ActionShell is certain of it. The
   check uses no model and sends nothing.
 - Every provider with sign-in has the same **Add account** button.
@@ -400,29 +416,29 @@ visible, but the importers do not merge them yet.
 - Count prompt statistics on demand and store none. Leave out messages that
   apps and agents write, and long prompts that return word for word three
   times, which are schedules.
-- Leave passwords to keep. BooCode holds no copy and asks its program. A
+- Leave passwords to keep. CozyCode holds no copy and asks its program. A
   message that cannot be checked is not sent. Where an agent has a hook for
-  tool results they are cleaned first. Elsewhere BooCode says that it can only
+  tool results they are cleaned first. Elsewhere CozyCode says that it can only
   detect.
 
 ## December 23, 2026. Agents run the app
 
-- Serve BooCode's controls over MCP from the same binary, through the same
+- Serve CozyCode's controls over MCP from the same binary, through the same
   checked operations as the window. A person asks and the agent does it.
 - Attach the server to each run instead of writing to a provider's settings.
-  Uninstalling BooCode leaves nothing behind.
+  Uninstalling CozyCode leaves nothing behind.
 - An agent works in the thread it is asked in, so a move waits until its turn
   is over. Its folder must not change under it.
 - An agent kept to its project cannot add a provider, start another agent or
-  change its own access through BooCode. The check for saved passwords is
+  change its own access through CozyCode. The check for saved passwords is
   never an agent's to change.
 - Tell windows about a change with a file in the workspace folder. A database
   that an agent holds open does not always show one.
 - Build no MCP gateway to save context. Claude, Codex, OpenCode, Grok and
   Antigravity all look tools up when they need them now.
-- keep and twofa read and write their own files. BooCode sends the path and
+- keep and twofa read and write their own files. CozyCode sends the path and
   the choices, and gets names and reasons back.
-- twofa answers only the BooCode window itself, so no agent can ask it as if
+- twofa answers only the CozyCode window itself, so no agent can ask it as if
   it were the person.
 
 ## December 23, 2026. One product
@@ -453,12 +469,13 @@ visible, but the importers do not merge them yet.
   share a sign-in read as one.
 - A task list belongs to the person as much as to the agent. A change by the
   person reaches a running agent with its next step, without a message.
-- Only agents that take BooCode's tools hear of the list.
+- Only agents that take CozyCode's tools hear of the list.
 - Auto is a switch, never the default. A model picked by hand turns it off.
 - Experiments are off by default and never change what is stored.
-- Say who asks. BooCode reads Claude's limits under its own name and never as
-  Claude Code. The count of Claude's resets is what Claude Code wrote down, and
-  using one opens its own menu. Codex's are used here, after a question.
+- Say who asks. CozyCode reads Claude's limits under its own name and never as
+  Claude Code. Show Claude's last reported balance and Codex's live offer by
+  account. Only run Claude Code's reset command after confirmation because
+  it can spend immediately. Present any further choices inside CozyCode.
 - Take the agents' own to-do lists as they come. Do not ask an agent to keep a
   second one. What the person changed or removed wins over the agent's list.
 - A thread that ends in a question does not go on by itself, even with open
@@ -478,13 +495,16 @@ visible, but the importers do not merge them yet.
 - Threads are cards in their project's color, so they can be told apart without
   reading. Nothing is pinned: it only made order harder to keep.
 - Few buttons above a thread, as in T3 Code. What used to have its own button
-  is a tab of the one side panel or a line in the title's menu. Splitting has no
-  button: it is in that menu, on Ctrl+T, and a thread dragged onto a pane.
+  is a tab of the one side panel or a line in the title's menu. Splitting has one
+  button for the window, not one on each pane. It is also in that menu, on
+  Ctrl+T, and a thread dragged onto a pane.
 - No delay before a send. A message in line can go at once and interrupts.
 - A message is edited where it stands, not in a popup.
 - To change who answers is the model picker's job. There is no Delegate button.
-- Refine sits at the prompt's top right corner, away from the buttons for
-  every message. Selected text is refined in place.
+- Refine appears only over selected prompt text. The shortcut still opens
+  the full editor when the selection is empty.
+- Collapse all and Expand all share one button beside New project. They
+  affect the groups in the current sidebar view and keep open panes intact.
 - A phone is connected with a camera, not with a link. The code is in view
   where the devices are, and is renewed by itself.
 - One phone, several computers, one list. The phone introduces them, so nobody

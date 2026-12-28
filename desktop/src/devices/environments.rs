@@ -75,7 +75,7 @@ impl Studio {
     fn this_device(&self) -> El {
         let c = self.data.colors;
         let detail = format!(
-            "BooCode {}. {}",
+            "CozyCode {}. {}",
             env!("CARGO_PKG_VERSION"),
             sharing_line(self.devices.sharing())
         );
@@ -392,7 +392,7 @@ fn automatic(item: &Computer, c: Colors) -> El {
                 .min_w(0.)
                 .gap(3.)
                 .child(text("Sync automatically").font(LABEL).color(c.text))
-                .child(note("Every five minutes while BooCode is open.", c)),
+                .child(note("Every five minutes while CozyCode is open.", c)),
         )
         .child(toggle(
             "computer-auto",

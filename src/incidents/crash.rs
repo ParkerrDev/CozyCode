@@ -1,6 +1,6 @@
 //! The crash prompt Omarchy gives `OpenCode` or Claude Code from its
 //! "Click to diagnose with AI" notification (`omarchy-agent-crash`), word
-//! for word, followed by what `coredumpctl info` recorded. P3 Code puts it in
+//! for word, followed by what `coredumpctl info` recorded. CozyCode puts it in
 //! the composer as an unsent draft.
 
 use std::process::{Command, Stdio};

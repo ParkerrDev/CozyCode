@@ -1,15 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 80 80">
-  <rect width="80" height="80" rx="17" fill="black"/>
-  <g transform="translate(8 8)">
-  <title>Boo</title>
-  <path fill="#a69afa" d="M9 23C11 11 21 4 33 4C48 4 59 15 59 30V60L41 49Z"/>
-  <path fill="#77c952" d="M29 16C46 14 59 27 59 44V60H50C31 60 18 48 18 30Z"/>
-  <path fill="#b4e95e" d="M15 24C21 12 39 10 48 24C51 29 54 31 59 32C54 40 45 45 35 45C25 45 18 38 18 30Z"/>
-  <path fill="#fa5359" d="M9 23Q10 16 17 11C23 11 26 14 27 16Q21 18 20 26Z"/>
-  <path fill="#111313" d="M9 22C23 20 28 28 24 38Q16 38 12 34Z"/>
-  <path fill="#ffe4b9" d="M10 22C0 27 1 43 14 48C11 40 14 34 22 31Q20 22 10 22Z"/>
-  <circle cx="33" cy="23" r="7" fill="#fff2cd"/>
-  <circle cx="33" cy="23" r="4.9" fill="#131319"/>
-  <circle cx="31.5" cy="21.5" r="1.5" fill="white"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024" role="img" aria-label="CozyCode">
+<g transform="translate(0 -4)">
+<defs>
+<linearGradient id="china">
+<stop offset="0%" stop-color="#FFEBCE"/>
+<stop offset="12%" stop-color="#FFF6E7"/>
+<stop offset="30%" stop-color="#FFFDF9"/>
+<stop offset="58%" stop-color="#F9EDE5"/>
+<stop offset="82%" stop-color="#CEB8B1"/>
+<stop offset="95%" stop-color="#BCA7AA"/>
+<stop offset="100%" stop-color="#F2D9C0"/>
+</linearGradient>
+<linearGradient id="ear" x1="0" y1="0" x2=".82" y2="1">
+<stop offset="0%" stop-color="#B29183"/>
+<stop offset="26%" stop-color="#FFF8EF"/>
+<stop offset="43%" stop-color="#EBD9D1"/>
+<stop offset="65%" stop-color="#BAA09A"/>
+<stop offset="96%" stop-color="#F6DBC8"/>
+</linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0%" stop-color="#F4D7C4"/>
+<stop offset="33%" stop-color="#FFF9F0"/>
+<stop offset="70%" stop-color="#FFFFFF"/>
+<stop offset="100%" stop-color="#FFF0E0"/>
+</linearGradient>
+<linearGradient id="inside" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0%" stop-color="#A47755"/>
+<stop offset="41%" stop-color="#E7BC91"/>
+<stop offset="100%" stop-color="#FFFFFF"/>
+</linearGradient>
+<linearGradient id="latte" x1="0" y1="0" x2=".82" y2="1">
+<stop offset="0%" stop-color="#783319"/>
+<stop offset="23%" stop-color="#AC4B17"/>
+<stop offset="55%" stop-color="#C66A21"/>
+<stop offset="85%" stop-color="#E79A42"/>
+<stop offset="100%" stop-color="#AC5015"/>
+</linearGradient>
+<linearGradient id="base">
+<stop offset="0%" stop-color="#B5937F"/>
+<stop offset="25%" stop-color="#F5E2D1"/>
+<stop offset="78%" stop-color="#AB9090"/>
+<stop offset="100%" stop-color="#85605A"/>
+</linearGradient>
+</defs>
+<path fill="url(#ear)" fill-rule="evenodd" d="M179 90C202 62 244 76 248 108C254 150 210 181 168 175L173 153C204 157 231 134 226 111C223 95 203 94 192 110Z"/>
+<path fill="url(#base)" fill-rule="evenodd" d="M57 197L61 213C66 232 148 232 154 213L157 197Z"/>
+<path fill="url(#china)" fill-rule="evenodd" d="M9 86C9 148 36 190 65 207C75 214 86 216 107 216C128 216 140 213 151 207C180 189 205 143 205 86Z"/>
+<path fill="#a48374" fill-opacity=".117647" fill-rule="evenodd" d="M21 149C48 202 141 223 188 155C171 195 150 218 106 218C65 218 40 194 21 149Z"/>
+<ellipse cx="107" cy="86" rx="98" ry="49" fill="url(#rim)"/>
+<ellipse cx="107" cy="85" rx="91.5" ry="43.5" fill="url(#inside)"/>
+<ellipse cx="107" cy="87" rx="89.5" ry="41.4" fill="url(#latte)"/>
+<path fill="#f1b352" fill-rule="evenodd" d="M24 85C24 67 67 49 110 49C53 45 17 68 21 88C22 108 76 133 142 122C61 128 24 103 24 85Z"/>
+<path fill="#8c3a14" fill-rule="evenodd" d="M143 54C189 63 204 90 165 111C214 92 192 62 143 54Z"/>
+<path fill="none" stroke="#FFF4D6" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" d="M78 70L50 85L78 100M136 70L164 85L136 100M117 64L97 106"/>
+<path fill="#ffffff" fill-opacity=".721569" fill-rule="evenodd" d="M26 126Q34 132 40 134Q44 153 53 169Q32 153 26 126Z"/>
+<circle cx="49" cy="68" r="1.8" fill="#FFCF85"/>
+<circle cx="42" cy="73" r="1.2" fill="#FFCF85"/>
+<circle cx="65" cy="59" r="1" fill="#FFCF85"/>
+<circle cx="125" cy="118" r="1.6" fill="#FFCF85"/>
+<circle cx="138" cy="116" r="1.2" fill="#FFCF85"/>
+<circle cx="169" cy="72" r="2" fill="#FFCF85"/>
+<circle cx="174" cy="75" r="1" fill="#FFCF85"/>
+</g>
 </svg>

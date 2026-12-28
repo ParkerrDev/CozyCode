@@ -60,3 +60,63 @@ fn panes_hold_threads_of_different_projects_and_say_so() -> Result<()> {
     assert!(rt.find("pane-2/project").is_some());
     Ok(())
 }
+
+#[test]
+fn sidebar_click_routes_typing_to_the_existing_pane() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = crate::tests::fixture(&dir, 3, 1)?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("first");
+    rt.frame(0.);
+    click(&mut rt, "thread-2")?;
+    assert_eq!(rt.state.active.number, 2);
+    assert_eq!(rt.presented_focus_key(), Some("pane-2/prompt"));
+    rt.paste("second");
+    rt.frame(0.);
+    click(&mut rt, "thread-1")?;
+    assert_eq!(rt.presented_focus_key(), Some("pane-1/prompt"));
+    assert_eq!(rt.state.active.draft.text, "first");
+    assert_eq!(rt.state.pane(2).context("second")?.draft.text, "second");
+    assert_eq!(rt.state.ids(), [1, 2, 3]);
+    Ok(())
+}
+
+#[test]
+fn open_thread_badges_follow_pane_order_and_leave_parked_drafts_out() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = crate::tests::fixture(&dir, 3, 1)?;
+    for place in 1..=3 {
+        assert!(rt.find(&format!("thread-pane-{place}")).is_some());
+    }
+    click(&mut rt, "thread-2")?;
+    rt.paste("keep for later");
+    rt.frame(0.);
+    click(&mut rt, "pane-2/close")?;
+    assert!(rt.find("thread-pane-3").is_none());
+    assert_eq!(rt.state.thread_pane(2), None);
+    let (_, y) = rt.find("thread-pane-2").context("missing place")?;
+    let (_, thread_y) = rt.find("thread-3").context("missing thread")?;
+    assert!((y - thread_y).abs() < 1.);
+    click(&mut rt, "thread-pane-2")?;
+    assert_eq!(rt.presented_focus_key(), Some("pane-3/prompt"));
+    assert_eq!(rt.state.ids(), [1, 3]);
+    Ok(())
+}
+
+#[test]
+fn sidebar_focus_reaches_a_hidden_prompt_in_zoom_and_search() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = crate::tests::fixture(&dir, 2, 1)?;
+    click(&mut rt, "pane-1/maximize")?;
+    assert!(rt.find("pane-2/prompt").is_none());
+    click(&mut rt, "thread-2")?;
+    assert_eq!(rt.presented_focus_key(), Some("pane-2/prompt"));
+    assert!(rt.state.expanded);
+    click(&mut rt, "thread-search")?;
+    rt.update(|s, _| s.finding.found = Some(vec![1, 2]));
+    rt.frame(0.);
+    click(&mut rt, "thread-1")?;
+    assert_eq!(rt.presented_focus_key(), Some("pane-1/prompt"));
+    assert_eq!(rt.state.ids(), [1, 2]);
+    Ok(())
+}

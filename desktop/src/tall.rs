@@ -49,13 +49,6 @@ impl Studio {
         }
     }
 
-    /// The prompt in use has something to refine.
-    pub fn can_refine(&self, pane: &Pane) -> bool {
-        pane.number == self.active.number
-            && !pane.draft.text.trim().is_empty()
-            && !self.extend.hides("refine")
-    }
-
     /// At the top right of what is written, away from the tools below it.
     pub fn tall_button(&self, pane: &Pane) -> El {
         let c = self.data.colors;
@@ -86,7 +79,6 @@ impl Studio {
             .gap(2.)
             .pin(None, Some(0.), Some(0.), None)
             .children(tall.then(|| text(send).font(CAPTION).color(c.muted).px(4.)))
-            .children(self.can_refine(pane).then(|| self.refine_button(n)))
             .child(button)
     }
 }

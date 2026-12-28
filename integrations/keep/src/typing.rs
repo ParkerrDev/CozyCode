@@ -4,10 +4,10 @@
 
 use crate::item::Item;
 use crate::scrub::Scrubbers;
-use boocode_sudo::policy::Policy;
-use boocode_sudo::pty::{self, Request};
-use boocode_sudo::scrub::Scrubber;
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::policy::Policy;
+use cozycode_sudo::pty::{self, Request};
+use cozycode_sudo::scrub::Scrubber;
+use cozycode_sudo::secret::Secret;
 use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]

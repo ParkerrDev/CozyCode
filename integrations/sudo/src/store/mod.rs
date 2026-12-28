@@ -5,7 +5,7 @@
 //! 1. The system's own keystore. On Omarchy, the login keyring
 //!    (gnome-keyring, over the Secret Service): encrypted at rest, unlocked
 //!    at login, with no per-program ACL, so any process running as you can
-//!    read it. On macOS, the login Keychain, whose item admits BooCode and
+//!    read it. On macOS, the login Keychain, whose item admits CozyCode and
 //!    makes any other program ask.
 //! 2. [`vault`]: our own encrypted file, for a session with no keystore to
 //!    talk to.
@@ -29,12 +29,12 @@ pub enum Error {
     Vault(#[from] vault::Error),
     #[error(
         "the stored credential is not usable: {0}\n\nIt may have been altered \
-         outside BooCode. Run `boocode sudo setup` to store it again."
+         outside CozyCode. Run `cozycode sudo setup` to store it again."
     )]
     Unusable(secret::Error),
     #[error(
         "no credential found in the {0} keystore. It may have been removed, or the \
-         keyring may be locked. Re-run: boocode sudo setup"
+         keyring may be locked. Re-run: cozycode sudo setup"
     )]
     Missing(&'static str),
 }
@@ -136,7 +136,7 @@ pub fn load_configured(cfg: &Config) -> Result<Secret, Error> {
 
 /// Remove the credential from *every* backend, not just the configured one.
 ///
-/// Used by `boocode sudo revoke`. A previous setup may have left an item behind in
+/// Used by `cozycode sudo revoke`. A previous setup may have left an item behind in
 /// a backend we no longer use, and revoke has to mean revoke.
 #[must_use]
 pub fn purge_everywhere(account: &str) -> Vec<String> {
@@ -167,12 +167,12 @@ mod tests {
         assert_eq!(
             Error::Missing("vault").to_string(),
             "no credential found in the vault keystore. It may have been removed, or the \
-             keyring may be locked. Re-run: boocode sudo setup"
+             keyring may be locked. Re-run: cozycode sudo setup"
         );
         assert_eq!(
             Error::Unusable(secret::Error::Blank).to_string(),
             "the stored credential is not usable: credential is entirely whitespace\n\n\
-             It may have been altered outside BooCode. Run `boocode sudo setup` to store it again."
+             It may have been altered outside CozyCode. Run `cozycode sudo setup` to store it again."
         );
     }
 }

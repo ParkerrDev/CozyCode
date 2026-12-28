@@ -1,11 +1,11 @@
 <a id="pbraincode-integrations"></a>
 
-# BooCode integrations
+# CozyCode integrations
 
 From the repository root, run `integrations/build` to compile locally or
 `integrations/build "$HOME/.local/share/omarchycode/integrations"` to install
 only this bundle. The installer replaces only a marked bundle or an empty
-directory. `bin/install` then runs the bundle's `enable`, which puts `keep`,
+directory. `bin/install` then runs the bundle's `enable`, which puts
 `agent-browser`, `agent-sync`, `mcp-lazy` and `chatgpt-agent` in
 `~/.local/bin`, installs the browser extension with its native host, links the
 skills that are missing and points an enrolled machine's sync timer at this
@@ -15,30 +15,34 @@ separate action. Run `integrations/check` with Rust, Python 3.11+, Node 22+, Git
 Bash and Lua on Linux. The tests use local hubs, temporary home directories,
 a simulated native browser port and an offline chat adapter.
 
+The Linux executable includes both sudo and saved passwords. The installer
+preserves old command names only where an earlier installation used them.
+New installations need no separate credential servers or skills.
+
 ## Commands
 
 | Command | Behavior |
 | --- | --- |
-| `boocode tool list` | Show command names and arguments. |
-| `boocode tool keep ls` | The password manager: names what is saved, never a value. `keep help` lists the rest. |
-| `boocode tool agent-browser status` | The signed-in browser: what is installed and whether it answers. |
-| `boocode sync login SERVER` | Sign in to a shared MCP server once for every enrolled machine. |
-| `boocode sync status` | Read the previous hub report without starting sync. |
-| `boocode sync now` | Apply and publish the trusted hub's manifests. |
-| `boocode sync lazy on` | Start MCP servers when they are first used, in every agent but Codex, which does that itself. `off` starts them with the agent. |
-| `boocode lazy --name NAME -- PROGRAM ARGS...` | Serve MCP stdio with cached startup responses. The first run populates the cache. |
-| `boocode tool browser install brave` | Register the native host for Brave and print the unpacked extension directory. Also accepts `chrome` or `chromium`. |
-| `boocode tool browser mcp` | Serve the shared tab as an MCP tool. |
-| `boocode tool browser snapshot` | Read the shared tab's visible paragraph excerpts and eligible link IDs. |
-| `boocode tool browser follow LINK_ID` | Ask to open a link from the latest snapshot and wait for the decision. |
-| `boocode tool browser click LINK_ID` | Request review and return immediately with a pending result. |
-| `boocode tool chat ask` | Send a prompt on standard input through chatgpt-agent and print the answer. |
-| `boocode tool chat turn` | Read one normalized JSON chat turn from standard input offline. |
-| `boocode tool workspace help` | List desk and workspace commands on Omarchy. |
-| `boocode tool shared install` | Enable shared Hyprland workspace layout and keybindings. Undo with `shared uninstall`. |
-| `boocode tool sudo mcp` | Serve the root tools to any MCP client. The same as `boocode sudo mcp`, and as `elevate mcp`. |
-| `boocode tool openair mcp` | Start the installed OpenAir MCP service. Inventory commands are `status` and `devices`. |
-| `boocode tool brainshell --help` | Inspect the installed Brainshell interface. |
+| `cozycode tool list` | Show command names and arguments. |
+| `cozycode passwords ls` | The password manager: names what is saved, never a value. `cozycode passwords help` lists the rest. |
+| `cozycode tool agent-browser status` | The signed-in browser: what is installed and whether it answers. |
+| `cozycode sync login SERVER` | Sign in to a shared MCP server once for every enrolled machine. |
+| `cozycode sync status` | Read the previous hub report without starting sync. |
+| `cozycode sync now` | Apply and publish the trusted hub's manifests. |
+| `cozycode sync lazy on` | Start MCP servers when they are first used, in every agent but Codex, which does that itself. `off` starts them with the agent. |
+| `cozycode lazy --name NAME -- PROGRAM ARGS...` | Serve MCP stdio with cached startup responses. The first run populates the cache. |
+| `cozycode tool browser install brave` | Register the native host for Brave and print the unpacked extension directory. Also accepts `chrome` or `chromium`. |
+| `cozycode tool browser mcp` | Serve the shared tab as an MCP tool. |
+| `cozycode tool browser snapshot` | Read the shared tab's visible paragraph excerpts and eligible link IDs. |
+| `cozycode tool browser follow LINK_ID` | Ask to open a link from the latest snapshot and wait for the decision. |
+| `cozycode tool browser click LINK_ID` | Request review and return immediately with a pending result. |
+| `cozycode tool chat ask` | Send a prompt on standard input through chatgpt-agent and print the answer. |
+| `cozycode tool chat turn` | Read one normalized JSON chat turn from standard input offline. |
+| `cozycode tool workspace help` | List desk and workspace commands on Omarchy. |
+| `cozycode tool shared install` | Enable shared Hyprland workspace layout and keybindings. Undo with `shared uninstall`. |
+| `cozycode sudo mcp` | Serve sudo tools to clients outside CozyCode. Agents in CozyCode already have the tools their thread permits. |
+| `cozycode tool openair mcp` | Start the installed OpenAir MCP service. Inventory commands are `status` and `devices`. |
+| `cozycode tool brainshell --help` | Inspect the installed Brainshell interface. |
 
 ## Cancelling an MCP call
 
@@ -49,10 +53,10 @@ ID and a text ID stay distinct. Once the server has the request, the
 proxy forwards the cancellation. The server decides whether it can stop.
 Task requests use the separate task cancellation method.
 
-Run `python3 -B integrations/lazy/tests/starting.py ~/.local/bin/p3code tool`
+Run `python3 -B integrations/lazy/tests/starting.py ~/.local/bin/cozycode tool`
 from the repository to exercise the installed proxy with a local test
 server. The test never needs elevated privileges.
-Run `python3 -B integrations/lazy/tests/profiles.py ~/.local/bin/p3code tool`
+Run `python3 -B integrations/lazy/tests/profiles.py ~/.local/bin/cozycode tool`
 to check the default cache with two temporary homes each for Codex, Claude
 and Grok. If you specify a cache directory yourself, choose a different
 directory for each account.
@@ -66,19 +70,19 @@ agent work in a signed-in Brave on the agents' workspace. Both are for
 Omarchy and are left out of the Mac bundle. Each folder has its own README.
 The extension is kept compiled in `agent-browser/extension/dist`: after a
 change to its TypeScript run `npm ci` and `npm run build` there. twofa stays
-a program of its own, and BooCode finds it when it is installed.
+a program of its own, and CozyCode finds it when it is installed.
 
 ## Shared tab
 
 Install the bundle in its final location before registering its host. In the
 browser's Extensions page, enable developer mode, choose **Load unpacked** and
 select the printed folder. Reload the extension after updating it.
-Click BooCode on an HTTP or HTTPS page to
+Click CozyCode on an HTTP or HTTPS page to
 share that document. The ON badge indicates a grant. Click again, navigate
 or close the tab to revoke. Only one grant is active on the machine.
 
 While sharing, local processes running as the user can request
-`boocode tool browser snapshot`, `up`, `down`, `top` or `bottom`.
+`cozycode tool browser snapshot`, `up`, `down`, `top` or `bottom`.
 These return an untrusted page title, visible headings, paragraph excerpts
 and up to 20 visible same-origin links. Form controls, editable content,
 downloads, credentials in URLs, query strings and fragments are excluded.
@@ -137,7 +141,7 @@ An MCP manifest can use `any`, `linux` or `macos` command specifications.
 ```json
 {
   "omarchycode-browser":{"agents":"all","any":{"command":"tasto","args":["tool","browser","mcp"]}},
-  "elevate":{"agents":["codex"],"any":{"command":"tasto","args":["tool","sudo","mcp"]}}
+  "cozycode-sudo":{"agents":["codex"],"any":{"command":"cozycode","args":["sudo","mcp"]}}
 }
 ```
 

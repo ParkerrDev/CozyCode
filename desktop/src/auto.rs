@@ -18,6 +18,12 @@ pub struct State {
     read: Option<(Option<i64>, String, Instant)>,
 }
 
+impl State {
+    pub(crate) fn invalidate(&mut self) {
+        self.read = None;
+    }
+}
+
 #[cfg(test)]
 impl State {
     pub fn set_stops(&mut self, stops: Vec<Preset>) {
@@ -55,9 +61,15 @@ impl Studio {
         }
         let now = (pane.target.thread, pane.provider.clone(), Instant::now());
         self.load_scores();
-        if self.selector.available.is_empty() && !self.selector.loading() {
+        // An empty catalog is a valid result. Avoid reloading it every frame.
+        let retry = self
+            .selector
+            .catalog_at
+            .is_none_or(|at| at.elapsed() >= FRESH);
+        if self.selector.available.is_empty() && retry && !self.selector.loading() {
             self.read_catalog();
         }
+        self.ensure_native_models();
         let stops = self.suggested_presets();
         let changed = stops != self.auto.stops;
         self.auto = State {
@@ -76,6 +88,12 @@ impl Studio {
             || pane.number != self.active.number
             || prompt.is_empty()
             || answers
+            || pane.target.parent.is_some()
+            || self.is_away(pane)
+            || pane
+                .target
+                .thread
+                .is_some_and(|id| self.selector.queued.contains_key(&id))
             || pane.organizing()
             || !pane.queue.is_empty()
             || self
@@ -87,7 +105,8 @@ impl Studio {
         let weight = weigh(prompt, pane.files.len());
         let stops = &self.auto.stops;
         let stop = stops.get(weight.stop(stops.len())?)?;
-        self.can_pick(&stop.provider).then_some((weight, stop))
+        self.suggested_account(&stop.provider)?;
+        (!self.spent_for(&stop.provider, &stop.model)).then_some((weight, stop))
     }
 
     /// The send on the model Auto chose, unless that is the one it has.
@@ -101,7 +120,10 @@ impl Studio {
         let same = stop.provider == pane.provider
             && model == Some(stop.model.as_str())
             && effort == stop.effort.as_deref();
-        (!same).then(|| Change::Auto(pane.target, Box::new(stop.clone()), input.clone()))
+        let sender = self
+            .can_transfer_to(&stop.provider)
+            .then(|| pane.provider.clone());
+        (!same).then(|| Change::Auto(pane.target, sender, Box::new(stop.clone()), input.clone()))
     }
 
     pub(crate) fn auto_switch(&self, key: &'static str) -> El {

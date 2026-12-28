@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Compile one verified set of workers for this release. Never reuse a partial set.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=${1:?usage: bin/build-metal EMPTY-DIRECTORY}
+pin=$(cat kern/metal.rev)
+case ${COZYCODE_ENGINE:-auto} in
+  rust) exit 0 ;;
+  auto|metal) ;;
+  *) echo "Set COZYCODE_ENGINE to auto, metal or rust." >&2; exit 2 ;;
+esac
+unavailable() {
+  echo "CozyCode Metal unavailable ($1). Using Rust." >&2
+  [[ ${COZYCODE_ENGINE:-auto} != metal ]] || exit 1
+  exit 0
+}
+[[ $(uname -sm) == "Linux x86_64" ]] || unavailable "requires x86_64 Linux"
+[[ ! -e $dest ]] || { echo "Output directory exists" >&2; exit 1; }
+base=$(mktemp -d)
+trap 'rm -rf "$base"' EXIT
+if [[ -z ${METAL_TREE:-} ]]; then
+  for tree in "$PWD/../metal-lang" "$HOME/Dev/GitHub/metal-lang"; do
+    if [[ $(git -C "$tree" rev-parse HEAD 2>/dev/null || true) == "$pin" ]] &&
+       git -C "$tree" diff --quiet HEAD; then
+      METAL_TREE=$tree
+      break
+    fi
+  done
+fi
+if [[ -z ${METAL_TREE:-} ]]; then
+  METAL_TREE=$base/compiler
+  git init -q --initial-branch=master "$METAL_TREE"
+  GIT_TERMINAL_PROMPT=0 timeout 900 git -C "$METAL_TREE" fetch -q --depth 1 \
+    https://github.com/ParkerrDev/metal-lang.git "$pin" || unavailable "compiler download failed"
+  git -C "$METAL_TREE" checkout -q --detach "$pin" || unavailable "compiler checkout failed"
+fi
+export METAL_TREE
+[[ $(git -C "$METAL_TREE" rev-parse HEAD) == "$pin" ]] || unavailable "expected Metal $pin"
+export METAL="$METAL_TREE/metal"
+make -C "$METAL_TREE" metal >/dev/null || unavailable "compiler build failed"
+if [[ ! -x $METAL_TREE/.venv/bin/z3 ]]; then
+  make -C "$METAL_TREE" solver >/dev/null || unavailable "Metal solver setup failed"
+fi
+kern/package "$base/workers" || unavailable "native package failed"
+"$base/workers/core" local_prompt <kern/core/reference/local_prompt.in >"$base/out" || unavailable "native execution failed"
+cmp "$base/out" kern/core/reference/local_prompt.out || unavailable "native rules diverged"
+[[ $("$base/workers/cozycode" --version) == 0.1.0 ]] || unavailable "incompatible launcher"
+printf '%s\n' "$pin" > "$base/workers/revision"
+mv "$base/workers" "$dest"

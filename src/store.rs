@@ -8,6 +8,7 @@ use std::{
 };
 
 mod declarations;
+mod upgrade;
 pub(crate) use declarations::current as check_writable_schema;
 pub use declarations::{check_import_schema, inspect_import_schema, workspace_table_sql};
 
@@ -27,11 +28,33 @@ pub fn schema_version(db: &Connection) -> Result<i64> {
     }
 }
 
-fn ready(db: &mut Connection) -> Result<bool> {
+// At startup decide inside the transaction, including on the second look
+// after acquiring the writer slot. A worker could have started in between.
+fn compatibility(db: &Connection, opening: Option<&Path>) -> Result<()> {
+    if !db.table_exists(Some("main"), "parked_messages")?
+        && db.table_exists(Some("main"), "live_turns")?
+        && (opening.is_none()
+            || db.query_row("SELECT EXISTS(SELECT 1 FROM live_turns)", [], |r| {
+                r.get::<_, bool>(0)
+            })?
+            || opening
+                .map(upgrade::open_session)
+                .transpose()?
+                .unwrap_or_default())
+    {
+        db.execute_batch("CREATE TEMP VIEW current_messages AS SELECT * FROM main.messages;
+                CREATE TEMP VIEW parked_messages AS SELECT NULL AS message, NULL AS branch WHERE 0;
+                CREATE TEMP VIEW prompt_versions AS SELECT NULL AS prompt, NULL AS original WHERE 0;")?;
+    }
+    Ok(())
+}
+
+fn ready(folder: &Path, db: &mut Connection) -> Result<bool> {
     // A healthy WAL workspace needs no writer slot. Even if another writer
     // is active we can report an incompatible committed schema immediately.
     let tx = db.transaction()?;
     let version = schema_version(&tx)?;
+    compatibility(&tx, Some(folder))?;
     let complete = declarations::inspect(&tx, version)?;
     if version != SCHEMA_VERSION || !complete {
         return Ok(false);
@@ -40,22 +63,24 @@ fn ready(db: &mut Connection) -> Result<bool> {
         Ok(row.get_ref(0)?.as_str().is_ok_and(|mode| mode == "wal"))
     })?;
     Ok(wal
+        && !upgrade::needs_recovery(folder, &tx)?
         && tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM projects)
-            AND NOT EXISTS(SELECT 1 FROM draft_undo WHERE expires<=unixepoch())
-            AND NOT EXISTS(SELECT 1 FROM threads WHERE status='running')",
+            AND NOT EXISTS(SELECT 1 FROM draft_undo WHERE expires<=unixepoch())",
             [],
             |r| r.get::<_, bool>(0),
         )?)
 }
 
-fn initialize_schema(tx: &Connection) -> Result<()> {
+fn initialize_schema(folder: &Path, tx: &Connection) -> Result<()> {
     // Inspect under the same writer lock as migration and startup recovery.
     let current = schema_version(tx)?;
+    compatibility(tx, Some(folder))?;
     let complete = declarations::inspect(tx, current)?;
     if current == SCHEMA_VERSION && complete {
         return Ok(());
     }
+    upgrade::allow_migration(folder, tx)?;
     let schema = include_str!("schema.sql");
     // SQLite cannot extend an existing CHECK constraint in place.
     let previous = current < 4 && tx.table_exists(None, "name_formats")?;
@@ -195,7 +220,7 @@ impl Store {
         };
         let mut db =
             s.connection(OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
-        if !ready(&mut db)? {
+        if !ready(s.directory(), &mut db)? {
             s.startup(&mut db)?;
         }
         crate::incidents::recover(&s);
@@ -203,7 +228,7 @@ impl Store {
     }
     fn startup(&self, db: &mut Connection) -> Result<()> {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        initialize_schema(&tx)?;
+        initialize_schema(self.directory(), &tx)?;
         if !tx.query_row("SELECT EXISTS(SELECT 1 FROM projects)", [], |r| {
             r.get::<_, bool>(0)
         })? {
@@ -278,10 +303,20 @@ impl Store {
             |ctx| Ok(has_words(ctx)),
         )?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
+        if !mode.contains(OpenFlags::SQLITE_OPEN_CREATE) {
+            compatibility(&db, None)?;
+        }
         Ok(db)
     }
     pub(crate) fn write<T>(&self, op: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         checked_write(&self.writer()?, op)
+    }
+    /// Agent coordination and replies run off the interface thread. Wait
+    /// for a busy writer before starting, without replaying the operation.
+    pub(crate) fn agent_write<T>(&self, op: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let db = self.writer()?;
+        db.busy_timeout(std::time::Duration::from_secs(25))?;
+        checked_write(&db, op)
     }
     pub(crate) fn change(&self, sql: &str, params: impl rusqlite::Params) -> Result<usize> {
         self.write(|db| Ok(db.execute(sql, params)?))
@@ -451,7 +486,7 @@ impl Store {
         let words = crate::fuzzy::words(query);
         let db = self.db()?;
         let mut told = db.prepare(
-            "SELECT EXISTS(SELECT 1 FROM messages WHERE thread=?1 AND role!='error'
+            "SELECT EXISTS(SELECT 1 FROM current_messages WHERE thread=?1 AND role!='error'
              AND has_words(body,?2))",
         )?;
         let mut stmt = db.prepare(
@@ -547,7 +582,7 @@ impl Store {
         let turn = Self::inspect_in(&tx, thread)?;
         if let Some(id) = before {
             let found = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM messages WHERE thread=? AND id=?)",
+                "SELECT EXISTS(SELECT 1 FROM current_messages WHERE thread=? AND id=?)",
                 params![thread, id],
                 |row| row.get(0),
             )?;
@@ -645,8 +680,10 @@ impl Store {
                     EXISTS(SELECT 1 FROM redo_edits WHERE message=m.id),
                     EXISTS(SELECT 1 FROM attachments WHERE message=m.id),
                     EXISTS(SELECT 1 FROM message_citations WHERE message=m.id),
-                    EXISTS(SELECT 1 FROM organization_plans WHERE message=m.id),w.turn,w.elapsed_ms,w.tools,coalesce(i.problems,0)
-             FROM messages m JOIN threads t ON t.id=m.thread LEFT JOIN reply_turns w ON w.reply=m.id
+                    EXISTS(SELECT 1 FROM organization_plans WHERE message=m.id),w.turn,w.elapsed_ms,w.tools,coalesce(i.problems,0),
+                    EXISTS(SELECT 1 FROM activity WHERE thread=m.thread
+                      AND source>'local:'||w.turn||':n' AND source<'local:'||w.turn||':o')
+             FROM current_messages m JOIN threads t ON t.id=m.thread LEFT JOIN reply_turns w ON w.reply=m.id
              LEFT JOIN turn_issues i ON i.turn=w.turn
              WHERE m.thread=?1 AND m.id<?2 AND (?3 IS NULL OR
                 (m.role!='error' AND (length(?3)=0 OR instr(lower(m.body),lower(?3))>0
@@ -701,6 +738,7 @@ impl Store {
                 elapsed_ms: r.get(10)?,
                 tools: r.get(11)?,
                 issues: r.get(12)?,
+                notes: r.get(13)?,
             })
         } else {
             None
@@ -785,16 +823,30 @@ impl Store {
         let change = new.map_or(crate::branches::Edit::Undo, crate::branches::Edit::Set);
         self.write(|db| crate::branches::revise(db, id, expected, change))
     }
-    pub(crate) fn title(db: &Connection, thread: i64, id: i64, text: &str) -> Result<()> {
-        let title: String = text
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .chars()
-            .take(72)
-            .collect();
-        db.execute("UPDATE threads SET title=?1 WHERE id=?2 AND ?3=(SELECT min(id) FROM messages WHERE thread=?2 AND role='user')",params![title,thread,id])?;
+    pub(crate) fn title(
+        db: &Connection,
+        thread: i64,
+        id: i64,
+        text: &str,
+        before: Option<&str>,
+    ) -> Result<()> {
+        let first = |s: &str| {
+            s.trim()
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(72)
+                .collect::<String>()
+        };
+        // A manually named or linked conversation keeps its label on the
+        // first send and when the opening prompt is edited.
+        db.execute(
+            "UPDATE threads SET title=?1 WHERE id=?2
+            AND ?3=(SELECT min(id) FROM current_messages WHERE thread=?2 AND role='user')
+            AND (title='New thread' OR title=?4)",
+            params![first(text), thread, id, before.map(first)],
+        )?;
         Ok(())
     }
 }

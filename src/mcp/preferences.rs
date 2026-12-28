@@ -40,7 +40,7 @@ const FILE: &str = "preferences.json";
 const COUNTING: [&str; 3] = ["system", "twelve", "twenty-four"];
 
 /// The window reads these from its file. Its tests hold this list to its own.
-pub const PREFS: [Pref; 31] = [
+pub const PREFS: [Pref; 34] = [
     pref(
         "notify",
         Kind::Switch,
@@ -107,6 +107,18 @@ pub const PREFS: [Pref; 31] = [
         "6",
         "Corner of a thread's row in the sidebar, in points",
     ),
+    pref(
+        "media_size",
+        Kind::Range(96, 960, 1),
+        "480",
+        "Longest side of an embedded image or video in chat",
+    ),
+    pref(
+        "activity_media_size",
+        Kind::Range(64, 480, 1),
+        "256",
+        "Height limit for screenshots in expanded tool calls",
+    ),
     pref("wide", Kind::Switch, "false", "Panels take the whole width"),
     pref(
         "effort_bars",
@@ -160,6 +172,12 @@ pub const PREFS: [Pref; 31] = [
         "Enter also sends a message of several lines",
     ),
     pref(
+        "skills_in_slash",
+        Kind::Switch,
+        "true",
+        "Show skills in the / menu too. $ always does",
+    ),
+    pref(
         "open_at_last",
         Kind::Switch,
         "false",
@@ -181,7 +199,7 @@ pub const PREFS: [Pref; 31] = [
         "check_updates",
         Kind::Switch,
         "true",
-        "Look for new versions of BooCode",
+        "Look for new versions of CozyCode",
     ),
     pref(
         "keep_awake",
@@ -398,6 +416,12 @@ impl Server<'_> {
         for (name, kind, about) in KEPT.into_iter().filter(|(n, _, a)| wanted(n, a)) {
             out.push(entry(name, kind, about, &self.kept(name)?));
         }
+        if wanted(
+            "live_ui",
+            "live_ui layout colors spacing order toolbar sidebar composer tabs tasks activity usage",
+        ) {
+            out.push(self.store.describe_ui());
+        }
         check(
             !out.is_empty(),
             "No setting matches. Leave the query out to see all of them.",
@@ -414,6 +438,9 @@ impl Server<'_> {
 
     pub(super) fn change_setting(&self, choice: &Choice) -> Result<Value> {
         let name = choice.name.as_str();
+        if name == "live_ui" {
+            return self.store.change_ui(&choice.value);
+        }
         let pref = PREFS.iter().find(|p| p.name == name);
         let kind = pref.map(|p| p.kind).or_else(|| {
             KEPT.iter()

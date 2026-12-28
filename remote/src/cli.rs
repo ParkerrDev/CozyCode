@@ -11,19 +11,19 @@ use crate::{
 };
 
 pub const USAGE: &str =
-    "Usage: boocode remote KEY_FILE [--control [--stop-local] [--review-tools]] [--sync] [--port PORT]
-       boocode remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]
-       boocode remote pair PROFILE    Read a scanned sync invitation from stdin
-       boocode remote phone view|control    Make a link that pairs one phone
-       boocode remote devices | revoke ID
-       boocode remote links offer DEVICE_ID THREAD
-       boocode remote links available PROFILE
-       boocode remote links join PROFILE THREAD CODE
-       boocode remote links list | stop CODE
-       boocode remote links sync PROFILE [THREAD]
-       boocode remote sync PROFILE [--prefer-local|--prefer-remote]
-       boocode remote pull KEY_FILE https://computer
-       boocode remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]";
+    "Usage: cozycode remote KEY_FILE [--control [--stop-local] [--review-tools]] [--sync] [--port PORT]
+       cozycode remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]
+       cozycode remote pair PROFILE    Read a scanned sync invitation from stdin
+       cozycode remote phone view|control    Make a link that pairs one phone
+       cozycode remote devices | revoke ID
+       cozycode remote links offer DEVICE_ID THREAD
+       cozycode remote links available PROFILE
+       cozycode remote links join PROFILE THREAD CODE
+       cozycode remote links list | stop CODE
+       cozycode remote links sync PROFILE [THREAD]
+       cozycode remote sync PROFILE [--prefer-local|--prefer-remote]
+       cozycode remote pull KEY_FILE https://computer
+       cozycode remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]";
 
 pub enum Command {
     Help,

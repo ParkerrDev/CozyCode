@@ -1,17 +1,17 @@
 [package]
-name = "boocode-sudo"
+name = "cozycode-sudo"
 version = "0.3.0"
 edition = "2021"
 rust-version = "1.85"
-description = "BooCode's sudo access: agents run what needs the password without ever seeing it."
+description = "CozyCode's sudo access: agents run what needs the password without ever seeing it."
 license = "MIT"
 publish = false
 
 # The library is everything that knows about the credential, the pty, the
 # policy and the protocols, and it never prints. Its command line is
-# `boocode sudo`, in BooCode's own program.
+# `cozycode sudo`, in CozyCode's own program.
 [lib]
-name = "boocode_sudo"
+name = "cozycode_sudo"
 path = "src/lib.rs"
 
 [dependencies]

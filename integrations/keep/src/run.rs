@@ -8,7 +8,7 @@
 use crate::item::Item;
 use crate::paths;
 use crate::scrub::Scrubbers;
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use nix::sys::signal::{killpg, Signal};
 use nix::unistd::Pid;
 use std::io::Read as _;
@@ -158,7 +158,7 @@ pub fn run(job: &Job, given: &[(&Item, &Secret)], scrub: &Scrubbers) -> Result<O
             }
         }
     }
-    for (key, value) in boocode_sudo::harden::FOR_A_CHILD {
+    for (key, value) in cozycode_sudo::harden::FOR_A_CHILD {
         cmd.env(key, value);
     }
     if let Some(dir) = job.cwd {

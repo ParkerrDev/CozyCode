@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 /// What a thread `t` says at this moment: how many messages, the last one and
 /// how often they were edited.
 pub(super) const MARK: &str = "(SELECT printf('%d:%d:%d',count(*),coalesce(max(m.id),0),
-  coalesce(sum(v.version),0)) FROM messages m LEFT JOIN message_versions v ON v.message=m.id
+  coalesce(sum(v.version),0)) FROM current_messages m LEFT JOIN message_versions v ON v.message=m.id
   WHERE m.thread=t.id AND m.role IN ('user','assistant'))";
 /// Copies this app made, and any whose thread was deleted here.
 const MADE: &str =
@@ -29,7 +29,7 @@ pub(super) struct Standing {
 pub(super) fn standing(db: &Connection, key: &str) -> Result<Option<Standing>> {
     Ok(db
         .prepare_cached(
-            "SELECT t.id,EXISTS(SELECT 1 FROM messages WHERE thread=t.id AND source IS NULL),
+            "SELECT t.id,EXISTS(SELECT 1 FROM current_messages WHERE thread=t.id AND source IS NULL),
               t.status='running',EXISTS(SELECT 1 FROM t3_copies WHERE there=?1)
              FROM threads t WHERE t.source=?1
               OR t.id=(SELECT thread FROM t3_copies WHERE there=?1) LIMIT 1",
@@ -156,8 +156,10 @@ pub(super) fn hide(src: &Connection, db: &Connection) -> Result<()> {
 pub(super) fn busy(src: &Connection, key: &str) -> Result<bool> {
     Ok(src
         .prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs WHERE thread_id=?
-              AND status NOT IN ('completed','failed','interrupted','cancelled','rolled_back'))",
+            "SELECT EXISTS(SELECT 1 FROM orchestration_v2_projection_runs WHERE thread_id=?1
+              AND status NOT IN ('completed','failed','interrupted','cancelled','rolled_back'))
+             OR EXISTS(SELECT 1 FROM orchestration_v2_projection_messages
+               WHERE thread_id=?1 AND streaming=1)",
         )?
         .query_row([key], |r| r.get(0))?)
 }

@@ -32,13 +32,18 @@ impl<'a> Marks<'a> {
     }
 
     pub fn plain(self, el: El, dark: bool) -> El {
+        self.moved(el, dark, Clone::clone)
+    }
+
+    /// The same for words that are shown another way than they were searched.
+    pub fn moved(self, el: El, dark: bool, place: impl Fn(&Range<usize>) -> Range<usize>) -> El {
         if self.hits.is_empty() {
             return el;
         }
         let colors = MarkdownStyle::neutral(dark).find_highlight_colors();
         el.text_highlights(self.hits.iter().enumerate().filter_map(|(n, hit)| {
             let current = Some(n) == self.selected;
-            let mark = colors.highlight(hit.ranges.first()?.clone(), current);
+            let mark = colors.highlight(place(hit.ranges.first()?), current);
             Some(if current {
                 mark.key("current-match")
             } else {

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Blinks and puts every light back as it was. Done is 2, needs you 4, failed 6.
-case "$BOOCODE_EVENT" in
+case "$COZYCODE_EVENT" in
   needs-you) times=4 color=yellow ;;
   turn-failed) times=6 color=red ;;
   *) times=2 color=blue ;;

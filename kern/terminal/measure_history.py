@@ -45,7 +45,7 @@ def captions(binary, store, count):
     actions = (
         ("reload", b"\x12", f"First request · {count} tokens · Harness default"),
         ("open", B+b"h", f"Reply {count}   {count//2} of {count//2}"),
-        ("previous", LEFT, f"First request · {count-2} tokens · P3 Code lean"),
+        ("previous", LEFT, f"First request · {count-2} tokens · CozyCode lean"),
         ("next", RIGHT, f"First request · {count} tokens · Harness default"),
     )
     elapsed = {name: [] for name, _, _ in actions}

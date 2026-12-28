@@ -278,14 +278,19 @@ impl Studio {
                         .child(self.excerpt(&key, q, action).max_w(640.)),
                 );
                 if !q.comment.trim().is_empty() {
-                    line = line.child(self.user_bubble(q.comment.trim(), Marks::default()));
+                    line = line.child(self.user_bubble(
+                        q.comment.trim(),
+                        Marks::default(),
+                        pane,
+                        Some(m.id),
+                    ));
                 }
             }
         }
         if body.is_empty() {
             line
         } else {
-            line.child(self.user_bubble(body, marks))
+            line.child(self.user_bubble(body, marks, pane, Some(m.id)))
         }
     }
 }

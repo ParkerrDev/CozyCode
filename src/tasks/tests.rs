@@ -130,6 +130,21 @@ fn a_thread_goes_on_until_its_list_is_done() -> anyhow::Result<()> {
 }
 
 #[test]
+fn unfinished_tasks_cannot_restart_a_stopped_goal_after_a_follow_up() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, id) = agent(dir.path())?;
+    store.add_tasks(Place::Thread(id), &[new("Finish")], By::Agent)?;
+    let result = store.run(id, "/goal Finish", &AtomicBool::new(true), |_| {});
+    assert!(matches!(result, Err(crate::Error::Stopped)));
+    let asked = turn(&store, dir.path(), id, "What happened?")?;
+    assert!(!asked.contains("<thread-goal>"));
+    assert!(store.goal(id)?.is_some_and(|g| g.stopped()));
+    assert_eq!(store.due_tasks()?, [] as [i64; 0]);
+    assert!(!store.claim_goal(id)?);
+    Ok(())
+}
+
+#[test]
 fn a_finished_list_leaves_the_screen_and_stays_in_the_project() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let (store, id) = agent(dir.path())?;
@@ -185,6 +200,27 @@ fn a_wrong_change_changes_nothing() -> anyhow::Result<()> {
         store
             .add_tasks(Place::Thread(id), &many, By::Agent)
             .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn unchanged_lists_do_not_need_the_writer_and_failed_reads_roll_back_edits() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, thread) = agent(dir.path())?;
+    let made = store.add_tasks(Place::Thread(thread), &[new("Review")], By::Agent)?;
+    let task = *made.first().context("task")?;
+    let db = store.writer()?;
+    db.execute_batch("BEGIN IMMEDIATE")?;
+    assert!(store.read_tasks(thread)?.contains("[todo] Review"));
+    db.execute_batch("ROLLBACK")?;
+    let edits = [set(task, State::Done)];
+    assert!(store.update_agent_tasks(-1, &edits).is_err());
+    assert!(store.read_tasks(thread)?.contains("[todo] Review"));
+    assert!(
+        store
+            .update_agent_tasks(thread, &edits)?
+            .contains("[done] Review")
     );
     Ok(())
 }

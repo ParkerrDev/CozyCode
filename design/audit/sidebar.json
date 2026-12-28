@@ -350,7 +350,7 @@
   "why": "",
   "deliberate": false,
   "advice": "decide",
-  "reason": "Catalog is a BooCode feature",
+  "reason": "Catalog is a CozyCode feature",
   "size": "S",
   "sure": true,
   "t3_file": "packages/shared/src/keybindings.ts:158",

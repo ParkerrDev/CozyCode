@@ -1,6 +1,6 @@
 # Branch conventions that change
 
-P3 Code learned to turn `P3-007 Retry API` into `fix/P3-007-retry-api`.
+CozyCode learned to turn `P3-007 Retry API` into `fix/P3-007-retry-api`.
 After two approved examples of a revised format, the same request gave
 `work/retry_api/P3-007`. Undo restored the first rule. The Action
 returns text and leaves Git alone.
@@ -71,7 +71,7 @@ other providers and automatic script repair unmeasured.
 ## Reproduce
 
 ```sh
-python3 -B tests/branch_actions.py ~/.local/bin/p3code
+python3 -B tests/branch_actions.py ~/.local/bin/cozycode
 bin/request-results --installed
 bin/branch-results
 bin/goal --benchmarks
@@ -82,7 +82,7 @@ endpoint at port 8082 and run the following twice. Each invocation
 prints its observations and discards its temporary project.
 
 ```sh
-python3 -B tests/branch_actions.py ~/.local/bin/p3code --model
+python3 -B tests/branch_actions.py ~/.local/bin/cozycode --model
 ```
 
 The [fixed workload](../tests/branch_workload.py) lists the prompts,

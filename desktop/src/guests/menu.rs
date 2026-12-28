@@ -133,7 +133,7 @@ impl Studio {
         places.retain(|p| !p.loose || !std::mem::replace(&mut chat, true));
         places.sort_by_key(|p| (Some(p.name.as_str()) != name, !p.loose));
         if places.is_empty() {
-            return self.line("It has no projects yet. Add one in BooCode there.", None);
+            return self.line("It has no projects yet. Add one in CozyCode there.", None);
         }
         let height = crate::presets::view::f32_from(places.len()).min(7.) * ROW + 4.;
         let rows = places.into_iter().map(|p| {

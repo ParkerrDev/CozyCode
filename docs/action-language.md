@@ -37,7 +37,7 @@ composer. The CLI takes a thread number after the operation.
 /brain menu name Improve Search --consent
 /brain pick MENU 1 --consent
 /brain run Branch name: Improve Search --consent
-p3code brain run 7 'Branch name: Improve Search' --consent
+cozycode brain run 7 'Branch name: Improve Search' --consent
 ```
 
 A suggestion previews the actual output. Use its ticket immediately.
@@ -86,7 +86,7 @@ Older plain rules keep their behavior. Each folder has one current
 rule per kind of name.
 
 [Read the two-run comparison](branch-actions.md) or run
-`python3 -B tests/branch_actions.py ~/.local/bin/p3code` offline.
+`python3 -B tests/branch_actions.py ~/.local/bin/cozycode` offline.
 
 ### Keep an issue key in a release title
 
@@ -179,8 +179,8 @@ The approval applies to that exact reply. Use `once` in place of
 `until-ready` to review each example yourself.
 
 ```sh
-p3code brain teach 7 status --consent
-p3code brain teach 7 until-ready 18 --consent
+cozycode brain teach 7 status --consent
+cozycode brain teach 7 until-ready 18 --consent
 ```
 
 **Stop learning** or `/brain teach stop --consent` ends future checks.
@@ -207,9 +207,9 @@ provider and the installed engine. The second test starts a terminal
 session. The third drops replies after the engine writes its records.
 
 ```sh
-python3 tests/action_learning.py ~/.local/bin/p3code --trials 20
-python3 -B tests/terminal_learning.py ~/.local/bin/p3code
-python3 -B tests/action_learning_recovery.py ~/.local/bin/p3code
+python3 tests/action_learning.py ~/.local/bin/cozycode --trials 20
+python3 -B tests/terminal_learning.py ~/.local/bin/cozycode
+python3 -B tests/action_learning_recovery.py ~/.local/bin/cozycode
 ```
 
 See the [installed measurements](action-learning-checks.json) for the
@@ -274,7 +274,7 @@ You can also request a preview from the desktop or terminal.
 /brain suggest Count lines in build.log containing ERROR --consent
 ```
 
-For the CLI, use `p3code brain suggest 7 'How many words are in release.md?' --consent`.
+For the CLI, use `cozycode brain suggest 7 'How many words are in release.md?' --consent`.
 Check the returned request and use the menu ID and number as described below.
 Only that number and zero are valid for this preview. A skipped request has no ID.
 Use one English question, relative file names and an explicit unit. Put backticks
@@ -306,7 +306,7 @@ original case. Review the exact request before running it. A match
 checks the question against a grammar. It cannot tell whether you
 meant to name a different file.
 
-Run `python3 -B tests/action_requests.py "$HOME/.local/bin/p3code"`
+Run `python3 -B tests/action_requests.py "$HOME/.local/bin/cozycode"`
 to exercise the seven counts in a disposable project. The test teaches
 each one from two examples and removes the fixture provider. Then it
 checks the selected operation, arguments, output and requests that
@@ -331,7 +331,7 @@ Open a menu with one file, a pair of files or a filter. In the CLI use
 the thread ID after the operation. These examples use thread 7.
 
 ```sh
-p3code brain menu 7 draft.txt and changes.txt --consent
+cozycode brain menu 7 draft.txt and changes.txt --consent
 ```
 
 The JSON contains a local menu ID, the full choices for inspection and a
@@ -347,7 +347,7 @@ For example, if both totals have been learned, the selector can read
 Use the number in the current list. Substitute the returned ID for MENU.
 
 ```sh
-p3code brain pick 7 MENU 2 --consent
+cozycode brain pick 7 MENU 2 --consent
 ```
 
 In a composer the equivalent commands are `/brain menu draft.txt and
@@ -403,7 +403,7 @@ Run `bin/retry-results` to check the [recorded samples](action-retry-checks.json
 To collect five fresh projects on a machine, choose a new output file.
 
 ```sh
-python3 -B tests/action_failures.py "$HOME/.local/bin/p3code" --output "$new_file"
+python3 -B tests/action_failures.py "$HOME/.local/bin/cozycode" --output "$new_file"
 ```
 
 For a fresh comparison, use two P3 binaries with the same compatible
@@ -414,11 +414,11 @@ The [recorded comparison](../website/retry-paired.json) uses the
 Omarchy builds. Each timed execution includes process startup.
 
 ```sh
-bin/retry-results --compare "$previous_cli" "$HOME/.local/bin/p3code" \
+bin/retry-results --compare "$previous_cli" "$HOME/.local/bin/cozycode" \
   "$HOME/.local/bin/pbraincode-engine" "$new_file"
 ```
 
-### What P3 Code learns from a choice
+### What CozyCode learns from a choice
 
 When the same Action comes up again, `/brain suggest` and
 `/brain consult` show how often you picked it in this thread.
@@ -489,7 +489,7 @@ The [installed build](installed-checks.json) records the current hashes.
 The [original trial](choice-checks.json) links to the December 12 samples.
 
 ```sh
-bin/bench-choices --measure "$HOME/.local/bin/p3code" --output "$new_file"
+bin/bench-choices --measure "$HOME/.local/bin/cozycode" --output "$new_file"
 ```
 
 ## What the digit costs

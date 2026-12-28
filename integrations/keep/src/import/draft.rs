@@ -250,7 +250,7 @@ fn pieces(draft: &mut Draft) -> Vec<Piece> {
 
 /// Why keep cannot hold `value`, if it cannot.
 fn unfit(value: &str) -> Option<String> {
-    let most = boocode_sudo::secret::MAX_SECRET_LEN;
+    let most = cozycode_sudo::secret::MAX_SECRET_LEN;
     if value.len() > most {
         return Some(format!("longer than the {most} bytes keep can hold"));
     }

@@ -17,7 +17,7 @@ use std::{
 };
 
 /// How long typing has to rest before its words are looked up.
-const REST: Duration = Duration::from_millis(40);
+const REST: Duration = Duration::from_millis(280);
 /// How long a send waits to learn whether an action takes it.
 const HOLD: Duration = Duration::from_millis(500);
 
@@ -43,13 +43,84 @@ pub enum Input {
     Close,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Draft {
+    pane: u8,
+    target: crate::Target,
+    words: String,
+}
+
+impl Draft {
+    fn of(pane: &Pane) -> Self {
+        Self {
+            pane: pane.number,
+            target: pane.target,
+            words: pane.draft.text.trim().to_owned(),
+        }
+    }
+
+    fn here(&self, pane: &Pane) -> bool {
+        self.pane == pane.number && self.target == pane.target
+    }
+}
+
+#[derive(Clone)]
+struct Run {
+    draft: Draft,
+    name: String,
+    title: String,
+}
+
 pub enum Reply {
     Listed(Result<Vec<ShellAction>, String>),
     Choices(String, Vec<Vec<(String, String)>>),
     /// The title of what ran, whether it can be taken back, and what it said.
     Ran(String, bool, Result<String, String>),
-    Means(String, Option<String>),
+    Failed(Draft, i64, String),
+    Means(Draft, Option<(String, String)>),
     Saved(Result<String, String>),
+}
+
+impl Run {
+    fn complete(
+        self,
+        store: &omarchycode::Store,
+        provider: &str,
+        undo: bool,
+        outcome: omarchycode::Result<String>,
+    ) -> Reply {
+        let target = self.draft.target;
+        if let Some(id) = target.thread {
+            store.tell_shell(id, &self.title, &outcome);
+        }
+        let Err(error) = &outcome else {
+            return Reply::Ran(self.title, undo, outcome.map_err(|e| e.to_string()));
+        };
+        let prepare = || -> omarchycode::Result<_> {
+            let id = match target.thread {
+                Some(id) => id,
+                None => crate::worker::open(store, target, provider)?,
+            };
+            if target.thread.is_none() {
+                store.tell_shell(id, &self.title, &outcome);
+            }
+            let prompt = store.action_review(
+                (id, None),
+                &self.draft.words,
+                (&self.name, &self.title),
+                &error.to_string(),
+            )?;
+            Ok((id, prompt))
+        };
+        match prepare() {
+            Ok((id, prompt)) => Reply::Failed(self.draft, id, prompt),
+            Err(why) => Reply::Ran(
+                self.title,
+                false,
+                Err(format!("{error} Could not ask the model. {why}")),
+            ),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -73,15 +144,15 @@ pub struct State {
     running: Option<String>,
     undoable: bool,
     form: Option<Form>,
-    typed: Option<(String, Instant)>,
-    asked: String,
+    typed: Option<(Draft, Instant)>,
+    asked: Option<Draft>,
     /// Words sent before it was known what they do.
-    held: Option<(String, Instant)>,
+    held: Option<(Draft, Instant)>,
     /// Words that go to the model though an action knows them.
-    declined: String,
+    declined: Option<Draft>,
     asking: bool,
     /// Words that were looked up, and what they would do.
-    hint: Option<(String, String)>,
+    hint: Option<Run>,
 }
 
 impl State {
@@ -165,14 +236,20 @@ impl Studio {
                 self.note = Some(match result {
                     Ok(said) if said.is_empty() => format!("{title}: done."),
                     Ok(said) => format!("{title}: {}", said.replace('\n', " ")),
-                    Err(e) => format!("{title} did not work. {e}"),
+                    Err(e) => format!("{title}: {e}"),
                 });
                 self.refresh();
             }
-            Reply::Means(words, title) => {
+            Reply::Failed(draft, id, prompt) => {
+                self.failed_shell(&draft, id, prompt);
+            }
+            Reply::Means(draft, found) => {
                 self.shell.asking = false;
-                self.shell.hint = title.map(|title| (words.clone(), title));
-                self.shell.asked = words;
+                if !self.current_draft(&draft) {
+                    return;
+                }
+                self.shell.asked = Some(draft.clone());
+                self.shell.hint = found.map(|(name, title)| Run { draft, name, title });
             }
             Reply::Saved(Ok(name)) => {
                 self.shell.running = None;
@@ -188,6 +265,23 @@ impl Studio {
         }
     }
 
+    fn failed_shell(&mut self, draft: &Draft, id: i64, prompt: String) {
+        self.shell.running = None;
+        self.shell.undoable = false;
+        if draft.target.thread.is_none()
+            && !self.pending.write
+            && let Some(pane) = self.pane_mut(draft.pane)
+            && draft.here(pane)
+            && !pane.composing()
+        {
+            pane.target.thread = Some(id);
+            pane.target.parent = None;
+            self.persist();
+        }
+        self.queue_action_review(id, prompt);
+        self.refresh();
+    }
+
     pub(super) fn shell_input(&mut self, input: &Input, tx: &mut Tx) {
         match input {
             Input::Pick(name) => self.pick_shell(name, tx),
@@ -197,17 +291,13 @@ impl Studio {
             Input::Start(name) => self.begin_shell(name, tx),
             Input::RunWords => self.run_words(),
             Input::AskModel => {
-                self.active
-                    .draft
-                    .text
-                    .trim()
-                    .clone_into(&mut self.shell.declined);
+                self.shell.declined = Some(Draft::of(&self.active));
                 self.shell.hint = None;
                 self.submit();
             }
             Input::Undo => {
                 self.shell.undoable = false;
-                self.start_shell("Undo", None, |tool| (false, tool.undo()));
+                self.start_shell(self.named_run("undo", "Undo"), |tool| (false, tool.undo()));
             }
             Input::Form(name) => {
                 let action = name.as_deref().and_then(|n| self.shell.find(n));
@@ -341,11 +431,21 @@ impl Studio {
         }
     }
 
-    /// Runs something and notes it in the thread that is open.
+    fn named_run(&self, name: &str, title: &str) -> Run {
+        Run {
+            draft: Draft {
+                pane: self.active.number,
+                target: self.active.target,
+                words: title.to_owned(),
+            },
+            name: name.to_owned(),
+            title: title.to_owned(),
+        }
+    }
+
     fn start_shell(
         &mut self,
-        title: &str,
-        name: Option<&str>,
+        run: Run,
         work: impl FnOnce(&ActionShell) -> (bool, omarchycode::Result<String>) + Send + 'static,
     ) -> bool {
         if self.shell.running.is_some() {
@@ -358,21 +458,15 @@ impl Studio {
         let Some(worker) = &self.worker else {
             return false;
         };
-        let thread = self.active.target.thread;
-        let words = title.to_owned();
+        let provider = self.active.provider.clone();
+        let name = run.name.clone();
         let job = worker.task(move |store| {
             let (undo, outcome) = work(&tool);
-            if let Some(id) = thread {
-                store.tell_shell(id, &words, &outcome);
-            }
-            Event::Actions(Box::new(Response::Shell(Reply::Ran(
-                words,
-                undo,
-                outcome.map_err(|e| e.to_string()),
-            ))))
+            let reply = run.complete(store, &provider, undo, outcome);
+            Event::Actions(Box::new(Response::Shell(reply)))
         });
         match job {
-            Ok(()) => self.shell.running = Some(name.unwrap_or(title).to_owned()),
+            Ok(()) => self.shell.running = Some(name),
             Err(e) => self.note = Some(e.to_string()),
         }
         self.shell.running.is_some()
@@ -388,25 +482,30 @@ impl Studio {
             return;
         };
         let title = sentence(&title);
-        self.start_shell(&title, Some(name), move |tool| {
+        self.start_shell(self.named_run(name, &title), move |tool| {
             (action.undo, tool.run(&action, &values))
         });
     }
 
     fn run_words(&mut self) {
-        let Some((words, title)) = self.shell.hint.clone() else {
+        if !self.runs_action(&self.active) {
+            return;
+        }
+        let Some(run) = self.shell.hint.clone() else {
             return;
         };
-        if self.action_words(&self.active) == Some(&words)
-            && self.start_shell(&title, None, move |tool| (true, tool.run_words(&words)))
-        {
+        let words = run.draft.words.clone();
+        let name = run.name.clone();
+        if self.start_shell(run, move |tool| (true, tool.run_match(&words, &name))) {
             self.shell.hint = None;
+            self.shell.asked = None;
+            self.shell.held = None;
             self.typed_left(self.active.number, omarchycode::typed::End::Sent);
             self.active.draft.clear();
         }
     }
 
-    /// The words of a draft an action could answer: one short line, alone.
+    /// A single short line with no attachments or other commands.
     fn action_words<'a>(&self, pane: &'a Pane) -> Option<&'a str> {
         let words = pane.draft.text.trim();
         let plain = pane.number == self.active.number
@@ -416,56 +515,88 @@ impl Studio {
             && words.len() <= 200
             && !words.contains('\n')
             && !words.starts_with(['/', '-', '$'])
-            && words != self.shell.declined;
+            && !pane.organizing()
+            && !self
+                .shell
+                .declined
+                .as_ref()
+                .is_some_and(|d| d.here(pane) && d.words == words);
         plain.then_some(words)
     }
 
-    fn action_title(&self, pane: &Pane) -> Option<&str> {
-        let (words, title) = self.shell.hint.as_ref()?;
-        (self.action_words(pane) == Some(words) && self.draft_action().is_none())
-            .then_some(title.as_str())
+    fn current_draft(&self, draft: &Draft) -> bool {
+        draft.here(&self.active) && self.action_words(&self.active) == Some(&draft.words)
     }
 
-    /// Whether sending this draft runs an action here and asks no model.
+    // Keep the row, colour and icon in place during edits. Only an exact
+    // match enables Run. A different pane or replacement text starts fresh.
+    fn preview(&self, pane: &Pane) -> Option<&Run> {
+        let run = self.shell.hint.as_ref()?;
+        let words = self.action_words(pane)?;
+        let before = &run.draft.words;
+        (run.draft.here(pane)
+            && (words.starts_with(before)
+                || before.starts_with(words)
+                || words.split_whitespace().next() == before.split_whitespace().next())
+            && !self.data.feedback.rejected(None, &run.name, before)
+            && self.draft_action().is_none())
+        .then_some(run)
+    }
+
+    pub fn shows_action(&self, pane: &Pane) -> bool {
+        self.preview(pane).is_some()
+    }
+
     pub fn runs_action(&self, pane: &Pane) -> bool {
-        self.action_title(pane).is_some()
+        self.preview(pane)
+            .is_some_and(|run| self.current_draft(&run.draft))
     }
 
-    /// Takes a send that runs an action. One that comes before its words were
-    /// looked up waits a moment for the answer.
+    /// Enter skips the typing delay but still needs a fresh match.
     pub fn send_to_action(&mut self) -> bool {
         if self.runs_action(&self.active) {
             self.run_words();
             return true;
         }
-        let Some(words) = self.action_words(&self.active).map(str::to_owned) else {
-            return false;
-        };
-        if self.shell.asked == words || self.draft_action().is_some() || self.shell_tool().is_none()
+        if self.action_words(&self.active).is_none()
+            || self
+                .shell
+                .asked
+                .as_ref()
+                .is_some_and(|d| self.current_draft(d))
+            || self.draft_action().is_some()
+            || self.shell_tool().is_none()
         {
             return false;
         }
-        if self.shell.held.as_ref().is_none_or(|(w, _)| *w != words) {
-            self.shell.held = Some((words, Instant::now()));
+        if self
+            .shell
+            .held
+            .as_ref()
+            .is_none_or(|(d, _)| !self.current_draft(d))
+        {
+            self.shell.held = Some((Draft::of(&self.active), Instant::now()));
         }
         true
     }
 
-    /// Lets a waiting send go once it is known where, or after a moment.
     fn release_held(&mut self, tx: &mut Tx) -> bool {
-        let Some((words, at)) = self.shell.held.clone() else {
+        let Some((draft, at)) = self.shell.held.as_ref() else {
             return false;
         };
-        let same = self.action_words(&self.active) == Some(&words);
+        let same = self.current_draft(draft) && self.panel.is_none();
         let left = HOLD.saturating_sub(at.elapsed());
-        if same && self.shell.asked != words && !left.is_zero() {
+        if same && self.shell.asked.as_ref() != Some(draft) && !left.is_zero() {
             tx.wake_after(left);
             return false;
         }
         self.shell.held = None;
         if same {
-            self.shell.asked = words;
-            self.submit();
+            if self.runs_action(&self.active) {
+                self.run_words();
+            } else if !self.pending.write && !self.pending.quit {
+                self.send();
+            }
         }
         true
     }
@@ -490,36 +621,51 @@ impl Studio {
         }
     }
 
-    /// Looks up what is typed once it rests, so a request an action is sure
-    /// of can run without a model.
+    /// A send skips the typing delay. An obsolete reply cannot replace
+    /// the preview or reset the delay for the latest edit.
     pub fn poll_shell(&mut self, tx: &mut Tx) -> bool {
         let turning = self.shell.running.is_some();
         if turning && self.library_ui.interactive {
             tx.wake_after(crate::controls::SPIN);
         }
         let turning = self.release_held(tx) | turning;
-        let Some(words) = self.action_words(&self.active) else {
-            return turning;
-        };
-        if self.shell.asked == words || self.shell.asking {
+        if self
+            .shell
+            .declined
+            .as_ref()
+            .is_some_and(|d| !d.here(&self.active) || d.words != self.active.draft.text.trim())
+        {
+            self.shell.declined = None;
+        }
+        if self.action_words(&self.active).is_none() {
+            self.shell.hint = None;
+            self.shell.typed = None;
+            self.shell.asked = None;
             return turning;
         }
-        if self.shell.typed.as_ref().is_none_or(|(t, _)| t != words) {
-            self.shell.typed = Some((words.to_owned(), Instant::now()));
-        }
-        let rested = self
+        if self
             .shell
             .typed
             .as_ref()
-            .map_or(Duration::ZERO, |(_, at)| at.elapsed());
-        if rested < REST && self.shell.held.is_none() {
-            tx.wake_after(REST.saturating_sub(rested));
+            .is_none_or(|(d, _)| !self.current_draft(d))
+        {
+            self.shell.typed = Some((Draft::of(&self.active), Instant::now()));
+        }
+        let Some((draft, at)) = self.shell.typed.as_ref() else {
+            return turning;
+        };
+        if self.shell.asked.as_ref() == Some(draft) || self.shell.asking {
             return turning;
         }
-        let words = words.to_owned();
+        let left = REST.saturating_sub(at.elapsed());
+        if !left.is_zero() && self.shell.held.is_none() {
+            tx.wake_after(left);
+            return turning;
+        }
+        let draft = draft.clone();
         self.shell.asking = self.shell_task(move |tool| {
-            let title = tool.means(&words).map(|(_, title)| title);
-            Reply::Means(words, title)
+            let found = tool.means(&draft.words);
+            Reply::Means(draft, found)
         });
         turning
     }
@@ -529,15 +675,17 @@ impl Studio {
     /// What the draft would do as an action, over the composer.
     pub(super) fn shell_hint(&self, pane: &Pane, card: El) -> El {
         let c = self.data.colors;
-        let Some(title) = self.action_title(pane) else {
+        let Some(run) = self.preview(pane) else {
             return card;
         };
         let n = pane.number;
-        let same = title.to_lowercase() == pane.draft.text.trim().to_lowercase();
+        let ready = self.current_draft(&run.draft);
+        let title = &run.title;
+        let same = title.to_lowercase() == run.draft.words.to_lowercase();
         let said = if same {
-            "Runs on this computer, without a model".to_owned()
+            "Runs locally. The model helps if it fails.".to_owned()
         } else {
-            format!("{title}. Runs on this computer, without a model")
+            format!("{title}. Runs locally. The model helps if it fails.")
         };
         let choice = |key: &str, label: &'static str, color, input| {
             button(format!("pane-{n}/{key}"), label, c, op(input))
@@ -567,7 +715,7 @@ impl Studio {
                     c.muted,
                     Input::AskModel,
                 ))
-                .child(choice("run-shell", "Run", c.signal, Input::RunWords)),
+                .child(choice("run-shell", "Run", c.signal, Input::RunWords).disabled(!ready)),
         )
     }
 
@@ -1070,14 +1218,19 @@ mod tests {
         rt.update(|s, tx| {
             s.active.draft = TextEdit::new("turn off my tv");
             s.shell_reply(Reply::Means(
-                "turn off my tv".into(),
-                Some("Turn off my tv".into()),
+                Draft::of(&s.active),
+                Some(("tv-off".into(), "Turn off my tv".into())),
             ));
             tx.settle();
         });
         rt.frame(0.);
         assert!(rt.find("pane-1/run-shell").is_some());
         rt.update(|s, _| s.active.draft = TextEdit::new("turn off my tv please"));
+        rt.frame(0.);
+        assert!(rt.find("pane-1/run-shell").is_some());
+        assert!(rt.find("pane-1/runs-action").is_some());
+        assert!(!rt.state.runs_action(&rt.state.active));
+        rt.update(|s, _| s.shell_reply(Reply::Means(Draft::of(&s.active), None)));
         rt.frame(0.);
         assert!(rt.find("pane-1/run-shell").is_none());
         assert!(rt.find("pane-1/runs-action").is_none());
@@ -1094,7 +1247,10 @@ mod tests {
         rt.frame(0.);
         assert!(!rt.state.runs_action(&rt.state.active));
         rt.update(|s, tx| {
-            s.shell_reply(Reply::Means(words.into(), Some("Turn off my tv".into())));
+            s.shell_reply(Reply::Means(
+                Draft::of(&s.active),
+                Some(("tv-off".into(), "Turn off my tv".into())),
+            ));
             tx.settle();
         });
         rt.frame(0.);
@@ -1107,6 +1263,135 @@ mod tests {
         assert!(!rt.state.runs_action(&rt.state.active));
         assert!(rt.find("pane-1/runs-action").is_none());
         rt.update(|s, _| assert!(!s.send_to_action(), "it still runs the action"));
+        Ok(())
+    }
+
+    #[test]
+    fn stale_lookups_never_move_the_prompt_or_run_an_old_match() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 2)?;
+        rt.update(|s, _| {
+            s.active.draft = TextEdit::new("turn off tv");
+            let first = Draft::of(&s.active);
+            s.shell_reply(Reply::Means(
+                first.clone(),
+                Some(("tv".into(), "TV off".into())),
+            ));
+            for words in ["turn off tv p", "turn off tv pl", "turn off tv please"] {
+                s.active.draft = TextEdit::new(words);
+                s.shell_reply(Reply::Means(first.clone(), None));
+                assert!(s.shows_action(&s.active));
+                assert!(!s.runs_action(&s.active));
+                assert_eq!(
+                    s.draft_spans(&s.active).first().map(|span| span.end),
+                    u32::try_from(words.len()).ok()
+                );
+                s.run_words();
+                assert_eq!(s.active.draft.text, words);
+            }
+            let latest = Draft::of(&s.active);
+            s.shell_reply(Reply::Means(
+                latest.clone(),
+                Some(("tv".into(), "TV off".into())),
+            ));
+            assert!(s.runs_action(&s.active));
+            s.activate(2);
+            s.active.draft = TextEdit::new(latest.words.clone());
+            s.shell_reply(Reply::Means(latest, Some(("tv".into(), "TV off".into()))));
+            assert!(!s.shows_action(&s.active));
+        });
+        Ok(())
+    }
+
+    fn install_test_model(dir: &tempfile::TempDir, asked: &std::path::Path) -> Result<()> {
+        let profile = serde_json::json!([{
+            "name":"Echo","command":"sh",
+            "args":["-c", "cat > \"$1\"; echo 'Action mismatched.'", "test", asked]
+        }]);
+        std::fs::write(dir.path().join("providers.json"), profile.to_string())?;
+        Ok(())
+    }
+
+    #[test]
+    fn failure_reaches_the_original_model_once_and_changes_the_next_match() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 2)?;
+        let store = omarchycode::Store::at(dir.path())?;
+        let asked = dir.path().join("asked");
+        install_test_model(&dir, &asked)?;
+        let words = "turn off the tv test fixture";
+        let mut run = rt.state.named_run("tv-off", "Turn off TV");
+        run.draft.words = words.into();
+        let error = omarchycode::Error::Invalid("Device missing".into());
+        let reply = run.complete(&store, "Echo", false, Err(error));
+        rt.update(|s, _| {
+            s.setup(std::sync::Arc::new(|| {}));
+            s.active.draft = TextEdit::new("new draft");
+            s.activate(2);
+            s.active.draft = TextEdit::new("other pane");
+            s.shell_reply(reply);
+        });
+        crate::tests::pump_until(&mut rt, |s| {
+            s.jobs.is_empty() && s.home(1).is_some_and(|p| p.queue.is_empty())
+        })?;
+        let sent = std::fs::read_to_string(asked)?;
+        for part in [
+            words,
+            "tv-off",
+            "Device missing",
+            "Action matched.",
+            "Action mismatched.",
+        ] {
+            assert!(sent.contains(part), "{part}");
+        }
+        assert_eq!(store.messages(1)?.len(), 2);
+        assert!(store.messages(2)?.is_empty());
+        assert_eq!(rt.state.active.draft.text, "other pane");
+        assert_eq!(
+            rt.state.home(1).context("original")?.draft.text,
+            "new draft"
+        );
+        crate::tests::pump_until(&mut rt, |s| s.data.feedback.rejected(None, "tv-off", words))?;
+        assert!(
+            !rt.state
+                .data
+                .feedback
+                .rejected(None, "tv-off", "turn off the tv")
+        );
+        rt.update(|s, _| {
+            s.active.draft = TextEdit::new(words);
+            s.shell_reply(Reply::Means(
+                Draft::of(&s.active),
+                Some(("tv-off".into(), "Turn off TV".into())),
+            ));
+            assert!(!s.send_to_action());
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn blank_composer_opens_a_thread_only_on_failure() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 1)?;
+        let store = omarchycode::Store::at(dir.path())?;
+        rt.state.active.target.thread = None;
+        let run = rt.state.named_run("timer", "Start my timer");
+        let success = run
+            .clone()
+            .complete(&store, "Echo", false, Ok("Started".into()));
+        assert!(matches!(success, Reply::Ran(_, _, Ok(_))));
+        assert_eq!(store.snapshot()?.threads.len(), 1);
+        let reply = run.complete(
+            &store,
+            "Echo",
+            false,
+            Err(omarchycode::Error::Invalid("Failed".into())),
+        );
+        rt.update(|s, _| s.shell_reply(reply));
+        let id = rt.state.active.target.thread.context("missing thread")?;
+        assert_ne!(id, 1);
+        assert_eq!(rt.state.active.queue.len(), 1);
+        assert_eq!(store.snapshot()?.threads.len(), 2);
         Ok(())
     }
 }

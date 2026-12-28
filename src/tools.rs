@@ -1,10 +1,20 @@
 //! The MCP servers and skills an agent has of its own, and which of them stay
-//! off while it runs in `BooCode`. The agent's own settings are never changed:
+//! off while it runs in `CozyCode`. The agent's own settings are never changed:
 //! each run is told what to leave out.
 use crate::{Error, Profile, Result, Store, check};
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 use std::{collections::BTreeSet, path::Path};
+
+/// Standalone transports must not compete with thread permissions.
+pub(crate) const CREDENTIAL_TOOLS: [&str; 6] = [
+    "elevate",
+    "keep",
+    "cozycode-sudo",
+    "cozycode-passwords",
+    "boocode-sudo",
+    "boocode-passwords",
+];
 
 /// The most names one agent can have left out of each kind.
 const MOST: u32 = 512;
@@ -60,6 +70,19 @@ impl Withheld {
             servers: read(Kind::Server)?,
             skills: read(Kind::Skill)?,
         })
+    }
+
+    /// The old servers may still be configured for standalone clients.
+    /// Inside a thread only CozyCode can enforce its current access level.
+    pub(crate) fn for_thread(mut self) -> Self {
+        for name in CREDENTIAL_TOOLS {
+            for list in [&mut self.servers, &mut self.skills] {
+                if !list.iter().any(|entry| entry == name) {
+                    list.push(name.into());
+                }
+            }
+        }
+        self
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -243,6 +266,43 @@ mod tests {
         assert!(store.tools_off()?.is_empty());
         let never = tool("grok", Kind::Server, "maps");
         assert!(store.set_tools(&[(never, false)]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn threads_omit_old_password_and_sudo_servers() -> anyhow::Result<()> {
+        let off = Withheld::default().for_thread();
+        let settings: Value =
+            serde_json::from_str(&off.claude(None, &["cozycode"]).unwrap_or_default())?;
+        assert_eq!(
+            settings.get("deniedMcpServers"),
+            Some(&json!([
+                {"serverName":"elevate"},{"serverName":"keep"},
+                {"serverName":"cozycode-sudo"},{"serverName":"cozycode-passwords"},{"serverName":"boocode-sudo"},{"serverName":"boocode-passwords"}
+            ]))
+        );
+        let mut settings = json!({});
+        off.opencode(&mut settings);
+        assert_eq!(
+            settings.pointer("/mcp/servers/keep/disabled"),
+            Some(&json!(true))
+        );
+        let dir = tempfile::tempdir()?;
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "[mcp_servers.elevate]\ncommand=\"elevate\"\n",
+        )?;
+        let profile = Profile {
+            name: "Codex".into(),
+            command: "codex".into(),
+            args: Vec::new(),
+            home: Some(dir.path().to_owned()),
+            usage_file: None,
+            usage_account: None,
+        };
+        let flags = off.codex(&profile, dir.path(), &[]).join(" ");
+        assert!(flags.contains("mcp_servers.elevate.enabled=false"));
+        assert!(!flags.contains("mcp_servers.keep.enabled"));
         Ok(())
     }
 

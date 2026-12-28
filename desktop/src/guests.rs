@@ -102,6 +102,7 @@ fn told(id: i64, heard: &Heard<'_>) -> Event {
     let update = match heard {
         Heard::Began(turn) => Update::Start((*turn).into()),
         Heard::Text(words) => Update::Text((*words).into()),
+        Heard::NextMessage => Update::NextMessage,
         Heard::Note(words) => Update::Progress((*words).into()),
         Heard::Tool(number, name, done) => {
             let state = if *done {
@@ -165,7 +166,12 @@ impl Submission {
             Ok(said) if said.failed && !self.listens => {
                 Some("The agent there ended with an error.".into())
             }
-            Ok(_) => None,
+            Ok(said) => {
+                if !said.running && !self.listens && wish() == Wish::Follow {
+                    let _saved = store.copied_action_review(id, &self.prompt);
+                }
+                None
+            }
             Err(error) => {
                 if let Some(Unsure { after, why }) = error.downcast_ref().cloned() {
                     let doubt = Doubt { after, why };
@@ -247,7 +253,15 @@ impl Studio {
     }
 
     /// Opens a thread of another computer in the pane in use.
-    pub fn open_guest(&mut self, at: &Origin, guest: &Guest, tx: &mut Tx) {
+    pub fn open_guest_in(&mut self, at: &Origin, guest: &Guest, beside: bool, tx: &mut Tx) {
+        if let Some(id) = self.copy_of(&at.device, at.thread)
+            && let Some(number) = self.thread_pane(id)
+            && let Some(target) = self.pane(number).map(|p| p.target)
+        {
+            self.guests.wanted = None;
+            self.select(target, tx);
+            return;
+        }
         if self.devices.computers.get(&at.device).is_none() {
             let name = self.computer_name(&at.device);
             self.note = Some(format!(
@@ -267,7 +281,11 @@ impl Studio {
                     Ok(made) => {
                         let target = s.show_copy(made);
                         if wanted && from == (s.active.number, s.active.target) {
-                            s.select(target, tx);
+                            if beside && let Some(id) = target.thread {
+                                s.open_beside(id, tx);
+                            } else {
+                                s.select(target, tx);
+                            }
                             s.look_again(target.thread);
                         }
                     }
@@ -375,7 +393,7 @@ impl Studio {
         let provider = offer.providers.iter().find(|p| Some(*p) == wanted.as_ref());
         let provider = provider.or(offer.providers.first()).cloned();
         let (Some(place), Some(provider)) = (place, provider) else {
-            self.note = Some("It has no agent to start with. Add one in BooCode there.".into());
+            self.note = Some("It has no agent to start with. Add one in CozyCode there.".into());
             return;
         };
         if std::mem::replace(&mut self.guests.starting, true) {
@@ -613,7 +631,7 @@ impl Studio {
             | Panel::Recovery
             | Panel::Tree => {
                 let name = self.runs_on(&self.active).0;
-                self.note = Some(format!("This is on {name}. Open BooCode there for it."));
+                self.note = Some(format!("This is on {name}. Open CozyCode there for it."));
             }
             _ => return false,
         }

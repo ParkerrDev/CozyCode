@@ -103,7 +103,7 @@ fn giving_up_counts_only_where_it_is_allowed_and_that_can_change_at_any_time() -
 }
 
 #[test]
-fn only_a_goal_that_can_be_paused_stands_still_after_an_error_or_a_stop() -> anyhow::Result<()> {
+fn only_a_goal_that_can_be_paused_stands_still_after_an_error() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let (store, id) = agent(dir.path())?;
     let turn = Turn {
@@ -133,6 +133,65 @@ fn only_a_goal_that_can_be_paused_stands_still_after_an_error_or_a_stop() -> any
     assert!(!store.claim_goal(id)?);
     store.set_goal_rules(Some(id), Rules::default())?;
     assert!(store.claim_goal(id)?, "it cannot stand still any more");
+    Ok(())
+}
+
+#[test]
+fn stop_holds_a_restricted_goal_until_explicit_resume() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, id) = agent(dir.path())?;
+    let result = store.run(id, "/goal Finish", &AtomicBool::new(true), |_| {});
+    assert!(matches!(result, Err(crate::Error::Stopped)));
+    let goal = store.goal(id)?.context("stopped goal")?;
+    assert_eq!((goal.state, goal.turns), (State::Paused, 1));
+    assert_eq!(goal.rules, Rules::default());
+    assert!(!goal.can_edit && goal.ended.is_some());
+
+    let reopened = Store::at(dir.path().join("data"))?;
+    reopened.set_goal_rules(
+        Some(id),
+        Rules {
+            can_pause: true,
+            can_give_up: true,
+        },
+    )?;
+    reopened.set_goal_rules(Some(id), Rules::default())?;
+    assert_eq!(reopened.goal(id)?, Some(goal));
+    assert!(!reopened.claim_goal(id)?);
+    reopened.resume_goal(id)?;
+    assert!(reopened.claim_goal(id)? && !reopened.claim_goal(id)?);
+    let resumed = reopened.goal(id)?.context("resumed goal")?;
+    assert_eq!(resumed.next_prompt(), GO_ON);
+    assert!(resumed.ended.is_none() && resumed.note.is_empty());
+    Ok(())
+}
+
+#[test]
+fn only_an_accepted_stop_pauses_the_goal_even_if_the_worker_disappears() -> anyhow::Result<()> {
+    use crate::Origin;
+    let dir = tempfile::tempdir()?;
+    let (store, id) = agent(dir.path())?;
+    store.set_goal(id, "Finish")?;
+    let turn: String = store.write(|db| {
+        db.execute("UPDATE threads SET status='running' WHERE id=?", [id])?;
+        Ok(db.query_row(
+            "INSERT INTO live_turns(thread) VALUES(?) RETURNING turn",
+            [id],
+            |r| r.get(0),
+        )?)
+    })?;
+    assert!(store.stop_turn(id, "expired", Origin::Local).is_err());
+    assert!(store.stop_turn(id, &turn, Origin::OpenAir).is_err());
+    assert!(active(&store.db()?, id)?);
+    store.allow_openair_stop(id, &turn, true)?;
+    store.stop_turn(id, &turn, Origin::OpenAir)?;
+    assert!(store.stop_turn(id, &turn, Origin::Local).is_err());
+    assert!(store.resume_goal(id).is_err());
+    let reopened = Store::at(dir.path().join("data"))?;
+    assert!(!reopened.inspect(id)?.running());
+    let goal = reopened.goal(id)?.context("goal after recovery")?;
+    assert_eq!((goal.state, goal.turns), (State::Paused, 1));
+    assert!(!reopened.claim_goal(id)?);
     Ok(())
 }
 

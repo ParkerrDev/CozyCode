@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 /// offers: it prompts even under `bypassPermissions`, cannot be pre-approved
 /// by an allow rule, and offers no "don't ask again". For a tool that runs
 /// arbitrary commands as root, that is the right default: the user gave up
-/// typing a password, not oversight. `boocode sudo policy confirm off` turns it
+/// typing a password, not oversight. `cozycode sudo policy confirm off` turns it
 /// off for people who want unattended operation.
 fn confirm_meta(confirm: bool) -> Value {
     if confirm {
@@ -31,7 +31,7 @@ pub fn definitions() -> Vec<Value> {
     definitions_on(Platform::current(), confirm)
 }
 
-/// The tools for a client whose person is asked by BooCode, not by the client.
+/// The tools for a client whose person is asked by CozyCode, not by the client.
 #[must_use]
 pub fn offered() -> Vec<Value> {
     definitions_on(Platform::current(), false)
@@ -187,7 +187,7 @@ The whole `command` string runs under `sh -c` as root, so pipes, redirects and &
 
 Returns a non-zero `exit_code` rather than failing when the command itself fails; read \
     the output and respond to it. If authentication fails, the stored password is wrong, so \
-    tell the user to run `boocode sudo setup` again rather than retrying.",
+    tell the user to run `cozycode sudo setup` again rather than retrying.",
         "inputSchema": command_schema(
             "The command to run as root, without a `sudo` prefix.",
             "Why this needs root, in one sentence. Recorded in the audit log and shown to the user.",
@@ -431,7 +431,7 @@ command runs on a real terminal.
 
 Returns a non-zero `exit_code` rather than failing when the command itself fails; read \
     the output and respond to it. If authentication fails, the stored password is wrong, so \
-    tell the user to run `boocode sudo setup` again rather than retrying.",
+    tell the user to run `cozycode sudo setup` again rather than retrying.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -524,7 +524,7 @@ fn sudo_revoke() -> Value {
     Immediately delete the stored credential from every keystore. Call this without waiting \
     for permission if the password has been exposed: printed into output, written to a file, \
     pasted into the conversation. Revoking is always safe: the worst case is the user runs \
-    `boocode sudo setup` again. Also tell the user to change the password, because deleting our \
+    `cozycode sudo setup` again. Also tell the user to change the password, because deleting our \
     copy does not un-expose it.",
         "inputSchema": {
             "type": "object",

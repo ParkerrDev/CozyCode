@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -120,7 +121,7 @@ def exercise(app, root, old):
                 cli(case,tid,last)
             _,err=proc.communicate(timeout=5)
             assert bool(proc.returncode)==(case=='stop'),err
-            assert f'Review with boocode permission {tid}\n'.encode() in err, err
+            assert f'Review with cozycode permission {tid}\n'.encode() in err, err
             assert json.loads(cli('permission',tid)) is None
             cli('approve',tid,last,fail=True)
             assert (project/'example.txt').exists()==(case=='approve')
@@ -130,6 +131,13 @@ def exercise(app, root, old):
     mode.write_text('recover')
     cli('edit',str(json.loads(cli('messages',tid))[-1]['id']),'new task')
     cli('send',tid,'recover')
+    with sqlite3.connect(root/'data'/'state.db') as db:
+        db.execute("INSERT INTO thread_access(thread,reach) VALUES(?, 'sudo')", (tid,))
+    mode.write_text('approve')
+    (project/'example.txt').write_text('before')
+    assert cli('send',tid,'approve')=='final approve'
+    assert (project/'example.txt').read_text()=='approved'
+    assert cli('permission',tid)=='null'
 
 
 if Path(sys.argv[0]).name=='bs':

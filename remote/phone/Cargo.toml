@@ -6,14 +6,14 @@ publish = false
 
 [package.metadata.ios]
 bundle-id = "dev.parkerr.OmarchyCode.Rune"
-display-name = "BooCode"
+display-name = "CozyCode"
 [package.metadata.ios.info-plist]
 CADisableMinimumFrameDurationOnPhone = true
 NSCameraUsageDescription = "Scan the code on your computer."
-NSLocalNetworkUsageDescription = "Connect to your BooCode computer."
+NSLocalNetworkUsageDescription = "Connect to your CozyCode computer."
 [[package.metadata.ios.info-plist.CFBundleURLTypes]]
 CFBundleURLName = "dev.parkerr.pBrainCode.pair"
-CFBundleURLSchemes = ["boocode", "p3code", "tasto", "pbraincode"]
+CFBundleURLSchemes = ["cozycode", "boocode", "p3code", "tasto", "pbraincode"]
 [package.metadata.ios.info-plist.UIApplicationSceneManifest]
 UIApplicationSupportsMultipleScenes = false
 [[package.metadata.ios.info-plist.UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication]]
@@ -26,7 +26,7 @@ samples = []
 
 [dependencies]
 # Apple's own controls. Ours.
-boocode-native = { path = "native" }
+cozycode-native = { path = "native" }
 base64 = "0.22"
 anyhow = "1"
 rune = { git = "https://github.com/anomalyco/rune", rev = "30b9bd61eef04f10d510a97c65446ed38aa895b8", default-features = false, features = ["svg","accessibility","embedded-fonts","metal-backend"] }

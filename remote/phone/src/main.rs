@@ -129,7 +129,7 @@ impl State {
 
     fn scan(&mut self, url: &str, _: &mut Tx) {
         #[cfg(all(feature = "samples", not(test)))]
-        if let Some(scene) = url.trim().strip_prefix("boocode://scene/") {
+        if let Some(scene) = url.trim().strip_prefix("cozycode://scene/") {
             view::samples::turn(self, scene);
             return;
         }
@@ -158,7 +158,7 @@ impl State {
                 self.error.clear();
                 self.invitation = Some(Invite::Once(link));
             }
-            _ => self.error = "This is not a BooCode code.".into(),
+            _ => self.error = "Expected a CozyCode pairing code.".into(),
         }
     }
 
@@ -418,8 +418,18 @@ impl State {
         Duration::from_secs(if live { 2 } else { 10 })
     }
 
+    fn paired_gateway(&mut self, gateway: Gateway, kept: bool) {
+        self.arrived(&gateway);
+        self.gateway = Some(gateway);
+        self.request(Query::Projects);
+        if !kept {
+            self.error = "This phone could not remember the computer.".into();
+        }
+    }
+
     fn accept(&mut self, reply: Reply, tx: &mut Tx) {
         match reply {
+            Reply::UnsentInvite(home, message) => self.offer_retry(*home, message),
             Reply::Picked(id, files) => {
                 if self.thread == id && self.page == Page::Files && self.can_attach() {
                     self.files.drafts.entry(id).or_default().extend(files);
@@ -428,14 +438,7 @@ impl State {
                     self.collect_files();
                 }
             }
-            Reply::Paired(gateway, kept) => {
-                self.arrived(&gateway);
-                self.gateway = Some(*gateway);
-                self.request(Query::Projects);
-                if !kept {
-                    self.error = "This phone could not remember the computer.".into();
-                }
-            }
+            Reply::Paired(gateway, kept) => self.paired_gateway(*gateway, kept),
             Reply::Projects(ws) if self.page == Page::Agents => self.update_agents(ws, tx),
             Reply::Projects(ws) => {
                 self.install_workspace(ws);
@@ -641,11 +644,11 @@ impl State {
 }
 
 fn main() {
-    let mut spec = AppSpec::new("BooCode", (440.0, 956.0), State::initial, view::screen);
+    let mut spec = AppSpec::new("CozyCode", (440.0, 956.0), State::initial, view::screen);
     spec.families = ("System Font", "ui-monospace");
     spec.setup = Some(|state, waker| {
         let wake = waker.clone();
-        boocode_native::start(move || wake());
+        cozycode_native::start(move || wake());
         state.worker.set_waker(waker.clone());
         state.aside.worker.set_waker(waker);
         state.begin_session();

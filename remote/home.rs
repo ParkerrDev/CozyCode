@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 
 /// The name in the computer's certificate. It is never looked up.
-pub const NAME: &str = "computer.boocode.internal";
-pub const PREFIX: &str = "boocode://pair#3~";
+pub const NAME: &str = "computer.cozycode.internal";
+pub const PREFIX: &str = "cozycode://pair#3~";
 pub const ADDRESSES: usize = 6;
 /// Ask for a code another computer can pair with, by its workspace.
 pub const INTRODUCE: &str = "/v1/introduce";

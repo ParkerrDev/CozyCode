@@ -98,8 +98,9 @@ impl Answer {
     fn read(&self) -> Result<Value> {
         let text = String::from_utf8_lossy(&self.body);
         let last = text.lines().rev().find_map(|l| l.strip_prefix("data:"));
-        serde_json::from_str(last.unwrap_or(&text).trim())
-            .map_err(|_| refused("This version of T3 Code answers in a way BooCode does not know."))
+        serde_json::from_str(last.unwrap_or(&text).trim()).map_err(|_| {
+            refused("This version of T3 Code answers in a way CozyCode does not know.")
+        })
     }
 }
 
@@ -121,7 +122,7 @@ fn field<'a>(from: &'a Value, name: &str) -> Result<&'a str> {
         .ok_or_else(|| refused(TOO_OLD))
 }
 
-const TOO_OLD: &str = "This version of T3 Code cannot be linked with BooCode.";
+const TOO_OLD: &str = "This version of T3 Code cannot be linked with CozyCode.";
 
 fn post(client: &Client, url: Url, mime: &str, body: String) -> RequestBuilder {
     client
@@ -135,7 +136,7 @@ fn post(client: &Client, url: Url, mime: &str, body: String) -> RequestBuilder {
 pub async fn link(server: &Server, code: &str) -> Result<Link> {
     let client = client()?;
     meet(&client, server).await?;
-    let app = json!({"client_name":"BooCode","redirect_uris":[BACK],"software_id":SOFTWARE});
+    let app = json!({"client_name":"CozyCode","redirect_uris":[BACK],"software_id":SOFTWARE});
     let url = at(&server.origin, "/oauth/mcp/register")?;
     let app = Answer::of(post(&client, url, JSON, app.to_string())).await?;
     if app.status != StatusCode::CREATED {
@@ -249,7 +250,7 @@ impl T3 {
             asked: 0,
         };
         let about = json!({"protocolVersion": PROTOCOL, "capabilities": {},
-            "clientInfo": {"name": "BooCode", "version": env!("CARGO_PKG_VERSION")}});
+            "clientInfo": {"name": "CozyCode", "version": env!("CARGO_PKG_VERSION")}});
         t3.ask("initialize", &about).await?;
         Ok(t3)
     }

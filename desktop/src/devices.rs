@@ -57,7 +57,7 @@ pub enum Input {
 }
 
 pub enum Response {
-    Code(omarchycode_remote::Code),
+    Code(omarchycode_remote::Code, omarchycode_remote::Door),
     /// What became of the code with this text.
     Standing(String, omarchycode_remote::Standing),
     Links(links::Menu),
@@ -204,7 +204,7 @@ impl Studio {
         let nudge = self.nudge();
         self.device_task("Making a code…", move |store| {
             let code = omarchycode_remote::invite_phone(store, "control", nudge.as_deref())?;
-            Ok(Response::Code(code))
+            Ok(Response::Code(code, omarchycode_remote::door(store)?))
         });
     }
 
@@ -220,7 +220,7 @@ impl Studio {
             } else {
                 omarchycode_remote::invite_phone(store, kind, nudge.as_deref())?
             };
-            Ok(Response::Code(code))
+            Ok(Response::Code(code, omarchycode_remote::door(store)?))
         });
     }
 
@@ -244,10 +244,9 @@ impl Studio {
         };
         self.devices.pending = None;
         match result {
-            Response::Code(code) => {
+            Response::Code(code, door) => {
+                self.devices.door = door;
                 if self.code_has_place(code.scope == "sync") {
-                    // It also turned phone access on.
-                    self.devices.door.on = true;
                     self.devices.scan.take(code);
                 }
             }
@@ -289,7 +288,7 @@ impl PanelState {
             on: true,
             port: 47_128,
             open: true,
-            walled: true,
+            firewall: omarchycode_remote::Firewall::Enabled,
         };
         let client = |id, scope: &str, name: Option<&str>, created, seen| Client {
             id,
@@ -302,7 +301,7 @@ impl PanelState {
             seen,
         };
         let made_up = format!(
-            "boocode://pair#3~control~{}~{}~47128~{}~computer~computer.local",
+            "cozycode://pair#3~control~{}~{}~47128~{}~computer~computer.local",
             "0".repeat(32),
             "0123456789abcdef".repeat(4),
             "sample".repeat(80)

@@ -7,7 +7,7 @@ use crate::item::{self, Item};
 use crate::scrub::Scrubbers;
 use crate::store::Keyring;
 use crate::{audit, exposure};
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use zeroize::Zeroizing;

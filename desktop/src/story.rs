@@ -1,4 +1,4 @@
-//! What `BooCode` itself did, in the conversation: an Action answered, an
+//! What `CozyCode` itself did, in the conversation: an Action answered, an
 //! Action or skill was learned, or a self-improvement run looked at a reply.
 use crate::{
     Studio,
@@ -20,6 +20,7 @@ fn icon(kind: Kind) -> Icon {
         Kind::SkillCreated => Icon::Star,
         Kind::SkillChanged => Icon::Edit,
         Kind::SkillUndone => Icon::UndoEdit,
+        Kind::FreshSession => Icon::Eraser,
     }
 }
 
@@ -30,7 +31,7 @@ impl Studio {
         let rows: Vec<El> = history
             .story
             .iter()
-            .filter(|event| event.after == after)
+            .filter(|event| event.after == after && event.kind != Kind::FreshSession)
             .take(64)
             .map(|event| self.story_row(event))
             .collect();

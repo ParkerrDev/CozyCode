@@ -11,9 +11,12 @@ use std::collections::BTreeMap;
 
 pub use limit::{Limit, OUT_OF_USAGE, exhausted, limit, moment, signed_out};
 pub(crate) use limit::{
-    claude, claude_event, claude_failed, codex, codex_failed, opencode, opencode_failed,
+    claude, claude_event, claude_failed, codex, codex_failed, identify, opencode, opencode_failed,
 };
 pub use saved::{Mode, Note, Settings, State};
+
+/// Added to a message whose first account stopped partway.
+pub const RESUME: &str = "\n\nAnother account started on this and ran out of usage partway. Check what is already done before you continue.";
 
 /// Models this close on the Intelligence Index count as equally capable.
 pub const SAME_LEVEL: f64 = 3.;
@@ -62,6 +65,8 @@ pub struct Candidate {
     pub score: Option<f64>,
     /// Seconds this model takes for a task, when measured.
     pub time: Option<f64>,
+    /// Relative cost of the actual effort on this account, including quota pressure.
+    pub spend: Option<f64>,
     /// It runs on the user's own machine, so it only fills in for the rest.
     pub local: bool,
     /// Only the limits that count for this model. Empty when the account has no reading.
@@ -354,10 +359,11 @@ pub fn rank(
             a.2.cmp(&b.2)
         } else {
             let quick = crate::measured_order(a.3.time, b.3.time, false);
+            let cost = crate::measured_order(a.3.spend, b.3.spend, false);
             let by = match strategy {
-                Strategy::Balanced | Strategy::Smartest => same.then(room),
-                Strategy::Saver => room.then(same),
-                Strategy::Fastest => quick.then(same).then(room),
+                Strategy::Balanced | Strategy::Smartest => same.then(cost).then(room),
+                Strategy::Saver => cost.then(room).then(same),
+                Strategy::Fastest => quick.then(same).then(cost).then(room),
             };
             by.then(a.2.cmp(&b.2))
         };

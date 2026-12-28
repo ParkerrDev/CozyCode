@@ -35,7 +35,7 @@ fn messages(n: u32) -> String {
     }
 }
 
-/// What the context carried, P3 Code's addition to T3's row: T3 does not
+/// What the context carried, CozyCode's addition to T3's row: T3 does not
 /// say how much of the conversation a handoff shares.
 pub fn carried(t: &Transfer, to: &str) -> String {
     let amount = t.shared.map(|s| {
@@ -208,7 +208,7 @@ impl Studio {
     }
 
     /// T3 Code shows a pending handoff only toward a provider that can take
-    /// the send. In P3 Code that is one enabled in Settings.
+    /// the send. In CozyCode that is one enabled in Settings.
     pub fn shows_handoff(&self, t: &Transfer) -> bool {
         t.state != TransferState::Pending
             || self

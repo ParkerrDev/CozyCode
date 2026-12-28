@@ -1,4 +1,4 @@
-//! What BooCode knows about the system it runs on: Omarchy.
+//! What CozyCode knows about the system it runs on: Omarchy.
 //!
 //! Omarchy describes itself. `omarchy commands --json` lists every command it
 //! has (what it does, the arguments it takes, whether it needs sudo), so no
@@ -25,7 +25,7 @@ const PACKAGED_ROOT: &str = "/usr/share/omarchy";
 pub enum Error {
     #[error(
         "this does not look like Omarchy: there is no `omarchy` command under \
-         $OMARCHY_PATH or {PACKAGED_ROOT}. BooCode is built for Omarchy; the general \
+         $OMARCHY_PATH or {PACKAGED_ROOT}. CozyCode is built for Omarchy; the general \
          tools (sudo_run, run_with_password) still work."
     )]
     NotOmarchy,
@@ -309,7 +309,7 @@ pub fn protected_package(name: &str) -> Option<&'static str> {
         ("networkmanager", "it is the network"),
         (
             "gnome-keyring",
-            "it is the login keyring, where BooCode's own credential lives",
+            "it is the login keyring, where CozyCode's own credential lives",
         ),
     ];
     if let Some((_, why)) = EXACT.iter().find(|(package, _)| *package == name) {
@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(
             Error::NotOmarchy.to_string(),
             "this does not look like Omarchy: there is no `omarchy` command under \
-             $OMARCHY_PATH or /usr/share/omarchy. BooCode is built for Omarchy; the general \
+             $OMARCHY_PATH or /usr/share/omarchy. CozyCode is built for Omarchy; the general \
              tools (sudo_run, run_with_password) still work."
         );
         assert!(parse_catalog(b"not json")

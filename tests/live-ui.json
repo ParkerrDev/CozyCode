@@ -1,0 +1,11 @@
+{
+  "layout": {
+    "toolbar": ["side", "split"],
+    "tools": ["usage", "settings"],
+    "composer": ["prompts", "attach", "access"],
+    "message_gap": 9,
+    "color.accent": "#d6844c"
+  },
+  "visible": ["side", "settings", "pane-1/prompt"],
+  "hidden": ["details", "pulls", "issues", "pane-1/actions"]
+}

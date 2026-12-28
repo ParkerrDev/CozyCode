@@ -1,7 +1,7 @@
 //! Moving in: what other apps left on this machine, and one call that brings
 //! over exactly what the person picked. T3 Code can stay in use beside it,
 //! with its new threads arriving here, or it is closed and emptied. `reset`
-//! puts `BooCode` back to a first start and `undo` brings that back.
+//! puts `CozyCode` back to a first start and `undo` brings that back.
 mod accounts;
 mod close;
 mod earlier;

@@ -32,10 +32,7 @@ pub fn arguments(place: Place, beside: Option<i64>) -> Vec<String> {
 
 /// The terminal app beside this one, or the one on PATH.
 fn program() -> Option<PathBuf> {
-    let here = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.canonicalize().ok());
-    let beside = here.map(|p| p.with_file_name(PROGRAM));
+    let beside = omarchycode::install_dir().ok().map(|p| p.join(PROGRAM));
     let path = std::env::var_os("PATH").unwrap_or_default();
     let listed = std::env::split_paths(&path).map(|dir| dir.join(PROGRAM));
     beside
@@ -83,9 +80,41 @@ fn script(folder: &Path, words: &[String]) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Only a script explicitly chosen by the person reaches this launcher.
+/// The directory is always a separate argument, including on macOS.
+pub(crate) fn project_command(
+    store: &Store,
+    root: &str,
+    command: &str,
+) -> omarchycode::Result<Command> {
+    let words = [
+        "sh",
+        "-c",
+        r#"cd "$1" || exit 1
+sh -c "$2"
+code=$?
+printf '\nExit %s. Press Enter to close.' "$code"
+read -r line
+exit "$code""#,
+        "cozycode",
+        root,
+        command,
+    ];
+    if cfg!(target_os = "macos") {
+        let args: Vec<_> = words.into_iter().map(str::to_owned).collect();
+        let path = script(&store.seats()?, &args)?;
+        let mut cmd = Command::new("open");
+        cmd.arg(path);
+        return Ok(cmd);
+    }
+    let mut cmd = Command::new("xdg-terminal-exec");
+    cmd.args(words);
+    Ok(cmd)
+}
+
 /// The program that opens a window, and what it is told.
 fn window(store: &Store, args: &[String]) -> Result<Vec<String>, String> {
-    let program = program().ok_or("The terminal app is missing. Install BooCode again.")?;
+    let program = program().ok_or("The terminal app is missing. Install CozyCode again.")?;
     let mut words = words(&program, args)?;
     if cfg!(target_os = "macos") {
         let folder = store.seats().map_err(|e| e.to_string())?;
@@ -136,7 +165,7 @@ fn arrives(store: &Store, place: Place, child: &mut Child) -> Result<(), String>
         }
         std::thread::sleep(STEP);
     }
-    Err("The terminal did not start BooCode.".into())
+    Err("The terminal did not start CozyCode.".into())
 }
 
 /// Opens the window. Once this says it is there, it has what was handed over.
@@ -166,6 +195,26 @@ pub fn open(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_project_script_runs_in_the_selected_folder_and_preserves_exit_status() -> anyhow::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let root = dir.path().join("a folder with 'quotes' and $variables");
+        std::fs::create_dir(&root)?;
+        let path = root.to_string_lossy();
+        let cmd = project_command(&store, &path, "printf 'ok' > result && exit 7")?;
+        let mut args = cmd.get_args();
+        let program = args
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("Missing shell"))?;
+        let answer = Command::new(program).args(args).output()?;
+        assert_eq!(answer.status.code(), Some(7));
+        assert_eq!(std::fs::read_to_string(root.join("result"))?, "ok");
+        Ok(())
+    }
 
     #[test]
     fn the_command_line_is_the_one_the_terminal_app_reads() {

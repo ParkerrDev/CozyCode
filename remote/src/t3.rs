@@ -39,6 +39,10 @@ pub enum T3Link {
 pub struct Round {
     /// Messages that came from T3 Code.
     pub brought: usize,
+    /// A thread or title changed, possibly without a new message.
+    pub changed: bool,
+    /// Wait for an unfinished turn or a failed import before checking again.
+    pub retry: bool,
     /// Threads that went there.
     pub sent: usize,
     /// Something is left to do, whether or not anything changes.
@@ -100,9 +104,19 @@ fn plain(fault: Fault) -> anyhow::Error {
 /// # Errors
 /// Reports a workspace or a T3 Code database that cannot be read.
 pub fn both_ways(store: &Store, home: &Path, at_once: bool) -> Result<Round> {
-    let brought = store.catch_up(home)?.messages;
+    let brought = store.catch_up(home)?;
     let mut round = one_way(store, home, at_once)?;
-    round.brought = brought;
+    round.brought = brought.messages;
+    round.changed = brought.changed;
+    round.retry = brought.waiting || brought.skipped > 0;
+    if brought.skipped > 0 && round.problem.is_none() {
+        let noun = if brought.skipped == 1 {
+            "thread"
+        } else {
+            "threads"
+        };
+        round.problem = Some(format!("Retrying {} T3 Code {noun}.", brought.skipped));
+    }
     if round.link == T3Link::Linked && store.following()?.active {
         round.later = store.t3_waiting(false)?.1;
     }
@@ -172,14 +186,35 @@ fn one_way(store: &Store, home: &Path, at_once: bool) -> Result<Round> {
     Ok(round)
 }
 
+/// T3 can answer on its new port before it publishes the address. Retry
+/// discovery and the handshake only, before sending any project or thread.
+async fn connect(home: &Path, link: &Link) -> Result<T3, Fault> {
+    let began = Instant::now();
+    for delay in [0, 50, 100, 200, 400] {
+        if delay > 0 {
+            if began.elapsed() >= Duration::from_secs(1) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+        }
+        let Some(server) = Server::find(home)? else {
+            continue;
+        };
+        match T3::open(&server, link).await {
+            Err(Fault::Closed) => (),
+            result => return result,
+        }
+    }
+    Err(Fault::Closed)
+}
+
 async fn send(
     store: &Store,
     home: &Path,
     (link, at_once): (&Link, bool),
     round: &mut Round,
 ) -> Result<(), Fault> {
-    let server = Server::find(home)?.ok_or(Fault::Closed)?;
-    let mut t3 = T3::open(&server, link).await?;
+    let mut t3 = connect(home, link).await?;
     let mut tried = BTreeSet::new();
     while tried.len() < ONCE {
         let Some(parcel) = store

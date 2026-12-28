@@ -96,6 +96,7 @@ fn told(heard: &Heard<'_>) -> Option<Told> {
             });
         }
         Heard::Text(words) => Update::Text((*words).to_owned()),
+        Heard::NextMessage => Update::NextMessage,
         Heard::Note(words) => Update::Note((*words).to_owned()),
         Heard::Tool(number, name, done) => {
             let state = if *done {
@@ -442,8 +443,8 @@ impl App {
                 };
                 let same = offer.providers.iter().find(|p| Some(*p) == wanted.as_ref());
                 let provider = same.or(offer.providers.first()).cloned();
-                let provider =
-                    provider.context("It has no agent to start with. Add one in BooCode there.")?;
+                let provider = provider
+                    .context("It has no agent to start with. Add one in CozyCode there.")?;
                 let rows = offer.places.into_iter().map(|place| {
                     let name = if place.loose {
                         "No project"

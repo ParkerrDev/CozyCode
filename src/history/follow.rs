@@ -3,7 +3,7 @@
 //! last look. A thread that went on here is left alone from then on, unless
 //! T3 Code has a copy of it from here: then both sides may go on with it.
 use super::{
-    ImportReport, Own, archive, copies, import_thread, only_own, pending, preferences, projects,
+    ImportReport, Own, archive, copies, import_thread, only_own, pending, preferences, project,
     turns,
 };
 use crate::{Result, Store};
@@ -16,7 +16,6 @@ pub struct Follow {
     pub active: bool,
     /// The providers in T3 Code whose threads stay there.
     pub without: Vec<String>,
-    since: String,
 }
 
 /// What one look brought.
@@ -24,14 +23,18 @@ pub struct Follow {
 pub struct Followed {
     /// Messages that were not here yet.
     pub messages: usize,
-    /// Threads that could not be read. They are tried again once they change.
+    /// Threads that could not be read.
     pub skipped: usize,
+    /// Check again after local work finishes even if T3 has not written anything.
+    pub waiting: bool,
+    /// Refresh the sidebar for new threads and titles even without new messages.
+    pub changed: bool,
 }
 
 struct Changed {
     key: String,
     title: String,
-    updated: String,
+    stamp: String,
 }
 
 impl Store {
@@ -40,32 +43,27 @@ impl Store {
     pub fn following(&self) -> Result<Follow> {
         let row = self
             .db()?
-            .query_row(
-                "SELECT active,since,without FROM t3_follow WHERE id=1",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?)),
-            )
+            .query_row("SELECT active,without FROM t3_follow WHERE id=1", [], |r| {
+                Ok((r.get(0)?, r.get::<_, String>(1)?))
+            })
             .optional()?;
-        let Some((active, since, without)) = row else {
+        let Some((active, without)) = row else {
             return Ok(Follow::default());
         };
         Ok(Follow {
             active,
             without: serde_json::from_str(&without)?,
-            since,
         })
     }
 
-    /// Follow T3 Code from now on, or stop. The first look after a change of
-    /// what is left out goes through everything.
+    /// Follow T3 Code from now on, or stop.
     /// # Errors
     /// Returns storage errors.
     pub fn follow(&self, active: bool, without: &[String]) -> Result<()> {
         let without = serde_json::to_string(without)?;
         self.change(
             "INSERT INTO t3_follow(id,active,without) VALUES(1,?1,?2)
-             ON CONFLICT(id) DO UPDATE SET active=?1,without=?2,
-              since=CASE WHEN without=?2 THEN since ELSE '' END",
+             ON CONFLICT(id) DO UPDATE SET active=?1,without=?2",
             params![active, without],
         )
         .map(drop)
@@ -110,33 +108,18 @@ impl Store {
             return Ok(Followed::default());
         }
         let own = Own {
-            without: follow.without.clone(),
+            without: follow.without,
             gone: self.gone()?,
-            since: Some(follow.since.clone()),
             shared: copies::shared(&self.db()?)?,
         };
         only_own(&read, &own)?;
-        let changed = changed(&read)?;
-        let Some(last) = changed.last() else {
-            return Ok(Followed::default());
-        };
-        // Nothing but the newest from the last look, seen again.
-        if changed.len() == 1 && last.updated == follow.since {
+        let changes = changed(&read, &self.db()?)?;
+        if changes.is_empty() {
             return Ok(Followed::default());
         }
-        let config = preferences::Config::read(&path, self.configured()?)?;
+        let config = preferences::Config::for_sync(&path, self.configured()?)?;
         let files = archive::Files::open(&path, true)?;
-        self.write(|db| {
-            copies::hide(&read, db)?;
-            projects(&read, db, true)?;
-            let (done, since) = bring(&read, db, (&config, &files), &changed)?;
-            pending::sessions(&read, db)?;
-            db.execute(
-                "UPDATE t3_follow SET since=? WHERE id=1 AND active AND since=?",
-                [&since, &follow.since],
-            )?;
-            Ok(done)
-        })
+        self.write(|db| bring(&read, db, (&config, &files), &changes))
     }
 }
 
@@ -145,94 +128,125 @@ pub(super) fn database(home: &Path) -> PathBuf {
 }
 
 /// T3 Code's database, only to read.
-pub(super) fn open(path: &Path) -> Result<Connection> {
+pub(crate) fn open(path: &Path) -> Result<Connection> {
     let source = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     source.pragma_update(None, "trusted_schema", false)?;
     source.busy_timeout(std::time::Duration::from_secs(2))?;
     Ok(source)
 }
 
-/// The latest change there is.
-pub(super) fn newest(src: &Connection) -> Result<Option<String>> {
-    let table = "orchestration_v2_projection_threads";
-    if !src.column_exists(None, table, "updated_at")? {
-        return Ok(None);
+/// Match each thread independently. T3 imports can carry old timestamps and
+/// two turns can finish in the same millisecond.
+fn changed(src: &Connection, db: &Connection) -> Result<Vec<Changed>> {
+    if !src.column_exists(None, "orchestration_v2_projection_threads", "updated_at")? {
+        return Ok(Vec::new());
     }
-    let sql = format!("SELECT max(updated_at) FROM {table}");
-    Ok(src.query_row(&sql, [], |r| r.get(0))?)
+    let mut stmt = src.prepare(
+        "SELECT t.thread_id,t.title,json_array(t.updated_at,t.title,
+           (SELECT m.message_id FROM orchestration_v2_projection_messages m
+            WHERE m.thread_id=t.thread_id ORDER BY m.created_at DESC,m.message_id DESC LIMIT 1))
+         FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
+         WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY t.updated_at,t.thread_id LIMIT 100001",
+    )?;
+    let mut seen = db.prepare("SELECT EXISTS(SELECT 1 FROM t3_seen WHERE source=? AND stamp=?)")?;
+    let mut changes = Vec::new();
+    let mut rows = stmt.query([])?;
+    for n in 0..=100_000 {
+        let Some(row) = rows.next()? else { break };
+        crate::check(n < 100_000, "Too many T3 threads")?;
+        let key: String = row.get(0)?;
+        let stamp: String = row.get(2)?;
+        if !seen.query_row([&key, &stamp], |r| r.get::<_, bool>(0))? {
+            changes.push(Changed {
+                key,
+                title: row.get(1)?,
+                stamp,
+            });
+        }
+    }
+    Ok(changes)
 }
 
-/// Everything up to here was brought by an import.
-pub(super) fn reached(db: &Connection, since: &str) -> Result<()> {
-    db.execute(
-        "UPDATE t3_follow SET since=? WHERE id=1 AND active",
-        [since],
-    )?;
+fn remember(db: &Connection, change: &Changed, id: i64) -> Result<()> {
+    db.prepare_cached(
+        "INSERT INTO t3_seen(source,thread,stamp) VALUES(?,?,?)
+         ON CONFLICT(source) DO UPDATE SET thread=excluded.thread,stamp=excluded.stamp",
+    )?
+    .execute(params![change.key, id, change.stamp])?;
     Ok(())
 }
 
-/// The threads that changed, the oldest change first.
-fn changed(src: &Connection) -> Result<Vec<Changed>> {
-    let mut stmt = src.prepare(
-        "SELECT t.thread_id,t.title,t.updated_at FROM orchestration_v2_projection_threads t
-         JOIN projection_projects p USING(project_id)
-         WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY t.updated_at LIMIT 4096",
-    )?;
-    let rows = stmt.query_map([], |r| {
-        Ok(Changed {
-            key: r.get(0)?,
-            title: r.get(1)?,
-            updated: r.get(2)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+/// A full import may have skipped turns still streaming on the other side.
+pub(super) fn reached(src: &Connection, db: &Connection) -> Result<()> {
+    for change in changed(src, db)? {
+        if let Some(at) = copies::standing(db, &change.key)?
+            && !at.running
+            && !copies::busy(src, &change.key)?
+        {
+            remember(db, &change, at.thread)?;
+        }
+    }
+    Ok(())
 }
 
-/// Every change, each on its own. Returns also how far this look went: not
-/// past a thread that is at work here, which is read once it is done.
+fn wanted(db: &Connection, change: &Changed) -> Result<bool> {
+    Ok(db
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM t3_follow WHERE active)
+            AND NOT EXISTS(SELECT 1 FROM t3_gone WHERE source=?1)
+            AND NOT EXISTS(SELECT 1 FROM t3_seen WHERE source=?1 AND stamp=?2)
+            AND NOT EXISTS(SELECT 1 FROM t3_copies c WHERE c.there=?1
+                AND NOT EXISTS(SELECT 1 FROM threads WHERE id=c.thread))",
+        )?
+        .query_row([&change.key, &change.stamp], |row| row.get(0))?)
+}
+
+/// Keep a failed thread, its project and its provider references inside the
+/// same savepoint. Other threads can still make progress.
 fn bring(
     src: &Connection,
     db: &Connection,
     from: (&preferences::Config, &archive::Files),
-    changed: &[Changed],
-) -> Result<(Followed, String)> {
+    changes: &[Changed],
+) -> Result<Followed> {
     let mut done = Followed::default();
-    let mut since = String::new();
-    let mut held = false;
     let mut began = std::time::Instant::now();
-    for thread in changed {
+    for thread in changes {
         if began.elapsed() >= super::BREATH {
             crate::store::breathe(db)?;
             began = std::time::Instant::now();
         }
-        let at = copies::standing(db, &thread.key)?.unwrap_or_default();
-        let ours = at.local && !at.shared;
-        held = held || (at.running && !ours);
-        if !held {
-            since.clone_from(&thread.updated);
+        // A deletion or a second poll can commit while we read the other
+        // database or yield to another writer.
+        if !wanted(db, thread)? {
+            continue;
         }
-        if ours || at.running {
+        let at = copies::standing(db, &thread.key)?.unwrap_or_default();
+        if at.local && !at.shared {
+            remember(db, thread, at.thread)?;
+            continue;
+        }
+        if at.running || copies::busy(src, &thread.key)? {
+            done.waiting = true;
             continue;
         }
         db.execute_batch("SAVEPOINT one")?;
         let brought = if at.shared {
-            copies::take(src, db, from.1, (&thread.key, at.thread))
+            copies::take(src, db, from.1, (&thread.key, at.thread)).map(|n| (at.thread, n))
         } else {
             one(src, db, from, thread)
         };
-        if let Ok(messages) = brought {
+        if let Ok((id, messages)) = brought {
+            remember(db, thread, id)?;
             done.messages = done.messages.saturating_add(messages);
+            done.changed = true;
         } else {
             db.execute_batch("ROLLBACK TO one")?;
             done.skipped = done.skipped.saturating_add(1);
         }
         db.execute_batch("RELEASE one")?;
     }
-    if since.is_empty() {
-        // Everything new waits for the first one, so look from there again.
-        since = changed.first().map_or_default(|t| t.updated.clone());
-    }
-    Ok((done, since))
+    Ok(done)
 }
 
 fn one(
@@ -240,7 +254,7 @@ fn one(
     db: &Connection,
     (config, files): (&preferences::Config, &archive::Files),
     thread: &Changed,
-) -> Result<usize> {
+) -> Result<(i64, usize)> {
     let mut stmt = src.prepare_cached(
         "SELECT t.thread_id,t.project_id,t.title,t.default_provider,p.title,p.workspace_root,
           json_extract(t.payload_json,'$.worktreePath'),json_extract(t.payload_json,'$.modelSelection')
@@ -248,9 +262,13 @@ fn one(
          WHERE t.thread_id=?",
     )?;
     let mut rows = stmt.query([&thread.key])?;
-    let Some(row) = rows.next()? else {
-        return Ok(0);
-    };
+    let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+    project(
+        db,
+        &row.get::<_, String>(1)?,
+        &row.get::<_, String>(4)?,
+        &row.get::<_, String>(5)?,
+    )?;
     let adapter: String = row.get(3)?;
     let names = (
         thread.key.as_str(),
@@ -264,7 +282,8 @@ fn one(
     entitle(db, (&thread.key, id), &thread.title)?;
     let mut report = ImportReport::default();
     turns::thread(src, db, (&thread.key, id, false), files, &mut report)?;
-    Ok(report.imported)
+    pending::sessions(src, db, Some(&thread.key))?;
+    Ok((id, report.imported))
 }
 
 /// Follow a new title, unless the person gave the thread another one here.

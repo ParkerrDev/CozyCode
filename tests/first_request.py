@@ -1,4 +1,4 @@
-"""Record the first request's context and the turn's reported usage per reply and switch Codex and Claude between their own and P3 Code's lean launch."""
+"""Record the first request's context and the turn's reported usage per reply and switch Codex and Claude between their own and CozyCode's lean launch."""
 import json
 from pathlib import Path
 import sqlite3
@@ -20,7 +20,12 @@ def usage(n):
          tokenUsage=dict(last=last, total=last, modelContextWindow=400000)))
 
 assert sys.argv[1] == "app-server"
-assert all(a == "-c" or a.startswith(("mcp_servers.boocode.", "hooks.", "features.hooks=")) for a in sys.argv[2:])
+tools = ("elevate", "keep", "cozycode-sudo", "cozycode-passwords", "boocode-sudo", "boocode-passwords")
+disabled = "skills.config=[" + ",".join('{name="' + name + '",enabled=false}' for name in tools) + "]"
+settings = sys.argv[3::2]
+assert sys.argv[2::2] == ["-c"] * len(settings)
+assert all(a == disabled or a.startswith(("mcp_servers.cozycode.", "hooks.", "features.hooks="))
+           for a in settings)
 for line in sys.stdin:
     request = json.loads(line)
     if request["method"] == "initialized":
@@ -100,7 +105,7 @@ def exercise(root, app):
     starts = [json.loads(line) for line in (root / "codex-starts").read_text().splitlines()]
     # Codex's own launch keeps its settings; it is only asked for its to-do list.
     assert starts[0] == {"tools.update_plan.enabled": True}, starts
-    assert list(starts[1]["mcp_servers"]) == ["boocode"] and starts[1]["features.plugins"] is False, starts
+    assert list(starts[1]["mcp_servers"]) == ["cozycode"] and starts[1]["features.plugins"] is False, starts
     args = [json.loads(line) for line in (root / "claude-args").read_text().splitlines()]
     assert "--strict-mcp-config" not in args[0] and "--disable-slash-commands" not in args[0], args
     assert "--strict-mcp-config" in args[1] and "--disable-slash-commands" in args[1], args

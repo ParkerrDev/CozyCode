@@ -68,7 +68,9 @@ fn chosen(edit: &rune::TextEdit) -> Option<Range<usize>> {
     let (start, end) = edit.range();
     let all = edit.text.get(start..end)?;
     let inner = all.trim();
-    inner.split_whitespace().nth(1)?;
+    if inner.is_empty() {
+        return None;
+    }
     let skipped = all.len().checked_sub(all.trim_start().len())?;
     let start = start.checked_add(skipped)?;
     Some(start..start.checked_add(inner.len())?)
@@ -76,21 +78,21 @@ fn chosen(edit: &rune::TextEdit) -> Option<Range<usize>> {
 
 impl Studio {
     /// Whether a part of the prompt in use is selected.
-    pub fn part_chosen(&self) -> bool {
+    fn part_chosen(&self) -> bool {
         chosen(&self.active.draft).is_some()
     }
 
-    /// Refines the selected part. False when nothing is selected.
-    pub(super) fn refine_part(&mut self, tx: &mut Tx) -> bool {
+    /// Refines the selected part.
+    pub(super) fn refine_part(&mut self, tx: &mut Tx) {
         if self.refine.inline.busy() {
-            return true;
+            return;
         }
         let Some(range) = chosen(&self.active.draft) else {
-            return false;
+            return;
         };
         let draft = &self.active.draft;
         let Some(here) = draft.text.get(range.clone()).map(str::to_owned) else {
-            return false;
+            return;
         };
         let stop = Arc::new(AtomicBool::new(false));
         let aware = self.data.switch(Switch::RefineThread) != 0;
@@ -134,7 +136,6 @@ impl Studio {
                 tx.animated();
             },
         );
-        true
     }
 
     /// Puts other words where the part stands. What was there is remembered.
@@ -268,7 +269,7 @@ impl Studio {
                     "refine-part",
                     "Try again",
                     Icon::Refresh,
-                    Input::Open,
+                    Input::Selection,
                 )),
             Some(p) if p.before.is_some() => bar
                 .child(named(
@@ -277,8 +278,16 @@ impl Studio {
                     Icon::UndoEdit,
                     Input::UndoPart,
                 ))
-                .child(named("refine-part-again", "Again", Icon::Wand, Input::Open)),
-            _ => bar.child(named("refine-part-go", "Refine", Icon::Wand, Input::Open)),
+                .child(named(
+                    "refine-part-again",
+                    "Again",
+                    Icon::Wand,
+                    Input::Selection,
+                )),
+            _ => bar.child(
+                named("refine-part-go", "Refine", Icon::Wand, Input::Selection)
+                    .help(self.keys.hint("Refine selection", "refine")),
+            ),
         }
     }
 }

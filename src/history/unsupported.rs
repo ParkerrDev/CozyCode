@@ -1,4 +1,4 @@
-//! T3 state without a P3 Code equivalent. Thread and project fields are kept
+//! T3 state without a CozyCode equivalent. Thread and project fields are kept
 //! as data with credentials left out, and every key is counted so that what
 //! still needs T3 stays visible instead of being dropped.
 use crate::{Error, Result, Store, check};
@@ -154,7 +154,7 @@ pub(super) fn import(src: &Connection, db: &Connection) -> Result<usize> {
 }
 
 impl Store {
-    /// List T3 settings and fields that P3 Code keeps only as data.
+    /// List T3 settings and fields that CozyCode keeps only as data.
     /// # Errors
     /// Reports storage failures.
     pub fn t3_unsupported(&self) -> Result<Vec<Unsupported>> {

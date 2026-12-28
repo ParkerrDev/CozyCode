@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 pub struct Display {
     pub recent: bool,
     pub compact: bool,
+    pub checkout_folded: bool,
     /// The panel right of the conversation.
     pub side: crate::side::Beside,
     /// Shows tokens, speed and compactions under each reply.
@@ -350,7 +351,7 @@ impl Studio {
         match self.display.wide {
             Width::Full => 10000.,
             Width::Reading if self.options.now.wide => 1152.,
-            Width::Reading => 736.,
+            Width::Reading => self.live.size("reading_width"),
         }
     }
 }

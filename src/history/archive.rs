@@ -29,6 +29,9 @@ pub struct Attachment {
     pub mime: String,
     pub bytes: i64,
     pub available: bool,
+    /// What names it inside the message.
+    #[serde(skip)]
+    pub reference: String,
 }
 
 pub(super) struct Files(HashMap<String, PathBuf>);
@@ -222,7 +225,7 @@ impl Store {
 
     pub(crate) fn stored_files(db: &Connection, message: i64) -> Result<Vec<Attachment>> {
         let mut stmt = db.prepare_cached(
-            "SELECT id,name,mime,bytes,content IS NOT NULL FROM attachments WHERE message=? ORDER BY id LIMIT ?",
+            "SELECT id,name,mime,bytes,content IS NOT NULL,source FROM attachments WHERE message=? ORDER BY id LIMIT ?",
         )?;
         Ok(stmt
             .query_map(params![message, MAX_FILES], |r| {
@@ -233,23 +236,34 @@ impl Store {
                     mime: r.get(2)?,
                     bytes: r.get(3)?,
                     available: r.get(4)?,
+                    reference: r
+                        .get::<_, String>(5)?
+                        .trim_start_matches("tasto:")
+                        .to_owned(),
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// What one stored attachment holds.
+    /// # Errors
+    /// Requires archived bytes.
+    pub fn attachment_content(&self, id: i64) -> Result<Vec<u8>> {
+        let data: Option<Vec<u8>> =
+            self.db()?
+                .query_row("SELECT content FROM attachments WHERE id=?", [id], |row| {
+                    row.get(0)
+                })?;
+        data.ok_or_else(|| {
+            Error::Invalid("File unavailable. Import with --archive to include files".into())
+        })
     }
 
     /// Export one stored attachment without overwriting any existing file.
     /// # Errors
     /// Requires archived bytes and a writable new destination.
     pub fn export_attachment(&self, id: i64, path: &Path) -> Result<()> {
-        let data: Option<Vec<u8>> =
-            self.db()?
-                .query_row("SELECT content FROM attachments WHERE id=?", [id], |row| {
-                    row.get(0)
-                })?;
-        let data = data.ok_or_else(|| {
-            Error::Invalid("File unavailable. Import with --archive to include files".into())
-        })?;
+        let data = self.attachment_content(id)?;
         let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
         file.write_all(&data)?;
         file.as_file().sync_all()?;

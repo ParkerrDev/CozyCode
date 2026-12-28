@@ -73,6 +73,7 @@ impl Studio {
                 self.accounts.limits.open = open;
             }
             Input::Refresh => {
+                self.poll_peer_limits(tx, true);
                 self.accounts.next_usage = None;
                 self.refresh_limits(tx);
                 self.refresh();
@@ -111,7 +112,7 @@ impl Studio {
             .pb(12.)
             .gap(18.);
         let groups = self.usage_groups();
-        if groups.is_empty() {
+        if groups.is_empty() && self.devices.computers.list.is_empty() {
             list = list.child(
                 text("No provider on this device reports subscription limits.")
                     .font(BODY)
@@ -119,9 +120,7 @@ impl Studio {
                     .wrap(),
             );
         }
-        for group in groups.iter().take(16) {
-            list = list.child(self.usage_section(group, now));
-        }
+        let list = self.limit_sections(list, &groups, |g| self.usage_section(g, now));
         Some(
             self.attach(
                 c.popover(col().key("usage-popup").w(WIDTH).max_h(HEIGHT))
@@ -129,6 +128,7 @@ impl Studio {
                     .label("Usage")
                     .modal_tx(true, |s: &mut Self, _| s.accounts.limits.open = false)
                     .child(self.usage_head())
+                    .children(self.reset_status().map(|line| line.px(12.).pb(8.)))
                     .child(list)
                     .child(el().h(1.).w_full().fill(c.line.alpha(0.6)))
                     .child(self.usage_foot()),
@@ -213,7 +213,6 @@ impl Studio {
                     .shrink(),
             )
             .child(el().grow(1.));
-        head = head.children(self.reset_head(group));
         if let Some(command) = group.command {
             head = head.child(
                 small(
@@ -230,45 +229,12 @@ impl Studio {
         head
     }
 
-    /// The resets a provider has. Only Claude Code can use its own, so there
-    /// the same words lead to it, or an icon that asks it for one.
-    fn reset_head(&self, group: &Group) -> Option<El> {
-        let c = self.data.colors;
-        let credits = group.credits();
-        let ready = |a: &&UsageAccount| a.credits.unwrap_or_default() > 0;
-        let mut on = group.accounts.iter().filter(|a| a.enabled);
-        let claude = on.clone().find(ready).or_else(|| on.next());
-        let claude = claude.filter(|_| group.command == Some("claude"));
-        let open = claude.map(|a| act(Input::Claude(a.name.clone())));
-        if credits == 0 {
-            let label = "Check for a usage reset";
-            let icon = small("claude-resets", label, Icon::Ticket, c, open?);
-            return Some(icon.w(24.).h(24.));
-        }
-        let words = if credits == 1 {
-            "Usage reset available"
-        } else {
-            "Usage resets available"
-        };
-        let line = match open {
-            Some(open) => button("claude-resets", "Use it in Claude Code", c, open)
-                .help("Use it in Claude Code")
-                .h(24.)
-                .px(4.),
-            None => row().center_y(),
-        };
-        Some(
-            line.gap(8.)
-                .child(text(words).font(CAPTION).color(c.text))
-                .child(ticket(c, credits)),
-        )
-    }
-
     fn usage_section(&self, group: &Group, now: i64) -> El {
         let mut section = col()
             .key(format!("usage-section-{}", group.title))
             .gap(10.)
-            .child(self.provider_head(group));
+            .child(self.provider_head(group))
+            .children(self.reset_rows(group, now));
         for pool in pools(&group.accounts).iter().take(8) {
             section = section.child(self.window_card(pool, now));
         }
@@ -329,7 +295,7 @@ impl Studio {
                 );
             }
         }
-        card.child(legend).children(self.reset_status(pool))
+        card.child(legend)
     }
 
     fn pool_gain(&self, pool: &Pool<'_>) -> Option<El> {
@@ -491,10 +457,13 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let mut rt = window(&dir)?;
         click(&mut rt, "providers")?;
+        assert!(rt.find("limits-reset-Studio").is_some());
+        assert!(rt.find("limits-reset-Travel").is_some());
         click(&mut rt, "usage-5h-Studio")?;
-        assert!(rt.find("limits-use-reset").is_none());
+        assert!(rt.find("limits-account").is_some());
+        click(&mut rt, "usage-5h-Studio")?;
         click(&mut rt, "usage-5h-Travel")?;
-        assert!(rt.find("limits-use-reset").is_some());
+        assert!(rt.find("limits-account").is_some());
         Ok(())
     }
 }

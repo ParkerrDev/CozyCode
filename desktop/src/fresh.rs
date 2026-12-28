@@ -130,7 +130,7 @@ impl Studio {
                 sum(earlier)
             )
         } else {
-            "BooCode restarts on its welcome page. Threads, accounts, settings and paired devices move to backups. Settings can bring them back.".to_owned()
+            "CozyCode restarts on its welcome page. Threads, accounts, settings and paired devices move to backups. Settings can bring them back.".to_owned()
         };
         col()
             .gap(20.)

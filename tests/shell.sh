@@ -7,26 +7,23 @@ export HOME="$scratch" XDG_STATE_HOME="$scratch/state"
 unset TASTO_HOME PBRAINCODE_HOME
 export OMARCHYCODE_HOME="$scratch/local"
 mkdir -p "$scratch/.local/bin" "$XDG_STATE_HOME/omarchy/current/theme"
-for name in boocode p3code tasto pbraincode omarchycode; do
+for name in cozycode boocode p3code tasto pbraincode omarchycode; do
   ln -s "$(realpath "$1")" "$scratch/.local/bin/$name"
 done
-app="$scratch/.local/bin/tasto"
-for name in boocode p3code tasto pbraincode omarchycode; do
-  "$scratch/.local/bin/$name" help | grep -Fx 'BooCode'
+app="$scratch/.local/bin/cozycode"
+"$app" tui --help | grep -Fx "Usage: cozycode tui [THREAD|LINK...]"
+for name in cozycode boocode p3code tasto pbraincode omarchycode; do
+  "$scratch/.local/bin/$name" help | grep -Fx 'CozyCode'
 done
 theme="$XDG_STATE_HOME/omarchy/current/theme/colors.toml"
 printf 'accent = "#a4c166"\n' > "$theme"
 omarchy/theme-icon
 icon="$HOME/.local/share/icons/hicolor/scalable/apps/omarchycode.svg"
-grep -q '#a4c166' "$icon"
+cmp assets/icon.svg "$icon"
 printf 'accent = "#fa7405"\n' > "$theme"
 omarchy/theme-icon
-grep -q '#fa7405' "$icon"
-grep -q 'fill-rule="evenodd"' "$icon"
-grep -q 'fill="white"' assets/icon.svg
-printf 'accent = "#ffffff"\n' > "$theme"
-omarchy/theme-icon
-grep -q 'fill="#ffffff"' "$icon"
+cmp assets/icon.svg "$icon"
+"$app" icon | cmp assets/icon.svg -
 python3 -B tests/crash_route.py "$app"
 echo '{"schema_version":1,"id":"probe","params":{},"action":"activity"}' | openair/adapter/activity | jq -e '.ok and .result == {"running":0,"threads":0}' >/dev/null
 python3 tests/openair_launch.py "$app"

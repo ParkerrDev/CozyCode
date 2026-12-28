@@ -186,9 +186,9 @@ impl Store {
         let thread = request.thread;
         let rows = db.execute(
             "INSERT INTO count_evidence(message,prompt,root,provider)
-             SELECT ?1,id,?2,?3 FROM messages WHERE thread=?4 AND role='user' AND body=?5
-             AND id=(SELECT max(id) FROM messages WHERE thread=?4 AND role='user')
-             AND NOT EXISTS(SELECT 1 FROM message_citations WHERE message=messages.id)",
+             SELECT ?1,id,?2,?3 FROM current_messages WHERE thread=?4 AND role='user' AND body=?5
+             AND id=(SELECT max(id) FROM current_messages WHERE thread=?4 AND role='user')
+             AND NOT EXISTS(SELECT 1 FROM message_citations WHERE message=current_messages.id)",
             params![
                 message,
                 request.roots.first(),
@@ -231,7 +231,7 @@ impl Store {
         let row: Option<(String, String)> = db
             .query_row(
                 "SELECT q.body,a.body FROM count_reviews c JOIN count_evidence e USING(message)
-             JOIN messages a ON a.id=c.message JOIN messages q ON q.id=e.prompt
+             JOIN current_messages a ON a.id=c.message JOIN current_messages q ON q.id=e.prompt
              WHERE c.thread=?1 AND c.message=?2 AND c.route=?3 AND e.request IS NULL
              AND e.root=?4 AND e.provider=?5 AND q.thread=?1 AND a.thread=?1
              AND a.role='assistant' AND q.role='user'

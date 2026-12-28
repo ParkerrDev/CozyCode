@@ -1,11 +1,11 @@
 ---
-name: elevate
+name: cozycode-sudo
 description: "Privileged work on macOS without ever seeing the user's password: installing and removing Homebrew formulae and casks (as the user, since Homebrew rarely needs root), writing root-owned files under /etc, /Library and /usr/local (LaunchDaemons, sudoers drop-ins, hosts, pf rules), any other command as root (launchctl, pfctl, diskutil, dscacheutil, softwareupdate), and tools that prompt for a password themselves (ssh, scp, su, gpg, restic). Use this whenever a command fails with \"permission denied\", \"Operation not permitted\", \"must be run as root\", \"sudo: a terminal is required to read the password\", \"no tty present\", or hangs waiting on a password prompt; whenever a task changes the system rather than the user's own files; and when the user's password may have been exposed and needs to be revoked or scrubbed from history."
 ---
 
 # Root access: privileged work on macOS without holding the password
 
-The user's password is in their login Keychain. BooCode types it
+The user's password is in their login Keychain. CozyCode types it
 into the terminal of whatever asks for it, on your behalf. **You never receive
 it, and you must never ask for it.**
 
@@ -33,7 +33,7 @@ Never do any of these instead:
   administrator privileges through `osascript` (`do shell script ... with
   administrator privileges`). That puts a password dialog in front of the
   user for a command they have not seen.
-- Run the broker yourself from a shell (`boocode sudo run`, or `boocode sudo mcp` with a
+- Run the broker yourself from a shell (`cozycode sudo run`, or `cozycode sudo mcp` with a
   request piped in). That is the same work without the user being asked, and
   it is refused.
 - Try to read the credential out of the Keychain (`security
@@ -184,11 +184,11 @@ Act first, explain second.
    permission; revoking is always safe.
 2. Tell the user, plainly, that they need to **change the password**. Deleting
    the stored copy does not undo the exposure.
-3. Offer to scrub the session history: `{{ELEVATE_BIN}} scrub-transcript --all`.
+3. Offer to scrub the session history: `{{COZYCODE_SUDO}} scrub-transcript --all`.
    Transcripts are replayed on `--resume`, so a password left there comes back.
 
 Signs it has happened: a tool result containing `[ELEVATE:REDACTED`, a
-`systemMessage` from BooCode saying it removed something, or a command that
+`systemMessage` from CozyCode saying it removed something, or a command that
 prints back a password it was given.
 
 ## When the broker refuses
@@ -208,15 +208,15 @@ Refusals are deliberate, and the message explains which rule applied.
 - **"refused by your deny list"**: the user chose this. Tell them which rule
   matched and how to change it, then stop.
 - **"policy is `strict`"**: only allow-listed commands run. Suggest the exact
-  `boocode sudo policy allow --add <cmd>` line and let them run it. (`brew` and
+  `cozycode sudo policy allow --add <cmd>` line and let them run it. (`brew` and
   `root_file` are the words to allow for the narrow tools.)
 - **"no credential found"**: setup has not been done, or the Keychain is
-  locked. Ask them to run `{{ELEVATE_BIN}} setup`.
+  locked. Ask them to run `{{COZYCODE_SUDO}} setup`.
 
 If authentication fails, the stored password is wrong. **Do not retry**: macOS
 slows and then locks an account after a few failures, and the broker itself
 stops answering after the first rejection. Ask the user to run
-`{{ELEVATE_BIN}} setup` again.
+`{{COZYCODE_SUDO}} setup` again.
 
 ### "PASSWORD WITHHELD"
 
@@ -230,16 +230,16 @@ try to make the prompt look more convincing, do not wrap the command
 differently, and never construct a command that reads a password itself: that
 is exactly the pattern this refuses. If a legitimate tool is missing from the
 list, tell the user the program's name and that they can allow it with
-`{{ELEVATE_BIN}} policy program --add <name>` from their own terminal.
+`{{COZYCODE_SUDO}} policy program --add <name>` from their own terminal.
 
 ## Commands the user runs themselves
 
 | | |
 |---|---|
-| `{{ELEVATE_BIN}} setup` | Store or replace the password |
-| `{{ELEVATE_BIN}} status` | What is configured |
-| `{{ELEVATE_BIN}} doctor` | Security posture, including what it does not protect against |
-| `{{ELEVATE_BIN}} audit -n 50` | Everything that ran, with reasons |
-| `{{ELEVATE_BIN}} revoke` | Destroy the stored credential |
-| `{{ELEVATE_BIN}} scrub-transcript --all` | Remove the password from session history |
-| `{{ELEVATE_BIN}} policy confirm off` | Stop asking for approval on every call |
+| `{{COZYCODE_SUDO}} setup` | Store or replace the password |
+| `{{COZYCODE_SUDO}} status` | What is configured |
+| `{{COZYCODE_SUDO}} doctor` | Security posture, including what it does not protect against |
+| `{{COZYCODE_SUDO}} audit -n 50` | Everything that ran, with reasons |
+| `{{COZYCODE_SUDO}} revoke` | Destroy the stored credential |
+| `{{COZYCODE_SUDO}} scrub-transcript --all` | Remove the password from session history |
+| `{{COZYCODE_SUDO}} policy confirm off` | Stop asking for approval on every call |

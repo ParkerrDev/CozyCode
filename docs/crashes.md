@@ -1,10 +1,10 @@
 # Repair a crash
 
-Click **Click to diagnose with AI** on Omarchy's crash notification. P3 Code
+Click **Click to diagnose with AI** on Omarchy's crash notification. CozyCode
 opens with the prompt Omarchy gives OpenCode or Claude Code already in the
 composer, word for word, followed by the `coredumpctl info` logs and stack
 trace. Nothing appears in between and nothing is sent until you press send.
-Existing panes keep their drafts. From a terminal, `p3code diagnose PID`
+Existing panes keep their drafts. From a terminal, `cozycode diagnose PID`
 does the same; it takes the same optional process, binary and signal
 arguments as `omarchy-agent-crash`.
 
@@ -19,14 +19,14 @@ service override set by `bin/activate` puts it on the crash watcher's PATH.
 The adapter keeps the original notification and changes its diagnosis
 action. Only crashes announced by that watcher arrive automatically. The
 watcher's mute list, deduplication, OOM filtering and configured agent still
-apply. It saves a local report, then the click runs `p3code diagnose` with
+apply. It saves a local report, then the click runs `cozycode diagnose` with
 the PID, process, binary and signal the watcher recorded. If saving the
 report fails, the click still opens the draft.
 
 ### Activation and recovery
 
 On a stock Omarchy install, Super+Ctrl+Shift+A opens `omarchy-agent --pick`.
-`bin/activate` adds the P3 Code include to the user's `bindings.lua`, enables
+`bin/activate` adds the CozyCode include to the user's `bindings.lua`, enables
 the bar widget if needed and installs the watcher drop-in. It records which
 parts it added in `~/.local/share/omarchycode/activation-state`. A second
 activation keeps that record. On a failed service restart or Hyprland
@@ -43,7 +43,7 @@ ownership. It leaves ambiguous settings in place.
 Run the [activation checks](../tests/activation.py) with
 `python3 -B tests/activation.py`. They use disposable homes and stand-ins
 for shell and service commands. To [test notification routing](../tests/crash_route.py),
-run `python3 -B tests/crash_route.py ~/.local/bin/p3code`. The
+run `python3 -B tests/crash_route.py ~/.local/bin/cozycode`. The
 [recorded results](activation-checks.json) also cover an earlier run on the
 installed desktop with two simulated reports on a private agent desk.
 

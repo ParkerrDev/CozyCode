@@ -42,7 +42,7 @@ fn word(text: &str) -> (&str, &str) {
 fn starter(parent: &str) -> String {
     match parent {
         "t3code" => "T3 Code",
-        "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode" => "BooCode",
+        "cozycode" | "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode" => "CozyCode",
         "bash" | "zsh" | "fish" | "sh" => "terminal",
         other => other,
     }

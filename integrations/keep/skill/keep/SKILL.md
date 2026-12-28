@@ -1,9 +1,11 @@
 ---
 name: keep
-description: "The person's persistent password manager for agents (the keep MCP server): saved API keys, tokens, passwords and passphrases used by name without ever seeing them. Use whenever a task needs a credential: an API key or token for a command or script (GITHUB_TOKEN, OPENAI_API_KEY, a database URL), a password or passphrase a command prompts for (ssh, gpg, psql, mysql, restic, openssl), a site login to fill in agent-browser, a new password for a sign-up, or making a T3 Code request_secret value permanent. Also when the person asks what secrets are saved, wants one named, described, noted or removed, or asks what used one."
+description: "CozyCode password tool reference for external clients. Inside CozyCode use the built-in password tools by name."
 ---
 
-# keep: saved secrets, used by name, never seen
+# CozyCode password tools
+
+These tools are on the `cozycode` server inside CozyCode. Older external clients can still register the same tools under `keep`. Never use another registration to retry a denied call.
 
 keep holds the person's secrets in their login keyring, each under a short
 name with a label, an optional username, a note and rules the person set.
@@ -57,7 +59,7 @@ and tell the person, not ask again at once.
 For something needed only for this task, such as a one-time code or a demo
 login, add `hours`: the secret is deleted after that. Without `hours` it lives as
 long as the person set, which is for good unless they changed it. The person
-sees it and can choose another time. In BooCode the request is a card in its window.
+sees it and can choose another time. In CozyCode the request is a card in its window.
 
 ## Naming and notes
 
@@ -79,14 +81,14 @@ keep edit github-token --programs gh,git
 keep edit github-token --trusted        # stop asking before each use
 ```
 
-They also decide, in BooCode or with `keep settings`, whether you may make
+They also decide, in CozyCode or with `keep settings`, whether you may make
 passwords without asking, ask to delete, or see usernames. When a tool says one
 is off, or `keep_list` has no usernames, that is their choice: do not look for
 the answer elsewhere. `keep_fill` still fills a username you cannot see.
 
 ## Secrets they already have in 1Password or Bitwarden
 
-The person can bring them over themselves, in BooCode under Settings, Passwords,
+The person can bring them over themselves, in CozyCode under Settings, Passwords,
 or at their terminal. Tell them the command, and never open, read or convert the
 export file yourself: it has every password in it.
 

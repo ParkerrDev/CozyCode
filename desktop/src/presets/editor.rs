@@ -251,6 +251,7 @@ impl Studio {
         if !query.is_empty() {
             models.sort_by_key(|m| self.folded(m));
         }
+        models.truncate(256);
         models
     }
 

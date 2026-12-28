@@ -69,15 +69,15 @@ pub(crate) fn copy_details(db: &Connection, origin: i64, thread: i64, cutoff: i6
     db.execute(
         "INSERT INTO transfer_details(message,sender_model,shared_messages,shared_bytes,shared_files)
          SELECT n.id,d.sender_model,d.shared_messages,d.shared_bytes,d.shared_files
-         FROM messages m JOIN transfer_details d ON d.message=m.id
-         JOIN messages n ON n.source=printf('fork:%d:%d',?1,m.id)
+         FROM current_messages m JOIN transfer_details d ON d.message=m.id
+         JOIN current_messages n ON n.source=printf('fork:%d:%d',?1,m.id)
          WHERE m.thread=?2 AND m.id<=?3",
         params![thread, origin, cutoff],
     )?;
     db.execute(
         "INSERT INTO prompt_models(message,provider,model,effort)
-         SELECT n.id,p.provider,p.model,p.effort FROM messages m JOIN prompt_models p ON p.message=m.id
-         JOIN messages n ON n.source=printf('fork:%d:%d',?1,m.id)
+         SELECT n.id,p.provider,p.model,p.effort FROM current_messages m JOIN prompt_models p ON p.message=m.id
+         JOIN current_messages n ON n.source=printf('fork:%d:%d',?1,m.id)
          WHERE m.thread=?2 AND m.id<=?3",
         params![thread, origin, cutoff],
     )?;
@@ -99,8 +99,8 @@ pub(crate) fn record_send(
     )?;
     let open: Option<i64> = db
         .query_row(
-            "SELECT p.message FROM provider_transfers p JOIN messages m ON m.id=p.message
-             WHERE m.thread=?1 AND m.id<?2 AND p.sender!=p.recipient AND NOT EXISTS(SELECT 1 FROM messages a
+            "SELECT p.message FROM provider_transfers p JOIN current_messages m ON m.id=p.message
+             WHERE m.thread=?1 AND m.id<?2 AND p.sender!=p.recipient AND NOT EXISTS(SELECT 1 FROM current_messages a
                WHERE a.thread=?1 AND a.id>p.message AND a.role='assistant')
              ORDER BY m.id DESC LIMIT 1",
             params![thread, prompt],
@@ -165,16 +165,16 @@ const TRANSFERS: &str = "SELECT p.message,p.sender,d.sender_model,p.recipient,
    CASE WHEN f.id IS NULL THEN (SELECT model FROM thread_models WHERE thread=?1)
         ELSE (SELECT model FROM prompt_models WHERE message=f.id) END,
    f.id IS NOT NULL,
-   EXISTS(SELECT 1 FROM messages a WHERE a.thread=?1 AND a.id>p.message AND a.role='assistant'),
-   (SELECT e.body='Stopped' FROM messages e WHERE e.thread=?1 AND e.id>p.message
+   EXISTS(SELECT 1 FROM current_messages a WHERE a.thread=?1 AND a.id>p.message AND a.role='assistant'),
+   (SELECT e.body='Stopped' FROM current_messages e WHERE e.thread=?1 AND e.id>p.message
       AND e.role='error' ORDER BY e.id DESC LIMIT 1),
    t.status='running',d.shared_messages,d.shared_bytes,d.shared_files,
-   (SELECT count(*) FROM messages u WHERE u.thread=?1 AND u.role='user' AND u.id>p.message
-      AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.thread=?1 AND a.role='assistant'
+   (SELECT count(*) FROM current_messages u WHERE u.thread=?1 AND u.role='user' AND u.id>p.message
+      AND NOT EXISTS(SELECT 1 FROM current_messages a WHERE a.thread=?1 AND a.role='assistant'
         AND a.id>p.message AND a.id<u.id))
- FROM provider_transfers p JOIN messages m ON m.id=p.message JOIN threads t ON t.id=m.thread
+ FROM provider_transfers p JOIN current_messages m ON m.id=p.message JOIN threads t ON t.id=m.thread
  LEFT JOIN transfer_details d ON d.message=p.message
- LEFT JOIN messages f ON f.id=(SELECT min(id) FROM messages
+ LEFT JOIN current_messages f ON f.id=(SELECT min(id) FROM current_messages
    WHERE thread=?1 AND id>p.message AND role='user')
  WHERE m.thread=?1 AND (?2 IS NULL OR m.id<?2) AND p.sender!=p.recipient
  ORDER BY m.id DESC LIMIT 128";
@@ -182,15 +182,15 @@ const TRANSFERS: &str = "SELECT p.message,p.sender,d.sender_model,p.recipient,
 /// Prompts up to a handoff that the recipient never answered, within the
 /// recent messages a send shares: T3 Code's runs since the target last saw
 /// the thread.
-const COVERED: &str = "SELECT p.provider,p.model FROM messages u
+const COVERED: &str = "SELECT p.provider,p.model FROM current_messages u
    JOIN prompt_models p ON p.message=u.id
  WHERE u.thread=?1 AND u.id<=?2 AND u.role='user'
-   AND u.id>=coalesce((SELECT min(id) FROM (SELECT id FROM messages
+   AND u.id>=coalesce((SELECT min(id) FROM (SELECT id FROM current_messages
      WHERE thread=?1 AND id<=?2 AND role!='error' ORDER BY id DESC LIMIT 32)),0)
-   AND u.id>coalesce((SELECT max(v.id) FROM messages v JOIN prompt_models q ON q.message=v.id
-     WHERE v.thread=?1 AND v.id<=?2 AND q.provider=?3 AND EXISTS(SELECT 1 FROM messages a
+   AND u.id>coalesce((SELECT max(v.id) FROM current_messages v JOIN prompt_models q ON q.message=v.id
+     WHERE v.thread=?1 AND v.id<=?2 AND q.provider=?3 AND EXISTS(SELECT 1 FROM current_messages a
        WHERE a.thread=?1 AND a.role='assistant' AND a.id>v.id AND a.id<=?2
-       AND NOT EXISTS(SELECT 1 FROM messages w WHERE w.thread=?1 AND w.role='user'
+       AND NOT EXISTS(SELECT 1 FROM current_messages w WHERE w.thread=?1 AND w.role='user'
          AND w.id>v.id AND w.id<a.id))),0)
  ORDER BY u.id LIMIT 32";
 
@@ -259,7 +259,7 @@ impl Store {
         let db = self.db()?;
         let mut query = db.prepare(
             "SELECT p.message,p.provider,p.model,p.effort FROM prompt_models p
-             JOIN messages m ON m.id=p.message
+             JOIN current_messages m ON m.id=p.message
              WHERE m.thread=?1 AND (?2 IS NULL OR m.id<?2) ORDER BY m.id DESC LIMIT 129",
         )?;
         let rows = query.query_map(params![thread, before], |r| {
@@ -275,6 +275,70 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub(crate) fn validate_switch(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Result<()> {
+        let mut next = self.profile(provider)?;
+        if let Some(value) = model {
+            next.apply_model(value)?;
+        }
+        if let Some(level) = effort {
+            check(model.is_some(), "Choose a model first")?;
+            next.apply_effort(level)?;
+        }
+        Ok(())
+    }
+
+    /// Change the desktop selection in place. A running request already has
+    /// its own profile. Its reply becomes the boundary for the next send.
+    /// # Errors
+    /// Rejects stale accounts, delegated threads and unavailable models.
+    pub fn switch_provider(
+        &self,
+        id: i64,
+        expected: &str,
+        provider: &str,
+        (model, effort): (Option<&str>, Option<&str>),
+    ) -> Result<i64> {
+        self.choose_next(crate::Selection::Provider(
+            id, expected, provider, model, effort,
+        ))
+        .map(|pick| pick.id)
+    }
+
+    pub(crate) fn switch_in(
+        db: &Connection,
+        id: i64,
+        expected: &str,
+        provider: &str,
+        (model, effort): (Option<&str>, Option<&str>),
+    ) -> Result<()> {
+        let old = Self::stored_thread(db, id)?;
+        crate::away::stays_there(db, id)?;
+        check(
+            old.parent.is_none() && old.provider == expected && expected != provider,
+            "The thread changed before the account switch",
+        )?;
+        if old.status != "running" {
+            let last: Option<i64> = db.query_row(
+                "SELECT max(id) FROM current_messages WHERE thread=?",
+                [id],
+                |r| r.get(0),
+            )?;
+            let last = last.ok_or_else(|| Error::Invalid("No messages to hand off".into()))?;
+            record_switch(db, last, expected, provider, old.model.as_deref())?;
+        }
+        db.execute(
+            "UPDATE threads SET provider=? WHERE id=?",
+            params![provider, id],
+        )?;
+        db.execute("DELETE FROM bs_sessions WHERE thread=?", [id])?;
+        select(db, id, model, effort)
+    }
+
     /// Continue the visible transcript with another provider, leaving the original
     /// provider session, permissions and working history on its original thread.
     /// Before anything is sent, choosing again retargets the same branch, and
@@ -288,14 +352,7 @@ impl Store {
         provider: &str,
         (model, effort): (Option<&str>, Option<&str>),
     ) -> Result<i64> {
-        let mut next = self.profile(provider)?;
-        if let Some(value) = model {
-            next.apply_model(value)?;
-        }
-        if let Some(level) = effort {
-            check(model.is_some(), "Choose a model first")?;
-            next.apply_effort(level)?;
-        }
+        self.validate_switch(provider, model, effort)?;
         self.write(|db| {
             let old = Self::stored_thread(db, origin)?;
             check(
@@ -308,7 +365,7 @@ impl Store {
             )?;
             let last: i64 = db
                 .query_row(
-                    "SELECT max(id) FROM messages WHERE thread=?",
+                    "SELECT max(id) FROM current_messages WHERE thread=?",
                     [origin],
                     |r| r.get::<_, Option<i64>>(0),
                 )?
@@ -337,6 +394,45 @@ impl Store {
     }
 }
 
+fn record_switch(
+    db: &Connection,
+    last: i64,
+    sender: &str,
+    recipient: &str,
+    model: Option<&str>,
+) -> Result<()> {
+    db.execute(
+        "INSERT INTO provider_transfers(message,sender,recipient) VALUES(?,?,?)
+         ON CONFLICT(message) DO UPDATE SET recipient=excluded.recipient",
+        params![last, sender, recipient],
+    )?;
+    db.execute(
+        "INSERT OR IGNORE INTO transfer_details(message,sender_model) VALUES(?,?)",
+        params![last, model],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn after_reply(db: &Connection, id: i64, reply: i64, sender: &str) -> Result<()> {
+    let recipient: String = db.query_row("SELECT provider FROM threads WHERE id=?", [id], |r| {
+        r.get(0)
+    })?;
+    if recipient != sender {
+        let model: Option<String> = db
+            .query_row(
+                "SELECT p.model FROM prompt_models p JOIN current_messages m ON p.message=m.id
+             WHERE m.thread=? ORDER BY p.message DESC LIMIT 1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        record_switch(db, reply, sender, &recipient, model.as_deref())?;
+        db.execute("DELETE FROM bs_sessions WHERE thread=?", [id])?;
+    }
+    Ok(())
+}
+
 /// A new branch for the other provider, marked after the last copied message.
 fn branch(
     db: &Connection,
@@ -353,12 +449,12 @@ fn branch(
     )?;
     db.execute(
         "INSERT INTO provider_transfers(message,sender,recipient)
-         SELECT max(id),?,? FROM messages WHERE thread=?",
+         SELECT max(id),?,? FROM current_messages WHERE thread=?",
         params![sender, recipient, id],
     )?;
     db.execute(
         "INSERT INTO transfer_details(message,sender_model)
-         SELECT max(id),? FROM messages WHERE thread=?",
+         SELECT max(id),? FROM current_messages WHERE thread=?",
         params![sender_model, id],
     )?;
     Ok(id)
@@ -378,7 +474,12 @@ fn retarget(db: &Connection, (thread, last): (i64, i64), provider: &str) -> Resu
     Ok(())
 }
 
-fn select(db: &Connection, id: i64, model: Option<&str>, effort: Option<&str>) -> Result<()> {
+pub(crate) fn select(
+    db: &Connection,
+    id: i64,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<()> {
     db.execute("DELETE FROM thread_speed WHERE thread=?", [id])?;
     crate::model::write_model(db, id, model)?;
     if let Some(level) = effort {
@@ -393,6 +494,73 @@ fn select(db: &Connection, id: i64, model: Option<&str>, effort: Option<&str>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn start_prompt(store: &Store, id: i64) -> Result<i64> {
+        store.write(|db| {
+            db.execute("UPDATE threads SET status='running' WHERE id=?", [id])?;
+            db.execute(
+                "INSERT INTO messages(thread,role,body) VALUES(?,'user','go')",
+                [id],
+            )?;
+            let prompt = db.last_insert_rowid();
+            record_send(
+                db,
+                (id, prompt),
+                Shared {
+                    messages: 0,
+                    bytes: 0,
+                    files: 0,
+                },
+            )?;
+            Ok(prompt)
+        })
+    }
+
+    #[test]
+    fn changes_during_a_turn_keep_the_sent_selection_and_start_at_the_reply() -> anyhow::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let id = store.thread(1, "Codex", None)?;
+        let at = crate::Target {
+            thread: Some(id),
+            ..crate::Target::blank(1)
+        };
+        store.configure_model(at, "Codex", Some("astra"), Some("high"))?;
+        let prompt = start_prompt(&store, id)?;
+        store.configure_model(at, "Codex", Some("astra"), Some("medium"))?;
+        assert_eq!(store.thread_by_id(id)?.effort.as_deref(), Some("medium"));
+        assert_eq!(
+            store.switch_provider(id, "Codex", "Claude", (Some("sonnet"), Some("low")))?,
+            id
+        );
+        assert_eq!(store.thread_by_id(id)?.status, "running");
+        assert_eq!(
+            store
+                .prompt_models(id, None)?
+                .get(&prompt)
+                .and_then(|p| p.effort.as_deref()),
+            Some("high")
+        );
+        let reply = store.write(|db| {
+            db.execute(
+                "INSERT INTO messages(thread,role,body) VALUES(?,'assistant','done')",
+                [id],
+            )?;
+            let reply = db.last_insert_rowid();
+            after_reply(db, id, reply, "Codex")?;
+            db.execute("UPDATE threads SET status='idle' WHERE id=?", [id])?;
+            Ok(reply)
+        })?;
+        assert_eq!(store.snapshot()?.threads.len(), 1);
+        assert!(
+            store
+                .transfers(id, None)?
+                .get(&reply)
+                .is_some_and(|t| t.sender == "Codex" && t.to.provider == "Claude")
+        );
+        Ok(())
+    }
 
     #[test]
     fn states_follow_the_transcript_after_the_row() {

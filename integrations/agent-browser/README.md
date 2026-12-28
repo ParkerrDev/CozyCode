@@ -41,7 +41,7 @@ agent (MCP client)
 
 ## Install
 
-agent-browser comes with BooCode: `bin/install` builds it, links
+agent-browser comes with CozyCode: `bin/install` builds it, links
 `~/.local/bin/agent-browser` to it, and runs `agent-browser install` when the
 extension changed, which:
 

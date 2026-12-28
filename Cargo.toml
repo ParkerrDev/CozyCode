@@ -17,10 +17,12 @@ workspace = true
 anyhow = "1"
 base64 = "0.22"
 # Types the person's password for agents, which never see it. Ours.
-boocode-sudo = { path = "integrations/sudo" }
+cozycode-sudo = { path = "integrations/sudo" }
 blake3 = "1"
 sha2 = "0.10"
 percent-encoding = "2"
+pty-process = "0.5"
+vt100 = "0.18"
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 crossterm = "0.29"
 rusqlite = { version = "0.41", features = ["backup","bundled","functions"] }
@@ -35,8 +37,16 @@ walkdir = "2.5"
 zeroize = "1.9"
 time = { version = "0.3", default-features = false, features = ["parsing", "formatting"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+keep = { path = "integrations/keep" }
+
 [build-dependencies]
 rusqlite = { version = "0.41", features = ["bundled"] }
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true
 
 [profile.release]
 strip = true

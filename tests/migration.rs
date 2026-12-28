@@ -221,6 +221,25 @@ fn a_missing_checkout_never_runs_in_the_parent_directory() -> Result<()> {
 }
 
 #[test]
+fn reimport_keeps_an_intentionally_detached_chat_outside_the_checkout() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let db = fixture(&root)?;
+    let store = Store::at(root.join("app"))?;
+    let source = root.join("source.sqlite");
+    checkout(&db, &root)?;
+    store.import_t3(&source)?;
+    let id = store.snapshot()?.threads.first().context("thread")?.id;
+    store.detach_thread(id)?;
+    checkout(&db, &root.join("checkout"))?;
+    store.import_t3(&source)?;
+    let chat = store.thread_by_id(id)?;
+    assert_eq!(chat.project, store.scratch()?);
+    assert_eq!(chat.folder, None);
+    Ok(())
+}
+
+#[test]
 fn reimport_never_moves_a_locally_delegated_parent() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -857,5 +876,44 @@ fn first_use_of_an_older_project_records_identity_only_in_a_compatible_workspace
     store.verify_directory(project, &path)?;
     store.verify_directory(project, &path)?;
     assert_eq!(count()?, 1);
+    Ok(())
+}
+
+#[test]
+fn a_previous_window_keeps_normal_sends_until_the_last_session_closes() -> Result<()> {
+    use omarchycode::{Client, Session};
+
+    let dir = tempfile::tempdir()?;
+    fs::write(
+        dir.path().join("providers.json"),
+        r#"[{"name":"Echo","command":"cat","args":[]}]"#,
+    )?;
+    let old = Store::at(dir.path())?;
+    let thread = old.thread(1, "Echo", None)?;
+    let window = Session::reserve(&old, Client::Desktop)?;
+    let db = Connection::open(dir.path().join("state.db"))?;
+    db.execute_batch(
+        "DROP VIEW current_messages;
+        DROP TABLE parked_messages; DROP TABLE prompt_versions;",
+    )?;
+    Store::check_update_at(dir.path())?;
+    let newer = Store::at(dir.path())?;
+    newer.run(thread, "still open", &AtomicBool::new(false), |_| {})?;
+    assert_eq!(newer.messages(thread)?.len(), 2);
+    // Query the committed schema. Column metadata on this connection can
+    // remain cached until we step a statement after the external upgrade.
+    let installed = || {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema
+        WHERE name='parked_messages' AND type='table')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+    };
+    assert!(!installed()?);
+    drop(window);
+    let latest = Store::at(dir.path())?;
+    assert!(installed()?);
+    assert_eq!(latest.messages(thread)?.len(), 2);
     Ok(())
 }

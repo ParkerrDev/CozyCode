@@ -70,6 +70,8 @@ pub struct Prefs {
     pub corners: u16,
     /// The corner of a thread's row in the sidebar, in points.
     pub row_corner: u16,
+    pub media_size: u16,
+    pub activity_media_size: u16,
     pub wide: bool,
     pub effort_bars: bool,
     pub panel_ms: u16,
@@ -83,6 +85,8 @@ pub struct Prefs {
     pub code_font: Option<String>,
     pub wrap: bool,
     pub send_multiline: bool,
+    /// Whether `/` offers skills too. `$` always does.
+    pub skills_in_slash: bool,
     pub open_at_last: bool,
     pub calls: Calls,
     pub hide_whitespace: bool,
@@ -113,6 +117,8 @@ impl Default for Prefs {
             glass: 80,
             corners: 100,
             row_corner: ROW_CORNER,
+            media_size: 480,
+            activity_media_size: 256,
             wide: false,
             effort_bars: false,
             panel_ms: PANEL_MS,
@@ -125,6 +131,7 @@ impl Default for Prefs {
             code_font: None,
             wrap: true,
             send_multiline: false,
+            skills_in_slash: true,
             open_at_last: false,
             calls: Calls::All,
             hide_whitespace: true,
@@ -204,6 +211,8 @@ impl Prefs {
         self.glass = GLASS.fit(self.glass);
         self.corners = CORNERS.fit(self.corners);
         self.row_corner = ROW_CORNERS.fit(self.row_corner);
+        self.media_size = self.media_size.clamp(96, 960);
+        self.activity_media_size = self.activity_media_size.clamp(64, 480);
         self.panel_ms = PANELS.fit(self.panel_ms);
         self.zoom = ZOOM.fit(self.zoom);
         self.interface_size = TEXT.fit(self.interface_size);
@@ -393,6 +402,7 @@ impl Studio {
         if let Err(error) = self.options.load(&folder, old) {
             self.note = Some(format!("Could not read preferences. {error}"));
         }
+        self.read_layout();
         if let Err(error) = self.keys.load(&folder) {
             self.note = Some(format!("Could not read keybindings.json. {error}"));
         }
@@ -456,7 +466,7 @@ impl Studio {
     pub fn recolor(&mut self) {
         self.data.colors = Colors::current(&self.data.settings.theme);
         self.options.now.apply(&mut self.data.colors);
-        self.extend.dress(&mut self.data.colors);
+        self.extend.dress(&mut self.data.colors, &self.live.look);
         crate::clock::choose(self.options.now.hours);
     }
 

@@ -1,8 +1,8 @@
-# Auto Hillclimb in BooCode
+# Auto Hillclimb in CozyCode
 
 This folder holds the Auto Hillclimb source at upstream revision
 `1da494de0621c10528195fbbfa1a4795b098dad3`, under its own [license](LICENSE).
-BooCode keeps it as a reference and for its recorded example. Nothing here
+CozyCode keeps it as a reference and for its recorded example. Nothing here
 runs when you use the app.
 
 The feature itself is native Rust in [`src/experiments`](../../src/experiments.rs).
@@ -16,13 +16,13 @@ In the desktop, open **Actions**, then **Experiments**. From a terminal:
 
 | Command | Behavior |
 | --- | --- |
-| `boocode experiments list` | Show saved runs and applied revisions. |
-| `boocode experiments run [1..3]` | Run one to three rounds against the local model. Each round allows 10 more requests on top of the first 10. |
-| `boocode experiments replay ID` | Recompute the decision of a saved run without calling a model. |
-| `boocode experiments hermes` | Replay the recorded [Hermes example](examples/hermes_preflight_1) offline. |
-| `boocode experiments apply ID DIGEST --approve` | Install the reviewed guidance. A stale digest, an unconfirmed proposal or a changed record is refused. |
-| `boocode experiments undo VERSION --approve` | Roll back the current applied revision. Its history stays. |
-| `boocode experiments license` | Print the upstream license and revision. |
+| `cozycode experiments list` | Show saved runs and applied revisions. |
+| `cozycode experiments run [1..3]` | Run one to three rounds against the local model. Each round allows 10 more requests on top of the first 10. |
+| `cozycode experiments replay ID` | Recompute the decision of a saved run without calling a model. |
+| `cozycode experiments hermes` | Replay the recorded [Hermes example](examples/hermes_preflight_1) offline. |
+| `cozycode experiments apply ID DIGEST --approve` | Install the reviewed guidance. A stale digest, an unconfirmed proposal or a changed record is refused. |
+| `cozycode experiments undo VERSION --approve` | Roll back the current applied revision. Its history stays. |
+| `cozycode experiments license` | Print the upstream license and revision. |
 
 `hillclimb` is accepted in place of `experiments`.
 

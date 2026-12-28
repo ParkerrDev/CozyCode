@@ -18,6 +18,7 @@ pub struct Frame {
     pub trailing: f32,
     pub top: f32,
     pub custom: bool,
+    pub reduced_motion: bool,
     windowed: bool,
 }
 
@@ -37,6 +38,7 @@ impl Frame {
             trailing: if windowed { trailing } else { 0. },
             top,
             custom,
+            reduced_motion: cx.is_reduced_motion(),
             windowed,
         }
     }
@@ -57,7 +59,7 @@ impl Frame {
             .px(inset)
             .center()
             .window_drag()
-            .child(text("BooCode").font(TITLE).color(c.muted))
+            .child(text("CozyCode").font(TITLE).color(c.muted))
     }
 
     pub fn finish(self, view: El, c: Colors) -> El {

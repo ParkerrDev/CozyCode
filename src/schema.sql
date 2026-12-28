@@ -17,6 +17,20 @@ CREATE TABLE IF NOT EXISTS messages(
  source TEXT UNIQUE
 );
 CREATE INDEX IF NOT EXISTS transcript ON messages(thread,id);
+-- An edited prompt has siblings in this same thread. Only the inactive
+-- continuations need a membership row. Their files, tools and IDs stay put.
+CREATE TABLE IF NOT EXISTS prompt_versions(
+ prompt INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+ original INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS siblings ON prompt_versions(original,prompt);
+CREATE TABLE IF NOT EXISTS parked_messages(
+ message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+ branch INTEGER NOT NULL REFERENCES prompt_versions ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS parked_branch ON parked_messages(branch);
+CREATE VIEW IF NOT EXISTS current_messages AS
+ SELECT * FROM messages WHERE id NOT IN (SELECT message FROM parked_messages);
 CREATE INDEX IF NOT EXISTS message_roles ON messages(thread,role,id);
 CREATE TABLE IF NOT EXISTS revisions(
  id INTEGER PRIMARY KEY, message INTEGER NOT NULL REFERENCES messages, body TEXT NOT NULL
@@ -567,7 +581,7 @@ CREATE TRIGGER IF NOT EXISTS message_written AFTER INSERT ON messages WHEN NEW.s
 BEGIN
  INSERT OR IGNORE INTO message_times(message,at) VALUES(NEW.id,unixepoch());
 END;
--- What BooCode itself did in a thread: an Action ran or was learned, a skill changed.
+-- What CozyCode itself did in a thread: an Action ran or was learned, a skill changed.
 CREATE TABLE IF NOT EXISTS thread_events(
  id INTEGER PRIMARY KEY,
  thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
@@ -699,7 +713,7 @@ CREATE TABLE IF NOT EXISTS password_check(
  id INTEGER PRIMARY KEY CHECK(id=1),
  checked INTEGER NOT NULL CHECK(checked IN (0,1))
 );
--- Whether agents may see and change BooCode itself. On without a row.
+-- Whether agents may see and change CozyCode itself. On without a row.
 CREATE TABLE IF NOT EXISTS agent_control(
  id INTEGER PRIMARY KEY CHECK(id=1),
  allowed INTEGER NOT NULL CHECK(allowed IN (0,1))
@@ -842,7 +856,7 @@ CREATE TABLE IF NOT EXISTS leftovers(
  id INTEGER PRIMARY KEY CHECK(id=1),
  at INTEGER NOT NULL, found TEXT NOT NULL
 );
--- What an agent has of its own and does not get in BooCode.
+-- What an agent has of its own and does not get in CozyCode.
 CREATE TABLE IF NOT EXISTS tools_off(
  agent TEXT NOT NULL CHECK(length(agent)<=64),
  kind TEXT NOT NULL CHECK(kind IN ('server','skill')),
@@ -856,6 +870,11 @@ CREATE TABLE IF NOT EXISTS t3_follow(
  active INTEGER NOT NULL CHECK(active IN (0,1)),
  since TEXT NOT NULL DEFAULT '',
  without TEXT NOT NULL DEFAULT '[]'
+);
+-- Only settled snapshots are recorded. A later thread cannot overtake a busy one.
+CREATE TABLE IF NOT EXISTS t3_seen(
+ source TEXT PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+ stamp TEXT NOT NULL
 );
 -- Imported threads that were deleted here, so they do not come back.
 CREATE TABLE IF NOT EXISTS t3_gone(source TEXT PRIMARY KEY);
@@ -871,3 +890,7 @@ CREATE TABLE IF NOT EXISTS t3_copies(
  mark TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS t3_copies_by_thread ON t3_copies(thread);
+CREATE TABLE IF NOT EXISTS organization_places(
+ thread INTEGER PRIMARY KEY REFERENCES organization_undo(thread) ON DELETE CASCADE,
+ original INTEGER NOT NULL, placement TEXT NOT NULL
+);

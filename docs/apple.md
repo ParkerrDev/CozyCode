@@ -62,8 +62,8 @@ into Applications under the home directory, adds a CLI symlink under
 `~/.local/bin` and registers the Brave native host if Brave is installed.
 The extension still needs to be enabled in the desired browser profile.
 
-Run `~/.local/bin/boocode tui` to start a terminal workspace, or open
-BooCode in Applications. The installer uses disposable data to exercise
+Run `~/.local/bin/cozycode tui` to start a terminal workspace, or open
+CozyCode in Applications. The installer uses disposable data to exercise
 the CLI, a PTY, gateway help and Rune layout. The layout check runs the
 installed program with `--check-ui` without creating a native window.
 Run both GPU themes and the installed OpenAir runner from the verified
@@ -73,7 +73,7 @@ directory on a Mac with an OpenAir development checkout.
 app="$HOME/Applications/Tasto.app/Contents"
 "$app/MacOS/omarchycode-desktop" --check-render mac-render
 export PATH="$HOME/Applications/OpenAir.app/Contents/MacOS:$PATH"
-python3 openair_launch.py "$HOME/.local/bin/p3code"
+python3 openair_launch.py "$HOME/.local/bin/cozycode"
 python3 check-openair "$HOME/.local/bin/tasto" "$HOME/Dev/openair-build/scripts/check-plugin" "$app/share/omarchycode/openair"
 ```
 
@@ -87,11 +87,9 @@ Choose a new output directory each time or omit it to check pixels in memory.
 These commands create no window and use disposable local tasks and a test
 plugin library. Test native window activation, input and display scaling separately.
 
-Open `~/Applications/BooCode.app`. This links to the existing bundle
-location at `~/Applications/Tasto.app`. The installer keeps the P3 Code,
-pBrainCode and OmarchyCode links. It checks `boocode`, `p3code`,
-`tasto`, `pbraincode` and `omarchycode` against the same app
-and preserves the bundle identifiers and workspace database.
+Open `~/Applications/CozyCode.app`. This links to the existing bundle
+location at `~/Applications/Tasto.app`. The installer checks the current command and earlier
+aliases against the same app. It preserves the bundle identifiers and workspace database.
 An upgrade saves the previous verified bundle under
 `~/Library/Application Support/OmarchyCode/Backups`. A failed CLI, terminal
 or layout check restores it. The installer leaves the workspace database in place.

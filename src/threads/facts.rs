@@ -10,16 +10,24 @@ use std::{
 const FACTS: &str = "SELECT t.id,s.settled,s.archived,s.snoozed,s.wake,
  coalesce(s.unread,0),s.started,
  EXISTS(SELECT 1 FROM bs_permissions p WHERE p.thread=t.id AND p.decision IS NULL),
- coalesce((SELECT at FROM message_times WHERE message=(SELECT max(id) FROM messages WHERE thread=t.id)),
-  (SELECT max(u.at) FROM reply_usage u WHERE u.message=(SELECT max(id) FROM messages WHERE thread=t.id AND role='assistant')),
+ coalesce((SELECT at FROM message_times WHERE message=(SELECT max(id) FROM current_messages WHERE thread=t.id)),
+  (SELECT max(u.at) FROM reply_usage u WHERE u.message=(SELECT max(id) FROM current_messages WHERE thread=t.id AND role='assistant')),
   (SELECT unixepoch(updated) FROM activity WHERE thread=t.id ORDER BY id DESC LIMIT 1)),
  (SELECT st.status FROM github_links l JOIN github_link_status st USING(thread,url)
   WHERE l.thread=t.id AND l.url LIKE 'https://github.com/%/pull/%' ORDER BY l.rowid DESC LIMIT 1),
  (SELECT count(*) FROM github_links l WHERE l.thread=t.id AND l.url LIKE 'https://github.com/%/issues/%'),
  (SELECT count(*) FROM threads c WHERE c.parent=t.id AND c.status='running'),
- EXISTS(SELECT 1 FROM messages WHERE thread=t.id AND role='assistant'),
+ EXISTS(SELECT 1 FROM current_messages WHERE thread=t.id AND role='assistant'),
  t.status='idle' AND t.title='New thread' AND t.parent IS NULL
-  AND NOT EXISTS(SELECT 1 FROM messages WHERE thread=t.id)
+  AND NOT EXISTS(SELECT 1 FROM current_messages WHERE thread=t.id),
+ (SELECT max(b.thread) FROM conversation_branches b JOIN threads n ON n.id=b.thread
+  JOIN current_messages m ON m.thread=n.id AND m.source=printf('fork:%d:%d',n.id,b.message)
+  JOIN provider_transfers a ON a.message=m.id
+  WHERE b.origin=t.id AND b.message=(SELECT max(id) FROM current_messages WHERE thread=t.id)
+    AND n.title=t.title AND n.project=t.project AND n.provider!=t.provider
+    AND (a.recipient=n.provider OR EXISTS(SELECT 1 FROM current_messages WHERE thread=n.id AND id>m.id AND role='user'))),
+ (SELECT turn FROM live_turns WHERE thread=t.id),
+ (SELECT project FROM thread_moves WHERE thread=t.id)
  FROM threads t LEFT JOIN thread_state s ON s.thread=t.id
  WHERE t.id IN (SELECT id FROM threads ORDER BY id DESC LIMIT 4096)";
 
@@ -51,6 +59,11 @@ pub struct Facts {
     pub replied: bool,
     /// Started and never written in.
     pub blank: bool,
+    pub continued: Option<i64>,
+    /// Identifies the exact turn a foreground window can interrupt.
+    pub turn: Option<String>,
+    /// Requested destination while the thread family is still working.
+    pub pending_project: Option<i64>,
 }
 
 impl Facts {
@@ -71,6 +84,9 @@ impl Facts {
                 side: r.get(11)?,
                 replied: r.get(12)?,
                 blank: r.get(13)?,
+                continued: r.get(14)?,
+                turn: r.get(15)?,
+                pending_project: r.get(16)?,
             },
         ))
     }
@@ -105,8 +121,8 @@ impl Store {
         Ok(self
             .db()?
             .prepare(
-                "SELECT t.id,substr(m.body,1,2048) FROM threads t JOIN messages m
-                 ON m.id=(SELECT max(id) FROM messages WHERE thread=t.id)
+                "SELECT t.id,substr(m.body,1,2048) FROM threads t JOIN current_messages m
+                 ON m.id=(SELECT max(id) FROM current_messages WHERE thread=t.id)
                  WHERE t.status='failed' AND m.role='error' ORDER BY t.id DESC LIMIT 512",
             )?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

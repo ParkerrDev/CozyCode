@@ -24,7 +24,7 @@ pub struct State {
     asked: Option<Instant>,
     busy: bool,
     /// When its files had last changed at the last look.
-    seen: Option<SystemTime>,
+    seen: Option<Files>,
     /// When the next thread is quiet enough to go. A computer that slept
     /// meanwhile is past it.
     due: Option<SystemTime>,
@@ -55,12 +55,16 @@ pub enum Input {
     Now,
 }
 
+/// Each database has its own clock. A newer local write must never conceal
+/// a T3 change or a journal disappearing during a checkpoint.
+type Files = [(Option<SystemTime>, Option<SystemTime>); 2];
+
 /// New rows wait in the journal beside the database for a while.
-fn changed(database: &Path) -> Option<SystemTime> {
+fn changed(database: &Path) -> (Option<SystemTime>, Option<SystemTime>) {
     let mut journal = database.as_os_str().to_owned();
     journal.push("-wal");
     let at = |path: &Path| path.metadata().ok()?.modified().ok();
-    at(database).max(at(&PathBuf::from(journal)))
+    (at(database), at(&PathBuf::from(journal)))
 }
 
 impl State {
@@ -105,15 +109,14 @@ impl Studio {
         self.instep.asked = Some(Instant::now());
         tx.wake_after(PAUSE.min(self.instep.until_due().unwrap_or(PAUSE)));
         let home = self.welcome.home();
-        let mut now = changed(&Source::T3.location(&home));
-        if let Some(store) = self
+        let t3 = changed(&Source::T3.location(&home));
+        let local = self
             .store
             .as_ref()
             .filter(|_| self.instep.link == T3Link::Linked)
-        {
-            now = now.max(changed(&store.directory().join("state.db")));
-        }
-        if !ready && (now.is_none() || now == self.instep.seen) {
+            .map_or_default(|store| changed(&store.directory().join("state.db")));
+        let now = Some([t3, local]);
+        if !ready && now == self.instep.seen {
             return false;
         }
         let Some(worker) = &self.worker else {
@@ -134,9 +137,7 @@ impl Studio {
                         Err(error) => {
                             // One that could not be read is asked again next time.
                             s.instep.seen = None;
-                            if at_once {
-                                s.instep.problem = Some(error.to_string());
-                            }
+                            s.instep.problem = Some(error.to_string());
                         }
                     }
                 }),
@@ -149,9 +150,9 @@ impl Studio {
         false
     }
 
-    fn round_done(&mut self, new: Round, at: Option<SystemTime>, at_once: bool, tx: &mut Tx) {
+    fn round_done(&mut self, new: Round, at: Option<Files>, at_once: bool, tx: &mut Tx) {
         let ui = &mut self.instep;
-        ui.seen = at.filter(|_| !new.more);
+        ui.seen = at.filter(|_| !new.more && !new.retry);
         ui.due = new
             .later
             .and_then(|left| SystemTime::now().checked_add(left));
@@ -160,7 +161,7 @@ impl Studio {
         }
         ui.link = new.link;
         ui.problem = new.problem;
-        if new.brought > 0 {
+        if new.changed || new.brought > 0 {
             self.refresh();
         }
         // There were many, or an earlier look was still at it.
@@ -355,6 +356,26 @@ mod tests {
         assert!(rt.find("t3-now").is_none() && rt.find("t3-unlink").is_none());
         rt.state.keep_in_step(true);
         assert_eq!(rt.state.instep.link, T3Link::Linked);
+        Ok(())
+    }
+
+    #[test]
+    fn a_busy_thread_gets_another_poll_without_a_file_change() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = open(&dir, (1420., 900.))?;
+        let seen = Some([(None, None), (None, None)]);
+        let round = Round {
+            retry: true,
+            ..Round::default()
+        };
+        rt.update(move |s, tx| {
+            s.instep.asked = Some(Instant::now());
+            s.round_done(round, seen, true, tx);
+        });
+        assert!(rt.state.instep.seen.is_none());
+        assert!(!rt.state.instep.rest().is_zero(), "no immediate retry loop");
+        rt.update(move |s, tx| s.round_done(Round::default(), seen, false, tx));
+        assert_eq!(rt.state.instep.seen, seen);
         Ok(())
     }
 

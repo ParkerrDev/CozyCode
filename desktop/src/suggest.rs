@@ -2,22 +2,21 @@
 //! commands and skills, `$` or `:` skills, `#` pull requests.
 mod items;
 mod pick;
+mod pulls;
+mod slash;
 #[cfg(test)]
 mod tests;
 mod view;
+pub use pulls::Pulled;
 pub use view::origin_badge;
 
-use crate::{Event, Studio, worker};
+use crate::{Event, Studio, Target, worker};
 use omarchycode::{
     abilities::Origin,
     github::forge,
     suggest::{Kind, Trigger, detect},
 };
 use rune::{Key, KeyEvent, TextEdit, Tx};
-use std::time::{Duration, Instant};
-
-/// How long a list from outside the app is used before it is read again.
-const FRESH: Duration = Duration::from_secs(60);
 
 /// A file or folder of the working folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,11 +30,18 @@ pub struct Entry {
 pub enum What {
     Path(String, bool),
     Thread(i64),
+    /// Another computer, by its name.
+    Machine(String),
+    /// A model to name in the prompt: its account and its id.
+    Mention(String, String),
+    /// Choose what answers here.
     Model,
     Secret,
     /// Go on until something is done.
     Goal,
     Side,
+    /// The other name of a side question.
+    Btw,
     Fork,
     Clear,
     Command(String),
@@ -60,14 +66,6 @@ pub enum Input {
     Skill(String),
 }
 
-/// The pull requests of a project, as of when they were read.
-struct Pulls {
-    project: i64,
-    rows: Vec<forge::Item>,
-    error: Option<String>,
-    at: Instant,
-}
-
 /// Everything the rows depend on. They are made again only when it changes.
 #[derive(Clone, PartialEq)]
 struct Basis {
@@ -76,6 +74,13 @@ struct Basis {
     thread: Option<i64>,
     revision: u64,
     abilities: u64,
+    models: usize,
+    skills_in_slash: bool,
+}
+
+/// What a closed menu is remembered by.
+const fn mark(trigger: &Trigger) -> (Kind, usize) {
+    (trigger.kind, trigger.start)
 }
 
 #[derive(Default)]
@@ -83,18 +88,19 @@ pub struct State {
     root: Option<String>,
     entries: Vec<Entry>,
     reading: bool,
-    pulls: Option<Pulls>,
-    asking: bool,
+    pulls: pulls::Pulls,
     basis: Option<Basis>,
     items: Vec<Item>,
     /// The row under the keyboard, by id, so a list that grows keeps it.
     at: Option<String>,
-    /// Where the mark whose menu was closed sits, so typing on keeps it closed.
-    closed: Option<usize>,
+    /// The mark whose menu was closed, so typing on keeps it closed.
+    closed: Option<(Kind, usize)>,
+    /// The prompt as it was last looked at. Only an edit opens the menu.
+    seen: Option<(u8, Target, String)>,
     /// Counts what arrived from outside.
     revision: u64,
-    /// The width of the composer the menu lies over.
-    pub width: f32,
+    /// Where the composer lies: left, top, width and height.
+    pub card: [f32; 4],
 }
 
 fn trigger(draft: &TextEdit) -> Option<Trigger> {
@@ -133,25 +139,75 @@ impl Studio {
     /// The word being completed, when its menu shows.
     fn suggesting(&self) -> Option<&Trigger> {
         let basis = self.suggest.basis.as_ref()?;
-        (self.panel.is_none() && self.suggest.closed != Some(basis.trigger.start))
+        (self.panel.is_none() && self.suggest.closed != Some(mark(&basis.trigger)))
             .then_some(&basis.trigger)
     }
 
+    /// Whether the menu lies over what stands on the composer of pane `n`.
+    pub fn menu_over(&self, n: u8) -> bool {
+        n == self.active.number && self.suggesting().is_some()
+    }
+
+    /// Whether the prompt was edited since it was last looked at. Another
+    /// prompt in its place is no edit.
+    fn edited(&mut self) -> bool {
+        let pane = &self.active;
+        let same = |seen: &(u8, Target, String)| seen.0 == pane.number && seen.1 == pane.target;
+        match self.suggest.seen.as_mut().filter(|seen| same(seen)) {
+            Some(seen) if seen.2 == pane.draft.text => false,
+            Some(seen) => {
+                seen.2.clone_from(&pane.draft.text);
+                true
+            }
+            None => {
+                let text = pane.draft.text.clone();
+                self.suggest.seen = Some((pane.number, pane.target, text));
+                false
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn suggest_reading(&self) -> bool {
+        self.suggest.reading
+    }
+
+    /// Files a test puts in the project of the active pane.
+    #[cfg(test)]
+    pub fn suggest_files(&mut self, root: &str, files: &[&str]) {
+        self.suggest.root = Some(root.to_owned());
+        self.suggest.entries = entries(files.iter().map(|f| (*f).to_owned()).collect());
+    }
+
+    /// Forgets the menu, because the prompt was sent or left.
+    pub fn end_suggest(&mut self) {
+        self.suggest.closed = None;
+        self.suggest.basis = None;
+        self.suggest.items.clear();
+        self.suggest.at = None;
+    }
+
+    /// Closes the menu until another word asks for one.
+    pub fn close_suggest(&mut self) {
+        self.suggest.closed = self.suggesting().map(mark).or(self.suggest.closed);
+    }
+
     /// Follows the word at the caret, and reads what it needs from outside.
+    /// Moving the caret can only close the menu, as in T3 Code.
     pub fn sync_suggest(&mut self) {
-        let Some(trigger) = trigger(&self.active.draft) else {
-            self.suggest.closed = None;
-            self.suggest.basis = None;
-            self.suggest.items.clear();
-            self.suggest.at = None;
-            return;
+        let edited = self.edited();
+        let before = self.suggest.basis.as_ref().map(|b| mark(&b.trigger));
+        let Some(trigger) =
+            trigger(&self.active.draft).filter(|t| edited || before == Some(mark(t)))
+        else {
+            return self.end_suggest();
         };
-        if self.suggest.closed.is_some_and(|at| at != trigger.start) {
+        if self.suggest.closed.is_some_and(|at| at != mark(&trigger)) {
             self.suggest.closed = None;
         }
         match trigger.kind {
-            Kind::Path => self.read_entries(),
-            Kind::Pull => self.read_pulls(),
+            Kind::Path => self.read_entries(before != Some(mark(&trigger))),
+            Kind::Pull => self.look_for_pulls(&trigger.query),
             Kind::Slash | Kind::Skill => self.ask_abilities(&self.active.provider.clone()),
         }
         let basis = Basis {
@@ -159,6 +215,8 @@ impl Studio {
             thread: self.active.target.thread,
             revision: self.suggest.revision,
             abilities: self.abilities.revision,
+            models: self.selector.available.len(),
+            skills_in_slash: self.options.now.skills_in_slash,
             trigger,
         };
         if self.suggest.basis.as_ref() == Some(&basis) {
@@ -177,11 +235,13 @@ impl Studio {
         }
     }
 
-    fn read_entries(&mut self) {
+    /// Refresh on a new mention. A tool may have created or renamed files
+    /// since the last one. Keep the previous results while reading.
+    fn read_entries(&mut self, opening: bool) {
         let Some(root) = self.working_folder().map(str::to_owned) else {
             return;
         };
-        if self.suggest.reading || self.suggest.root.as_ref() == Some(&root) {
+        if self.suggest.reading || (!opening && self.suggest.root.as_ref() == Some(&root)) {
             return;
         }
         let Some(worker) = &self.worker else { return };
@@ -196,33 +256,6 @@ impl Studio {
         self.suggest.reading = asked.is_ok();
     }
 
-    fn read_pulls(&mut self) {
-        let project = self.active.target.project;
-        let fresh = self
-            .suggest
-            .pulls
-            .as_ref()
-            .is_some_and(|p| p.project == project && p.at.elapsed() < FRESH);
-        if fresh || self.suggest.asking || !self.library_ui.interactive {
-            return;
-        }
-        let Some(worker) = &self.worker else { return };
-        let scope = forge::Scope {
-            standing: forge::Standing::All,
-            order: forge::Order::Updated,
-            project: Some(project),
-            ..forge::Scope::new(forge::Kind::Pull)
-        };
-        let asked = worker.task(move |store| {
-            let rows = store
-                .forge_board(&scope, None)
-                .map(|board| board.rows)
-                .map_err(|e| e.to_string());
-            Event::Suggest(worker::Found::Pulls(project, rows))
-        });
-        self.suggest.asking = asked.is_ok();
-    }
-
     pub fn accept_suggest(&mut self, found: worker::Found) {
         match found {
             worker::Found::Files(root, files) => {
@@ -233,19 +266,7 @@ impl Studio {
                     Vec::new()
                 });
             }
-            worker::Found::Pulls(project, rows) => {
-                self.suggest.asking = false;
-                let (rows, error) = match rows {
-                    Ok(rows) => (rows, None),
-                    Err(error) => (Vec::new(), Some(error)),
-                };
-                self.suggest.pulls = Some(Pulls {
-                    project,
-                    rows,
-                    error,
-                    at: Instant::now(),
-                });
-            }
+            worker::Found::Pulls(found) => self.accept_pulls(*found),
         }
         self.suggest.revision = self.suggest.revision.saturating_add(1);
         self.sync_suggest();
@@ -254,9 +275,9 @@ impl Studio {
     /// Up, Down, Enter, Tab and Escape while the menu is open.
     pub fn suggest_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         self.sync_suggest();
-        let Some(start) = self.suggesting().map(|t| t.start) else {
+        if self.suggesting().is_none() {
             return false;
-        };
+        }
         let count = self.suggest.items.len();
         let now = self
             .suggest
@@ -265,7 +286,7 @@ impl Studio {
             .position(|i| Some(&i.id) == self.suggest.at.as_ref());
         let next = match event.key {
             Key::Escape => {
-                self.suggest.closed = Some(start);
+                self.close_suggest();
                 return true;
             }
             _ if count == 0 => return false,
@@ -273,7 +294,7 @@ impl Studio {
             Key::Up => now
                 .and_then(|i| i.checked_sub(1))
                 .unwrap_or(count.saturating_sub(1)),
-            Key::Enter | Key::Tab if !event.mods.shift && !event.mods.cmd => {
+            Key::Enter | Key::Tab if !event.mods.shift && !event.mods.cmd && !event.mods.ctrl => {
                 let Some(id) = self.suggest.at.clone() else {
                     return false;
                 };

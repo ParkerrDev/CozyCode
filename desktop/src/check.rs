@@ -77,6 +77,7 @@ pub fn check_ui() -> Result<()> {
     std::env::set_current_dir(dir.path())?;
     check_frame(&dir)?;
     check_organizer()?;
+    check_order(|_| Ok(()))?;
     check_stream(|_| Ok(()))?;
     let store = Store::at(dir.path())?;
     let ids = (0..4)
@@ -222,6 +223,88 @@ printf '%s\n' 'Restore the cursor after loading the draft.'"#;
     Ok((store, id))
 }
 
+fn in_order(rt: &mut Runtime<Studio>, id: i64) -> Result<()> {
+    let mut below = 0.;
+    for key in [
+        format!("working-{id}"),
+        format!("live-said-{id}-0"),
+        format!("live-tools-{id}-0-group"),
+        format!("live-said-{id}-2"),
+        format!("live-said-{id}-3"),
+        format!("live-tools-{id}-2"),
+        format!("live-said-{id}-5"),
+        format!("live-tools-{id}-3"),
+    ] {
+        let (x, y) = rt.find(&key).with_context(|| format!("Missing {key}"))?;
+        ensure!(y > below && x < 1420., "{key} is out of order");
+        below = y;
+    }
+    let right = |key: &str| {
+        let all = rt.elements();
+        let found = all.iter().find(|e| e.key.as_deref() == Some(key));
+        found.map(|e| e.rect[0] + e.rect[2])
+    };
+    let row = right(&format!("live-tools-{id}-3"));
+    let column = right(&format!("live-work-{id}"));
+    ensure!(
+        row.zip(column)
+            .is_some_and(|(row, column)| row <= column + 1.),
+        "A long command leaves the column: {row:?} of {column:?}"
+    );
+    Ok(())
+}
+
+/// What a turn says and does stands on the screen in the order it came.
+pub fn check_order(capture: impl FnOnce(&mut Runtime<Studio>) -> Result<()>) -> Result<()> {
+    use crate::work::Update;
+    use omarchycode::{Tool, ToolState};
+    let dir = tempfile::tempdir()?;
+    let (store, id) = live_fixture(&dir)?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.state.worker = Some(crate::worker::Worker::new(
+        store,
+        std::sync::Arc::new(|| {}),
+    ));
+    rt.paste("Make the list keep its order");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/send")?;
+    wait_until(&mut rt, |s| {
+        let job = s.jobs.get(&id);
+        job.is_some_and(|j| j.live.reply().contains("selection"))
+    })?;
+    let call = |number, name: &str, input: &str, state| {
+        let mut tool = Tool::new(name, state).carry(input, "");
+        tool.number = number;
+        Update::Tool(tool)
+    };
+    let done = ToolState::Completed;
+    let long = format!(
+        "cargo test --workspace {}",
+        "--exclude something ".repeat(20)
+    );
+    let updates = [
+        call(1, "Read", "/work/harbor/list.rs", done),
+        call(2, "Bash", "rg -n order src", done),
+        Update::Text("The list is sorted by name.".into()),
+        Update::NextMessage,
+        Update::Text("I sort it by place instead.".into()),
+        call(3, "Edit", "/work/harbor/list.rs", done),
+        Update::Text("Now I run the tests.".into()),
+        call(4, "Bash", &long, ToolState::Running),
+    ];
+    rt.update(|s, tx| {
+        for update in updates {
+            s.stream_update(id, update);
+        }
+        tx.settle();
+    });
+    rt.frame(0.);
+    in_order(&mut rt, id)?;
+    capture(&mut rt)?;
+    std::fs::write(dir.path().join("finish"), "")?;
+    wait_until(&mut rt, |s| s.jobs.is_empty())
+}
+
 pub fn check_stream(capture: impl FnOnce(&mut Runtime<Studio>) -> Result<()>) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (store, id) = live_fixture(&dir)?;
@@ -230,13 +313,14 @@ pub fn check_stream(capture: impl FnOnce(&mut Runtime<Studio>) -> Result<()>) ->
         store.clone(),
         std::sync::Arc::new(|| {}),
     ));
+    rt.state.connect_agents();
     rt.paste("How should we preserve the cursor across restarts?");
     rt.frame(0.);
     click(&mut rt, "pane-1/send")?;
     wait_until(&mut rt, |s| {
         s.jobs
             .get(&id)
-            .is_some_and(|j| j.live.reply.contains("selection"))
+            .is_some_and(|j| j.live.reply().contains("selection"))
             && s.thread(id).is_some_and(|t| t.status == "running")
     })?;
     let key = format!("live-reply-{id}");
@@ -563,4 +647,33 @@ fn check_trailing_buttons(dir: &TempDir) -> Result<()> {
         "Window controls overlap the top bar at {x}"
     );
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn capture_review() -> impl FnMut(&mut Runtime<Studio>, &str) -> Result<()> {
+    use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
+    let out = std::env::var_os("COZY_REVIEW_PICTURES");
+    let mut resources = None;
+    move |rt, name| {
+        let Some(path) = &out else { return Ok(()) };
+        if resources.is_none() {
+            let gpu = Gpu::try_new(Gpu::instance(), None).map_err(anyhow::Error::msg)?;
+            let target = Offscreen::new(&gpu.device, 1420, 900);
+            let renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+            resources = Some((gpu, target, renderer));
+        }
+        let (gpu, target, renderer) = resources.as_mut().context("render")?;
+        for _ in 0..4 {
+            rt.settle_all();
+            rt.frame(0.1);
+            renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, target, rt);
+        }
+        write_png(
+            &std::path::PathBuf::from(path).join(format!("{name}.png")),
+            1420,
+            900,
+            &target.read(&gpu.device),
+        )?;
+        Ok(())
+    }
 }

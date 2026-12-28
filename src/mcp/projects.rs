@@ -58,8 +58,11 @@ pub struct Show {
 enum Task {
     Create,
     Rename,
+    Identity,
+    Relocate,
+    ChangeFolder,
     AddFolder,
-    /// Takes the project and its conversations out of BooCode.
+    /// Takes the project and its conversations out of CozyCode.
     Remove,
 }
 
@@ -70,6 +73,9 @@ pub(super) struct Edit {
     project: Option<i64>,
     name: Option<String>,
     folder: Option<String>,
+    previous_folder: Option<String>,
+    icon: Option<String>,
+    name_from: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -139,9 +145,46 @@ impl crate::Store {
 }
 
 impl Server<'_> {
+    fn project_identity(&self, id: i64, edit: &Edit) -> Result<Value> {
+        use crate::identity::{Change, Subject};
+        check(
+            edit.name.is_some() || edit.name_from.is_some() || edit.icon.is_some(),
+            "Give a name, name_from or icon",
+        )?;
+        let change = Change {
+            name: edit.name.as_deref(),
+            from: edit.name_from.as_deref(),
+            icon: edit.icon.as_deref(),
+        };
+        let details = self.store.set_identity(Subject::Project(id), &change)?;
+        self.store.refresh_identities()?;
+        Ok(json!({"project":id, "identity":details, "done":true}))
+    }
+
+    fn edited_project(&self, args: &Edit) -> Result<crate::Project> {
+        let id = match (args.project, self.here, args.change) {
+            (Some(id), _, _) => id,
+            (None, Some(here), Task::Identity | Task::Rename | Task::Relocate) => {
+                self.store.thread_by_id(here)?.project
+            }
+            _ => return Err(invalid("Say which project")),
+        };
+        self.store
+            .snapshot()?
+            .projects
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| invalid("That project is not in this workspace"))
+    }
+
     pub(super) fn update_project(&self, args: &Edit) -> Result<Value> {
         let name = || needed(args.name.as_ref(), "name");
         let folder = || needed(args.folder.as_ref(), "folder");
+        check(
+            matches!(args.change, Task::Rename | Task::Identity)
+                || (args.icon.is_none() && args.name_from.is_none()),
+            "Use identity for icon or name_from",
+        )?;
         if matches!(args.change, Task::Create) {
             let folder = folder()?.to_owned();
             let last = folder.rsplit('/').find(|p| !p.is_empty());
@@ -149,20 +192,36 @@ impl Server<'_> {
             let id = self.store.project(name, std::slice::from_ref(&folder))?;
             return Ok(json!({"project": id, "name": name}));
         }
-        let id = args.project.ok_or_else(|| invalid("Say which project"))?;
-        let project = self
-            .store
-            .snapshot()?
-            .projects
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or_else(|| invalid("That project is not in this workspace"))?;
+        let project = self.edited_project(args)?;
+        let id = project.id;
         match args.change {
-            Task::Rename => {
-                let root = project.roots.first().cloned().unwrap_or_default();
-                self.store.edit_project(&project, name()?, &root)?;
+            Task::Identity | Task::Rename => return self.project_identity(id, args),
+            Task::Relocate => {
+                let old = args
+                    .previous_folder
+                    .as_ref()
+                    .or_else(|| project.roots.first())
+                    .ok_or_else(|| invalid("Missing project folder"))?;
+                let done = self.store.relocate_folder(id, old, folder()?)?;
+                self.store.refresh_identities()?;
+                return Ok(json!({"project":id,"done":done,"after_turns":!done}));
             }
-            Task::AddFolder => self.store.add_root(id, folder()?)?,
+            Task::ChangeFolder => {
+                self.free()?;
+                check(
+                    !self.store.is_scratch(&project),
+                    "Chats has no project folder to replace",
+                )?;
+                self.store
+                    .edit_project(&project, &project.name, folder()?)?;
+            }
+            Task::AddFolder => {
+                check(
+                    !self.store.is_scratch(&project),
+                    "Keep Chats outside project folders",
+                )?;
+                self.store.add_root(id, folder()?)?;
+            }
             Task::Remove => {
                 check(
                     name()? == project.name,
@@ -228,7 +287,7 @@ impl Server<'_> {
             Deed::Remove => {
                 let name = needed(args.name.as_ref(), "name")?;
                 let own = shell.list()?.iter().any(|a| a.own && a.name == name);
-                check(own, "Only actions made in BooCode can be removed here")?;
+                check(own, "Only actions made in CozyCode can be removed here")?;
                 shell.remove(name)?;
                 Ok(json!({"removed": name}))
             }

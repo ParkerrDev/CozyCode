@@ -10,6 +10,7 @@ use crate::{
     settings::rows::{Line, card, entry, heading, outline, section, toggle},
     theme::Colors,
 };
+use omarchycode_remote::Firewall;
 use rune::{El, TextEdit, Tx, col, row, text};
 
 fn device(input: Input) -> Action {
@@ -98,24 +99,31 @@ impl Studio {
         let c = self.data.colors;
         let busy = self.devices.pending.is_some();
         let door = self.devices.door;
-        let mut rows = vec![self.phone_row()];
+        let mut rows = Vec::new();
+        if door.on && door.firewall != Firewall::Off {
+            let detail = format!(
+                "Allow TCP port {} on private networks. Tailscale works without this.",
+                door.port
+            );
+            let (title, open) = if door.firewall == Firewall::RuleRequested {
+                (
+                    "Wi-Fi connection trouble?",
+                    outline("phone-wall", "Reapply rule", c, device(Input::Wall)),
+                )
+            } else {
+                (
+                    "Connect over Wi-Fi",
+                    primary("phone-wall", "Open port", c, device(Input::Wall)),
+                )
+            };
+            rows.push(Line::new("phone-port", title, &detail).show(c, open.disabled(busy)));
+        }
+        rows.push(self.phone_row());
         if door.port > 0 {
             let title = "Phone access";
             let on = toggle("phone-on", title, door.on, c, device(Input::Door(!door.on)));
             rows.push(
                 Line::new("phones", title, "Off keeps every phone out.").show(c, on.disabled(busy)),
-            );
-        }
-        if door.on && door.walled {
-            let detail = format!(
-                "Home Wi-Fi needs port {} open. Tailscale works either way.",
-                door.port
-            );
-            rows.push(
-                Line::new("phone-port", "This computer has a firewall", &detail).show(
-                    c,
-                    outline("phone-wall", "Open port", c, device(Input::Wall)).disabled(busy),
-                ),
             );
         }
         rows

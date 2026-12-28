@@ -95,12 +95,12 @@ fn scan(query: &str) -> Scan {
 fn rendered_phrases_omit_links_and_preserve_source_boundaries() -> Result<()> {
     let mut scan = scan("strasse cafe");
     let source = "[Straße](https://example.org/strasse-cafe) **Café**";
-    scan.live = Some((source.into(), source.into()));
+    scan.live = Some((source.into(), vec![(0, source.into())]));
     let mut results = Matches::default();
     scan.page(&mut results, None, &[]);
     assert_eq!(results.hits.len(), 1);
     let hit = results.hits.first().context("match")?;
-    assert_eq!(hit.row, Row::Reply);
+    assert_eq!(hit.row, Row::Reply(0));
     let shown: String = hit
         .ranges
         .iter()
@@ -119,7 +119,7 @@ fn rendered_phrases_omit_links_and_preserve_source_boundaries() -> Result<()> {
 fn literal_matches_cross_chunk_boundaries_and_dense_output_is_capped() -> Result<()> {
     let mut scan = scan("café");
     let text = format!("{}CAFÉ café", " ".repeat(65_533));
-    scan.live = Some((String::new(), text));
+    scan.live = Some((String::new(), vec![(0, text)]));
     let mut results = Matches::default();
     scan.page(&mut results, None, &[]);
     assert_eq!(results.hits.len(), 2);
@@ -127,7 +127,7 @@ fn literal_matches_cross_chunk_boundaries_and_dense_output_is_capped() -> Result
         results.hits.first().context("first")?.ranges.first(),
         Some(&(65_533..65_538))
     );
-    scan.live = Some((String::new(), "é".repeat(200_000)));
+    scan.live = Some((String::new(), vec![(0, "é".repeat(200_000))]));
     scan.query = "é".into();
     let mut dense = Matches::default();
     scan.page(&mut dense, None, &[]);
@@ -159,7 +159,7 @@ for step in ['next','finish']:
     pump_until(&mut rt, |s| {
         s.jobs
             .get(&1)
-            .is_some_and(|job| job.live.reply.contains("**reply**"))
+            .is_some_and(|job| job.live.reply().contains("**reply**"))
     })?;
     find(&mut rt, false);
     rt.paste("reply 11");
@@ -168,7 +168,7 @@ for step in ['next','finish']:
     assert_eq!(rt.state.find.results.hits.len(), 2);
     assert_eq!(
         rt.state.find.results.hits.last().context("live hit")?.row,
-        Row::Reply
+        Row::Reply(0)
     );
     click(&mut rt, "find-next")?;
     wait(&mut rt)?;

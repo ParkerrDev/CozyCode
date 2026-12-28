@@ -1,4 +1,4 @@
-Local evidence for this build of P3 Code
+Local evidence for this build of CozyCode
 
 Desktop on Omarchy and Mac and the iPhone app are native Rust clients built with Rune. The web site is separate.
 D1. desktop/src/sidebar.rs shows project and provider names. desktop/src/devices.rs contains device settings.

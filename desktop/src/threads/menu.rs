@@ -87,6 +87,9 @@ fn step(keys: &[String], at: usize, event: &KeyEvent, tx: &mut Tx) -> bool {
 impl Studio {
     /// The menu for the thread whose row was right clicked, beside that row.
     pub fn thread_menu(&self) -> Option<El> {
+        if let Some(origin) = &self.threads.away {
+            return Some(self.away_menu(origin));
+        }
         let t = self.thread(self.references.menu?)?;
         if self.origin(t.id).is_some() {
             return self.guest_menu(t);
@@ -120,6 +123,26 @@ impl Studio {
                 from,
                 place,
             ),
+        )
+    }
+
+    fn away_menu(&self, origin: &omarchycode::away::Origin) -> El {
+        let id = self.copy_of(&origin.device, origin.thread);
+        let items = if let Some(t) = id.and_then(|id| self.thread(id)) {
+            self.pane_items(t)
+        } else {
+            vec![
+                Item::of("beside", "Open in a new pane", Input::OpenAway(true))
+                    .disabled(!self.space()),
+                Item::of("here", "Open in current pane", Input::OpenAway(false)),
+            ]
+        };
+        let menu = self.menu("thread-menu", "Pane actions", 230., [items]);
+        self.attach(
+            menu.modal_tx(true, |s: &mut Self, _| s.close_thread_menus())
+                .modal_secondary_repost(true),
+            format!("away-{}-{}", origin.device, origin.thread),
+            (Side::Right, Align::Start, 6.),
         )
     }
 
@@ -198,7 +221,7 @@ impl Studio {
     /// on screen.
     fn at_hand(&self, t: &Thread) -> Vec<Item> {
         if self.top.menu.is_none() {
-            return Vec::new();
+            return self.pane_items(t);
         }
         let find = Action::Find(crate::find::Input::Open);
         let tree = Action::Show(crate::Panel::Tree);
@@ -210,6 +233,43 @@ impl Studio {
             self.split_item(),
             Self::shell_item(),
         ]
+    }
+
+    fn pane_items(&self, t: &Thread) -> Vec<Item> {
+        let id = t.id;
+        let mut items = Vec::new();
+        if let Some(n) = self.thread_pane(id) {
+            if n != self.active.number {
+                items.push(Item::of("focus", "Focus pane", Input::Beside(id)));
+            }
+            if self.others.is_empty() {
+                items.push(self.split_item());
+            } else {
+                let label = if self.expanded && n == self.active.number {
+                    "Show all panes"
+                } else {
+                    "Maximize pane"
+                };
+                items.push(Item::of("zoom", label, Input::ZoomPane(id)));
+                items.push(Item::of("close-pane", "Close pane", Input::ClosePane(id)));
+            }
+        } else if !self.popped(id) {
+            items.push(
+                Item::of("beside", "Open in a new pane", Input::Beside(id)).disabled(!self.space()),
+            );
+            let target = crate::Target {
+                thread: Some(id),
+                project: t.project,
+                parent: None,
+            };
+            items.push(Item::new(
+                "here",
+                "Open in current pane",
+                self.open_action(target),
+            ));
+        }
+        items.push(self.popout_item(id));
+        items
     }
 
     fn menu<const N: usize>(
@@ -258,6 +318,26 @@ impl Studio {
             .role("menu")
             .label(label.to_owned())
             .child(items)
+    }
+
+    /// The menu of something small, such as an image, beside it.
+    pub fn short_menu(
+        &self,
+        key: &str,
+        label: &str,
+        anchor: &str,
+        lines: Vec<(&str, &str, Action)>,
+    ) -> El {
+        let line = |(key, label, action)| Item::new(key, label, action);
+        let menu = self.menu(key, label, 170., [lines.into_iter().map(line).collect()]);
+        self.attach(
+            menu.modal_tx(true, |s: &mut Self, tx| {
+                s.picture_input(crate::pictures::Input::Menu(None), tx);
+            })
+            .modal_secondary_repost(true),
+            anchor,
+            (Side::Bottom, Align::Start, 6.),
+        )
     }
 
     fn menu_row(&self, item: Item) -> El {
@@ -332,10 +412,14 @@ impl Studio {
             Item::of("rename", "Rename…", rename).hint("F2"),
             Item::sub("group", "Group", Sub::Organize),
         ];
-        if self.data.overview.projects.len() > 1 {
-            items.push(
-                Item::sub("move", "Move to project", Sub::Move).disabled(self.thread_running(t.id)),
-            );
+        let can_move = self
+            .data
+            .overview
+            .projects
+            .iter()
+            .any(|p| p.id != t.project || !self.scratch(p));
+        if t.parent.is_none() && can_move {
+            items.push(Item::sub("move", "Move to project", Sub::Move));
         }
         items
     }
@@ -349,11 +433,9 @@ impl Studio {
                 .disabled(running || self.facts(id).is_none_or(|f| !f.replied)),
             Item::of("handoff", "Hand off…", Input::HandOff(id)).disabled(running),
         ];
-        if self.panes().all(|p| p.target.thread != Some(id)) {
-            let beside = Item::of("beside", "Open in a new pane", Input::Beside(id));
-            items.insert(0, beside.disabled(!self.space()));
+        if self.top.menu.is_some() {
+            items.insert(0, self.popout_item(id));
         }
-        items.insert(0, self.popout_item(id));
         if running {
             items.push(Item::of("stop", "Stop", Input::Stop(id)));
         }
@@ -469,14 +551,45 @@ impl Studio {
     }
 
     fn projects_for(&self, t: &Thread) -> Vec<Item> {
-        self.data
+        let pending = self.facts(t.id).and_then(|f| f.pending_project);
+        let mut items = Vec::new();
+        if pending.is_some() {
+            items.push(Item::of(
+                "move-cancel",
+                "Cancel move",
+                Input::Move(t.id, Some(t.project)),
+            ));
+        }
+        let scratch = self
+            .data
             .overview
             .projects
             .iter()
-            .filter(|p| p.id != t.project)
-            .take(PROJECTS)
-            .map(|p| Item::of(&format!("move-{}", p.id), &p.name, Input::Move(t.id, p.id)))
-            .collect()
+            .find(|p| self.scratch(p))
+            .map(|p| p.id);
+        if scratch != Some(t.project) && (pending.is_none() || pending != scratch) {
+            items.push(Item::of(
+                "detach",
+                "Detach from project",
+                Input::Move(t.id, None),
+            ));
+        }
+        items.extend(
+            self.data
+                .overview
+                .projects
+                .iter()
+                .filter(|p| p.id != t.project && Some(p.id) != scratch && Some(p.id) != pending)
+                .take(PROJECTS)
+                .map(|p| {
+                    Item::of(
+                        &format!("move-{}", p.id),
+                        &p.name,
+                        Input::Move(t.id, Some(p.id)),
+                    )
+                }),
+        );
+        items
     }
 
     fn copies(&self, id: i64) -> Vec<Item> {

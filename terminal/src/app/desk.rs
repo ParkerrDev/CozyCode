@@ -631,7 +631,7 @@ impl App {
             live.sent = None;
         }
         let mut entries = leaf.entries;
-        page::keep_open(&pane.entries, &mut entries);
+        page::keep_open(&mut pane.entries, &mut entries);
         slot.base = entries.len();
         pane.entries = entries;
         pane.older = leaf.older;

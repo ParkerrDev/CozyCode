@@ -17,7 +17,7 @@ bin/guard python3 -B kern/sync/build.py "$work/sync"
 
 ## Workspace compatibility
 
-On **exit 78**, stop and update P3 Code or check that the intended
+On **exit 78**, stop and update CozyCode or check that the intended
 workspace was selected. Do not retry automatically. The command writes
 one diagnostic to stderr and no reply. It leaves the workspaces, caller
 pin and pair checkpoints intact. Use `RestartPreventExitStatus=78` in

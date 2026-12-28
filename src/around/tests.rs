@@ -24,7 +24,7 @@ fn agents_see_each_other_and_hear_every_message_once() -> anyhow::Result<()> {
     working(&store, two, "Fix the lexer")?;
     let told = store.write(|db| brief(db, two, &[]))?.unwrap_or_default();
     assert!(told.contains("1 of them in this project") && told.contains("Measure the parser"));
-    assert!(told.contains("$BOOCODE_SCRATCH") && !told.contains("Fix the lexer"));
+    assert!(told.contains("$COZYCODE_SCRATCH") && !told.contains("Fix the lexer"));
     assert_eq!(store.hear(two)?, None);
 
     store.quiet(one, 500, "bench")?;
@@ -46,5 +46,25 @@ fn agents_see_each_other_and_hear_every_message_once() -> anyhow::Result<()> {
     store.set_switch(Switch::Aware, 0)?;
     let told = store.write(|db| brief(db, two, &[]))?.unwrap_or_default();
     assert!(!told.contains("Other agents"));
+    Ok(())
+}
+
+#[test]
+fn no_echoes_or_expired_interruptions_but_people_can_repeat_themselves() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let one = store.thread(1, "Codex", None)?;
+    let two = store.thread(1, "Codex", None)?;
+    let room = Room::Project(1);
+    let first = store.say(room, Some(one), "Please wait")?;
+    assert_eq!(store.say(room, Some(one), "Please  wait")?, first);
+    assert!(store.hear(two)?.is_some());
+    assert!(store.hear(two)?.is_none());
+    store.quiet(one, 2, "build")?;
+    store.quiet(one, 0, "")?;
+    assert!(store.hear(two)?.is_none());
+    store.say(room, None, "Ready")?;
+    store.say(room, None, "Ready")?;
+    assert_eq!(store.chat(room, None, 10)?.len(), 3);
     Ok(())
 }

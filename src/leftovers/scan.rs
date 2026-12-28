@@ -481,6 +481,13 @@ pub(super) fn scan(home: &Path, roots: &[PathBuf], walk: &Walk<'_>) -> Found {
         .map(|i: Item| ((i.path.clone(), i.kind), i))
         .collect();
     let mut items: Vec<Item> = once.into_values().collect();
+    let t3 = super::t3::Folders::at(home);
+    for item in &mut items {
+        if t3.holds(&item.path) {
+            item.verdict = Verdict::Busy;
+            item.why = "In use by T3 Code".into();
+        }
+    }
     items.sort_by_key(|i| std::cmp::Reverse(i.bytes));
     Found {
         items,

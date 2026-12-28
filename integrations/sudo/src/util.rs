@@ -4,6 +4,25 @@ use std::io::{BufRead, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// Recover the login bus for keyring helpers started by clients that strip
+/// session variables. Respect an explicitly selected or disabled bus.
+#[must_use]
+pub fn session_bus() -> Option<String> {
+    std::env::var("DBUS_SESSION_BUS_ADDRESS").ok().or_else(|| {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
+            let uid = nix::unistd::getuid().as_raw();
+            let path = format!("/run/user/{uid}/bus");
+            let info = std::fs::symlink_metadata(&path).ok()?;
+            if info.uid() == uid && info.file_type().is_socket() {
+                return Some(format!("unix:path={path}"));
+            }
+        }
+        None
+    })
+}
+
 pub struct Output {
     pub status: i32,
     pub stdout: Vec<u8>,
@@ -27,7 +46,13 @@ pub fn run_capture(
     args: &[&str],
     stdin_bytes: Option<&[u8]>,
 ) -> std::io::Result<Output> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    if Path::new(program).ends_with("secret-tool") {
+        if let Some(bus) = session_bus() {
+            command.env("DBUS_SESSION_BUS_ADDRESS", bus);
+        }
+    }
+    let mut child = command
         .args(args)
         .stdin(if stdin_bytes.is_some() {
             Stdio::piped()
@@ -337,7 +362,7 @@ const READ_CHUNK: usize = 64 * 1024;
 fn too_long() -> std::io::Error {
     std::io::Error::new(
         ErrorKind::InvalidInput,
-        "the input is longer than BooCode will read",
+        "the input is longer than CozyCode will read",
     )
 }
 

@@ -1,5 +1,4 @@
-//! The launcher icon follows the Omarchy accent. Omarchy's theme hook runs
-//! `tasto icon install` after every theme change.
+//! The launcher keeps the full-color cup on a transparent background.
 
 use crate::{Error, Result};
 use std::{
@@ -10,13 +9,10 @@ use std::{
     process::Command,
 };
 
-const SYMBOLIC: &str = include_str!("../assets/icon-symbolic.svg");
-
-/// The symbolic mark filled with the current system accent.
+/// The launcher artwork, independent of the desktop accent.
 #[must_use]
 pub fn themed_icon() -> String {
-    let accent = format!("#{:06x}", crate::palette("system").accent);
-    SYMBOLIC.replace("currentColor", &accent)
+    include_str!("../assets/icon.svg").to_owned()
 }
 
 /// Replace the user's scalable launcher icon in one step, then refresh the
@@ -72,6 +68,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("icon folder"))?;
         let names = fs::read_dir(folder)?.count();
         assert_eq!(names, 1, "no staged copy is left behind");
+        assert_eq!(themed_icon(), include_str!("../assets/icon.svg"));
         assert!(!themed_icon().contains("currentColor"));
         Ok(())
     }

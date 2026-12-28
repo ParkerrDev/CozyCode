@@ -23,6 +23,7 @@ fn account(name: &str, score: Option<f64>, windows: Vec<Window>) -> Candidate {
         same_model: false,
         score,
         time: None,
+        spend: None,
         local: false,
         windows,
         access: Access::Ready,
@@ -329,4 +330,26 @@ fn a_local_model_never_goes_before_a_hosted_one_and_modes_move_the_rest() {
     assert_eq!(by(Strategy::Balanced), ["Big", "Quick", "New", "Local"]);
     assert_eq!(by(Strategy::Smartest), ["Big", "Quick", "New", "Local"]);
     assert_eq!(by(Strategy::Fastest), ["Quick", "Big", "New", "Local"]);
+}
+
+#[test]
+fn saver_prefers_lower_cost_at_similar_quality_and_respects_manual_order() {
+    let mut a = account("A", Some(60.), vec![]);
+    let mut b = account("B", Some(59.), vec![]);
+    a.spend = Some(0.5);
+    b.spend = Some(0.1);
+    let both = vec![a, b];
+    assert_eq!(
+        names(&rank(both.clone(), None, Strategy::Saver, NOW)),
+        ["B", "A"]
+    );
+    assert_eq!(
+        names(&rank(
+            both,
+            Some(&["A".into(), "B".into()]),
+            Strategy::Saver,
+            NOW
+        )),
+        ["A", "B"]
+    );
 }

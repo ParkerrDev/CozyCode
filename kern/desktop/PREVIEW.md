@@ -1,4 +1,4 @@
-# P3 Code desktop preview
+# CozyCode desktop preview
 
 On Linux with Wayland, run `./p3-metal` from this directory. Keep the
 executable and its assets together. This private build opens a sample

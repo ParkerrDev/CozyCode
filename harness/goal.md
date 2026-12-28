@@ -1,44 +1,44 @@
-# Goal: finish porting BooCode to Metal
+# Goal: finish porting CozyCode to Metal
 
-The repository is `/home/aphunt/.t3/projects/boocode-metal-port` (branch
+The repository is `/home/aphunt/.t3/projects/cozycode-metal-port` (branch
 `metal-port-qwen`). Several agents work on it at once, each in its own git
-worktree and branch under `/home/aphunt/.t3/projects/boocode-metal-port-lanes`;
+worktree and branch under `/home/aphunt/.t3/projects/cozycode-metal-port-lanes`;
 your turn message names yours. Work and commit only there. After every round
 the harness merges each lane into `metal-port-qwen` and runs the gate on it.
-BooCode is the coding-agent desktop app. Its working reference implementation is
-Rust (`src/`, `desktop/`, `remote/`). Your job is to make a BooCode built only
+CozyCode is the coding-agent desktop app. Its working reference implementation is
+Rust (`src/`, `desktop/`, `remote/`). Your job is to make a CozyCode built only
 with the Metal compiler that behaves exactly like the Rust one, then keep going
 until the harness gate passes. You cannot finish any other way: a separate
 program runs you again after every turn until the gate passes twice in a row.
 
-## What the gate checks (read-only: `/home/aphunt/.local/share/boocode-harness/gate.plan`)
+## What the gate checks (read-only: `/home/aphunt/.local/share/cozycode-harness/gate.plan`)
 
 1. Pinned files are unchanged: the Rust sources, `tests/`, `harness/`,
    `kern/check`, `kern/*/check`, every frozen `kern/**/reference/**` and
    every test oracle (`*_test.py`, fixtures, `compare*.py`, `*oracle*.py`,
-   `freeze*.py`). The list is `/home/aphunt/.local/share/boocode-harness/pinned.list`.
+   `freeze*.py`). The list is `/home/aphunt/.local/share/cozycode-harness/pinned.list`.
    Never edit, move or delete them. Build helpers such as `build.py` are yours.
 2. No compiled program is committed to the repository.
 3. `kern/package OUT` exists, is executable and builds the whole app into
    `OUT` from this repository using only the Metal compiler. During that
    build and during the black-box tests, `cargo`, `rustc`, `~/.cargo`,
-   `~/.rustup`, every Rust BooCode binary and the scratch tree under
+   `~/.rustup`, every Rust CozyCode binary and the scratch tree under
    `omarchycode/target` do not exist, and there is no network. Assets that
    now come from `~/.cargo/git/checkouts` (fonts, for example) must be
    vendored into this repository with their licenses.
-4. `OUT/boocode`, `OUT/boocode-desktop` and `OUT/boocode-remote` exist.
+4. `OUT/cozycode`, `OUT/cozycode-desktop` and `OUT/cozycode-remote` exist.
 5. Every file in `OUT` that is a program is a Metal-built ELF: no scripts
    (no `#!`), no Rust or Cargo traces. Data files (fonts, images) are fine.
-6. `OUT/boocode help` prints exactly the Rust help
-   (`/home/aphunt/.local/share/boocode-harness/reference/help.txt`).
+6. `OUT/cozycode help` prints exactly the Rust help
+   (`/home/aphunt/.local/share/cozycode-harness/reference/help.txt`).
 7. No preview, "unavailable", "not yet" or "offline subset" text in the help.
-8. The whole black-box suite in `tests/` passes against `OUT/boocode`, plus
-   `OUT/boocode-desktop --check-ui`. These are the same tests the Rust app
-   passes (`/home/aphunt/.local/state/boocode-harness/baseline/report.txt`).
+8. The whole black-box suite in `tests/` passes against `OUT/cozycode`, plus
+   `OUT/cozycode-desktop --check-ui`. These are the same tests the Rust app
+   passes (`/home/aphunt/.local/state/cozycode-harness/baseline/report.txt`).
 9. Last, `kern/check` passes. It may build its Rust oracles with cargo.
 
-The last gate report is `/home/aphunt/.local/state/boocode-harness/run/report.txt`
-(the full log is `/home/aphunt/.local/state/boocode-harness/run/gate/gate.log`). Start every turn by reading it and fix
+The last gate report is `/home/aphunt/.local/state/cozycode-harness/run/report.txt`
+(the full log is `/home/aphunt/.local/state/cozycode-harness/run/gate/gate.log`). Start every turn by reading it and fix
 the first failing step.
 
 ## Material you can use (read-only)
@@ -48,12 +48,12 @@ the first failing step.
 - Earlier Metal port work: `kern/` here, and the packaged Metal programs and
   their sources under `/home/aphunt/.t3/projects/omarchycode/target/rune-current/`
   (start with `upgrade8fc9ab0/cpu_wire_bundle/README.md`; its archive
-  `boocode-x86_64.tar.gz` has 100 Metal programs; `*-port` folders hold
+  `cozycode-x86_64.tar.gz` has 100 Metal programs; `*-port` folders hold
   sources). Bring what you need into `kern/` so `kern/package` builds it from
   this repository alone.
-- The Rust app to compare against: `/home/aphunt/.local/share/boocode-harness/rust/boocode`
+- The Rust app to compare against: `/home/aphunt/.local/share/cozycode-harness/rust/cozycode`
   (and `-desktop`, `-remote`). Run it with a temporary `HOME` and
-  `BOOCODE_HOME`, never against real user data.
+  `COZYCODE_HOME`, never against real user data.
 
 ## Rules
 
@@ -69,7 +69,7 @@ the first failing step.
 - Work in small steps: pick the first failing gate step, make it pass, run
   the relevant check yourself, commit, continue.
 - You can run the gate yourself:
-  `/home/aphunt/.local/share/boocode-harness/harness gate /home/aphunt/.local/share/boocode-harness/gate.plan /tmp/gate.log`
+  `/home/aphunt/.local/share/cozycode-harness/harness gate /home/aphunt/.local/share/cozycode-harness/gate.plan /tmp/gate.log`
   (it takes a long time; run single steps by hand while working).
 - Keep a short running log of what you did and what is next in
   `docs/metal-port-log.md` so the next turn can continue.

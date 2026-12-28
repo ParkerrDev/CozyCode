@@ -1,4 +1,4 @@
-//! One step of BooCode against a real T3 Code. `t3/both_ways.py` calls it for
+//! One step of CozyCode against a real T3 Code. `t3/both_ways.py` calls it for
 //! every step, in a home of its own: see there. Alone it does nothing.
 use anyhow::{Context, Result, bail};
 use omarchycode::Store;
@@ -48,7 +48,7 @@ fn step() -> Result<()> {
     let home = Path::new(&home);
     let step: Vec<String> = serde_json::from_str(&env::var("T3_STEP")?)?;
     let step: Vec<&str> = step.iter().map(String::as_str).collect();
-    let store = Store::at(home.join("boocode"))?;
+    let store = Store::at(home.join("cozycode"))?;
     let answer = match step.as_slice() {
         ["follow"] => {
             store.follow(true, &[])?;

@@ -94,5 +94,5 @@ The following findings describe the original pull command and gateway.
   per phone, so a restart on either side needs no new code. The earlier
   session lived in memory for a day at most, and a phone that asks for a code
   each morning is not used. The phone still trusts only the certificate from
-  the code. Whichever BooCode process gets the port serves it, so the desktop,
+  the code. Whichever CozyCode process gets the port serves it, so the desktop,
   the sync service and the terminal can take over from each other.

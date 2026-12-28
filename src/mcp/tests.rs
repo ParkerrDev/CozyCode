@@ -277,11 +277,11 @@ fn every_agent_gets_the_server_in_its_own_way() -> Result<()> {
     given.claude(&mut claude, false);
     let args = words(&claude);
     let config: Value = serde_json::from_str(args.get(1).map_or("", String::as_str))?;
-    let thread = config.pointer("/mcpServers/boocode/env/OMARCHYCODE_THREAD");
+    let thread = config.pointer("/mcpServers/cozycode/env/OMARCHYCODE_THREAD");
     assert_eq!(thread, Some(&json!("7")));
     assert_eq!(
         args.last().map(String::as_str),
-        Some("mcp__boocode,mcp__far,mcp__here")
+        Some("mcp__cozycode,mcp__far,mcp__here")
     );
     let far = config.pointer("/mcpServers/far/url");
     assert_eq!(far, Some(&json!("https://a.b/mcp")));
@@ -290,7 +290,7 @@ fn every_agent_gets_the_server_in_its_own_way() -> Result<()> {
 
     let codex = given.codex().join(" ");
     assert!(
-        codex.contains("mcp_servers.boocode.args=[\"mcp\"]"),
+        codex.contains("mcp_servers.cozycode.args=[\"mcp\"]"),
         "{codex}"
     );
     assert!(codex.contains("env={OMARCHYCODE_THREAD=\"7\","), "{codex}");
@@ -311,11 +311,284 @@ fn every_agent_gets_the_server_in_its_own_way() -> Result<()> {
     let file = std::path::Path::new(&folder).join(".agents/mcp_config.json");
     let file: Value = serde_json::from_slice(&std::fs::read(file)?)?;
     assert_eq!(
-        file.pointer("/mcpServers/boocode/args/0"),
+        file.pointer("/mcpServers/cozycode/args/0"),
         Some(&json!("mcp"))
     );
 
     let first = given.protocol();
     assert_eq!(first.pointer("/0/env/0/value"), Some(&json!("7")));
+    Ok(())
+}
+
+#[test]
+fn goal_edits_are_opt_in_and_cannot_change_the_rules() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let server = Server::new(&store, Some(1));
+    store.set_goal(1, "First")?;
+    let edit = json!({"do":"set","goal":"First, clarified"});
+    assert!(ask(&server, "goal", &edit).is_err());
+    let Some(first) = store.goal(1)? else {
+        return Err(crate::Error::Invalid("missing goal".into()));
+    };
+    store.allow_goal_edits(1, first.begun, true)?;
+    assert!(ask(&server, "goal", &json!({"do":"end"})).is_err());
+    assert!(
+        ask(
+            &server,
+            "goal",
+            &json!({"do":"set","goal":"new","can_pause":true})
+        )
+        .is_err()
+    );
+    let updated = ask(&server, "goal", &edit)?;
+    assert_eq!(updated.get("wanted"), Some(&json!("First, clarified")));
+    assert_eq!(updated.get("begun"), Some(&json!(first.begun)));
+    store.allow_goal_edits(1, first.begun, false)?;
+    assert!(ask(&server, "goal", &edit).is_err());
+    store.allow_goal_edits(1, first.begun, true)?;
+    store.set_goal(1, "Another goal")?;
+    assert!(ask(&server, "goal", &edit).is_err());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn password_tools_follow_the_thread_and_respect_an_existing_opt_out() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let thread = store.thread(1, "Claude", None)?;
+    let server = Server::new(&store, Some(thread));
+    let names = |s: &Server<'_>| {
+        s.tools()
+            .into_iter()
+            .filter_map(|tool| {
+                let name = tool.get("name")?.as_str()?;
+                name.starts_with("keep_").then(|| name.to_owned())
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let denied = |s: &Server<'_>| {
+        assert!(names(s).is_empty());
+        let result = s.result("keep_run", json!({}));
+        assert_eq!(result.get("isError"), Some(&json!(true)));
+        assert!(result.to_string().contains("unavailable to this thread"));
+    };
+    denied(&Server::new(&store, None));
+    store.set_thread_reach(thread, Some(Reach::Sudo))?;
+    assert_eq!(names(&server).len(), 10);
+    store.set_thread_reach(thread, Some(Reach::Project))?;
+    denied(&server);
+    store.set_thread_reach(thread, Some(Reach::Computer))?;
+    assert!(names(&server).contains("keep_list"));
+    store.set_agent_control(false)?;
+    denied(&server);
+    store.set_agent_control(true)?;
+    store.set_tools(&[(
+        crate::tools::Tool {
+            agent: "claude".into(),
+            kind: crate::tools::Kind::Server,
+            name: "keep".into(),
+        },
+        false,
+    )])?;
+    denied(&server);
+    Ok(())
+}
+
+#[test]
+fn both_codex_modes_carry_the_login_session() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let given = Attachment::new(&store, &store.db()?, 1)?;
+    let codex = given.codex().join(" ");
+    let lean = given.codex_thread();
+    for key in ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"] {
+        if let Ok(value) = std::env::var(key) {
+            assert!(codex.contains(&format!("{key}={}", json!(value))));
+            assert_eq!(
+                lean.pointer(&format!("/cozycode/env/{key}")),
+                Some(&json!(value))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn live_ui_patches_are_checked_atomic_reversible_and_discoverable() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let server = Server::new(&store, Some(1));
+    let read = || ask(&server, "get_settings", &json!({"query":"live_ui"}));
+    let write = |value: Value| {
+        ask(
+            &server,
+            "change_setting",
+            &json!({"name":"live_ui","value":value}),
+        )
+    };
+    let first = read()?;
+    assert!(first.pointer("/0/areas/toolbar/default").is_some());
+    let patch = json!({"toolbar":["side","details"],"message_gap":8,"color.accent":"#224466"});
+    let saved = write(patch.clone())?;
+    assert_eq!(saved.get("now"), Some(&patch));
+    assert_eq!(store.live_ui()?.order("toolbar"), ["side", "details"]);
+    assert_eq!(read()?.pointer("/0/value"), Some(&patch));
+    for bad in [
+        json!({"toolbar":["side","side"]}),
+        json!({"composer":["send"]}),
+        json!({"toolbar":["fake"]}),
+        json!({"tools":[]}),
+        json!({"tasks":[]}),
+        json!({"tabs":["tokens"]}),
+        json!({"message_gap":49}),
+        json!({"tool_gap":-1}),
+        json!({"color.accent":"red"}),
+        json!({"not_real":null}),
+        json!({"if_revision":first.pointer("/0/revision"),"message_gap":2}),
+    ] {
+        assert!(write(bad).is_err());
+        assert_eq!(read()?.pointer("/0/value"), Some(&patch));
+    }
+    write(json!({"toolbar":null,"placeholder":"Ready","if_revision":saved.get("revision")}))?;
+    let next = store.live_ui()?;
+    assert_eq!(next.size("message_gap"), 8.);
+    assert_eq!(next.look.placeholder.as_deref(), Some("Ready"));
+    assert!(next.order("toolbar").contains(&"split"));
+    assert_eq!(write(json!("undo"))?.get("now"), Some(&patch));
+    write(Value::Null)?;
+    assert_eq!(store.live_ui()?, crate::live_ui::Layout::default());
+    std::fs::write(dir.path().join(crate::live_ui::FILE), "{")?;
+    assert!(read()?.pointer("/0/error").is_some());
+    assert!(write(json!({"message_gap":2})).is_err());
+    assert_eq!(write(json!("undo"))?.get("now"), Some(&patch));
+    Ok(())
+}
+
+#[test]
+fn agent_detaches_its_own_active_thread_once_and_can_cancel() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let server = Server::new(&store, Some(1));
+    let call = |change: Value| ask(&server, "update_threads", &json!({"changes":[change]}));
+    assert!(call(json!({"project":2,"detach":true})).is_err());
+    assert_eq!(store.snapshot()?.projects.len(), 2);
+    let task = json!({"tasks":[{"title":"Keep this task"}]});
+    ask(&server, "add_tasks", &task)?;
+    let side = store.thread(1, "Echo", Some(1))?;
+    assert!(call(json!({"thread":side,"detach":true})).is_err());
+    store.change(
+        "INSERT INTO messages(thread,role,body) VALUES(1,'user','Keep this')",
+        [],
+    )?;
+    store.change(
+        "UPDATE threads SET status='running' WHERE id IN (1,?1)",
+        [side],
+    )?;
+    let result = call(json!({"detach":true}))?;
+    assert!(result.to_string().contains("when its agent finishes"));
+    let home = store.scratch()?;
+    assert!(store.remove_project(home).is_err());
+    assert!(call(json!({"project":2,"title":"Must not stick","icon":"missing.jpg"})).is_err());
+    let status = || ask(&server, "status", &json!({}));
+    assert_eq!(
+        status()?.pointer("/this_thread/pending_project"),
+        Some(&json!(home))
+    );
+    call(json!({"project":1}))?;
+    assert!(status()?.pointer("/this_thread/pending_project").is_none());
+    call(json!({"detach":true,"title":"Standalone"}))?;
+    store.remove_empty_projects(1)?;
+    store.change("UPDATE threads SET status='idle' WHERE id=1", [])?;
+    assert_eq!(store.thread_by_id(1)?.project, 1);
+    store.change("UPDATE threads SET status='idle' WHERE id=?", [side])?;
+    assert_eq!(status()?.get("detached"), Some(&json!(true)));
+    for id in [1, side] {
+        assert_eq!(store.thread_by_id(id)?.project, home);
+        assert!(store.thread_by_id(id)?.folder.is_none());
+    }
+    assert_eq!(store.thread_by_id(1)?.title, "Standalone");
+    assert_eq!(store.thread_by_id(2)?.project, 1);
+    assert_eq!(
+        store.messages(1)?.first().map(|m| m.body.as_str()),
+        Some("Keep this")
+    );
+    let tasks = store.task_lists()?;
+    let task = tasks.get(&1).and_then(|v| v.first());
+    assert_eq!(task.map(|t| t.project), Some(home));
+    call(json!({"detach":true}))?;
+    call(json!({"project":1}))?;
+    assert_eq!(store.thread_by_id(1)?.project, 1);
+    Ok(())
+}
+
+#[test]
+fn invalid_artwork_leaves_the_thread_and_its_title_alone() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let server = Server::new(&store, Some(1));
+    let before = store.thread_by_id(1)?;
+    let update = json!({"changes":[{"project":2,"title":"Bad","icon":"missing.svg"}]});
+    assert!(ask(&server, "update_threads", &update).is_err());
+    assert_eq!(store.thread_by_id(1)?.project, before.project);
+    assert_eq!(store.thread_by_id(1)?.title, before.title);
+    Ok(())
+}
+
+#[test]
+fn identity_controls_can_follow_a_file_and_return_to_manual_names() -> anyhow::Result<()> {
+    use anyhow::Context;
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let server = Server::new(&store, Some(1));
+    let root = store
+        .snapshot()?
+        .projects
+        .into_iter()
+        .find(|p| p.id == 2)
+        .and_then(|p| p.roots.into_iter().next())
+        .context("root")?;
+    let root = std::path::Path::new(&root);
+    std::fs::write(
+        root.join("logo.svg"),
+        include_bytes!("../../assets/icon.svg"),
+    )?;
+    std::fs::write(
+        root.join("meta.json"),
+        r#"{"name":"Named","icon":"logo.svg"}"#,
+    )?;
+    let call = |change: Value| ask(&server, "update_threads", &json!({"changes":[change]}));
+    call(json!({"project":2, "title_from":"project", "icon":"logo.svg"}))?;
+    ask(
+        &server,
+        "update_project",
+        &json!({"change":"identity","name_from":"meta.json"}),
+    )?;
+    let status = ask(&server, "status", &json!({}))?;
+    assert_eq!(status.pointer("/this_thread/title"), Some(&json!("Named")));
+    assert_eq!(
+        status.pointer("/this_thread/identity/icon"),
+        Some(&json!(root.join("logo.svg")))
+    );
+    assert_eq!(
+        status.pointer("/project_identity/from"),
+        Some(&json!(root.join("meta.json")))
+    );
+    call(json!({"title":"My chat","icon":""}))?;
+    ask(
+        &server,
+        "update_project",
+        &json!({"change":"rename","name":"New"}),
+    )?;
+    std::fs::write(root.join("meta.json"), r#"{"name":"Other"}"#)?;
+    store.refresh_identities()?;
+    let status = ask(&server, "status", &json!({}))?;
+    assert_eq!(
+        status.pointer("/this_thread/title"),
+        Some(&json!("My chat"))
+    );
+    assert_eq!(status.pointer("/this_project/name"), Some(&json!("New")));
+    assert!(status.pointer("/this_thread/identity").is_none());
     Ok(())
 }

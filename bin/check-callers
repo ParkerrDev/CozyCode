@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List what on this machine still calls the original projects that P3 Code
+"""List what on this machine still calls the original projects that CozyCode
 consolidates. It only reads: commands, user units, agent MCP settings, hooks,
 Hyprland files, browser registrations and skill links. Values of settings,
 environment and secrets are never printed, only where a caller is and which

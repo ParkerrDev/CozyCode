@@ -7,7 +7,13 @@ use serde_json::{Map, Value, json};
 /// One word for a shell.
 fn quoted(keep: &Keep) -> String {
     let program = keep.program().to_string_lossy();
-    shlex::try_quote(&program).map_or_else(|_| "keep".into(), std::borrow::Cow::into_owned)
+    let quoted =
+        shlex::try_quote(&program).map_or_else(|_| "false".into(), std::borrow::Cow::into_owned);
+    if keep.program().ends_with("omarchycode") {
+        format!("{quoted} passwords")
+    } else {
+        quoted
+    }
 }
 
 /// Claude Code's `--settings`. Hooks add up, so the person's own still run.
@@ -101,6 +107,8 @@ mod tests {
 
     #[test]
     fn hooks_are_passed_and_only_they_are_trusted() -> anyhow::Result<()> {
+        let built_in = Keep::stand_in("/home/a b/omarchycode".into());
+        assert_eq!(quoted(&built_in), "'/home/a b/omarchycode' passwords");
         let keep = Keep::stand_in("/home/a b/keep".into());
         let settings: Value =
             serde_json::from_str(&claude(Some(&keep), Some("listen")).unwrap_or_default())?;

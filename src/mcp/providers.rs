@@ -17,7 +17,7 @@ const MAX_MODELS: usize = 200;
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Task {
-    /// Another sign-in for a provider BooCode knows.
+    /// Another sign-in for a provider CozyCode knows.
     AddAccount,
     /// Any command that reads a prompt and prints an answer.
     AddCommand,
@@ -62,7 +62,7 @@ pub(super) struct Scores {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Presets {
-    /// Fastest first. Empty lets BooCode choose.
+    /// Fastest first. Empty lets CozyCode choose.
     presets: Vec<Preset>,
 }
 

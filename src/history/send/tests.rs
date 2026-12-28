@@ -447,6 +447,7 @@ fn a_thread_deleted_here_does_not_come_back_as_its_copy() -> Result<()> {
     both.there(&first.concat(), "stray", (4, "completed"))?;
     both.round()?;
     assert_eq!(both.threads()?, 0);
+    assert!(!both.waits()?);
     Ok(())
 }
 
@@ -489,7 +490,7 @@ fn long_threads_and_messages_say_what_stayed_here() -> Result<()> {
     let sent = messages(&both)?;
     assert_eq!(sent.len(), MOST);
     let texts: Vec<_> = sent.iter().filter_map(|m| part(m, "/text")).collect();
-    let line = "2 earlier messages of this thread are in BooCode.";
+    let line = "2 earlier messages of this thread are in CozyCode.";
     assert!(texts.starts_with(&[line, "m2"]) && texts.ends_with(&["m2000"]));
     let mut times: Vec<_> = sent.iter().filter_map(|m| part(m, "/createdAt")).collect();
     let before = times.clone();
@@ -498,10 +499,10 @@ fn long_threads_and_messages_say_what_stayed_here() -> Result<()> {
     assert_eq!(times, before, "each has its own time, in order");
 
     let long = worded(&"\u{1f600}".repeat(LONGEST), Some("a.png"));
-    assert!(long.encode_utf16().count() <= LONGEST && long.ends_with("is in BooCode."));
+    assert!(long.encode_utf16().count() <= LONGEST && long.ends_with("is in CozyCode."));
     assert_eq!(
         worded("", Some("a.png, b.txt")),
-        "Files in BooCode: a.png, b.txt"
+        "Files in CozyCode: a.png, b.txt"
     );
 
     let other = both.thread()?;
@@ -623,5 +624,115 @@ fn what_is_said_there_while_a_thread_waits_joins_it() -> Result<()> {
     assert_eq!(both.shown()?, [all]);
     assert_eq!(both.bodies(id)?, all);
     assert!(both.round()?.is_empty() && !both.waits()?);
+    Ok(())
+}
+
+#[test]
+fn busy_threads_catch_up_independently_across_restarts() -> Result<()> {
+    let both = Both::new()?;
+    let id = both.thread()?;
+    both.here(id, "start")?;
+    let key = both.round()?.concat();
+    both.store.write(|db| {
+        db.execute("UPDATE threads SET status='running' WHERE id=?", [id])?;
+        Ok(())
+    })?;
+    both.there(&key, "waiting", (1, "completed"))?;
+    assert!(both.store.catch_up(&both.home)?.waiting);
+    both.t3.execute_batch(
+        "INSERT INTO orchestration_v2_projection_threads
+         VALUES('later','made','Later','claudeAgent',1,NULL,NULL,'{}','2027-02')",
+    )?;
+    both.there("later", "finished", (3, "completed"))?;
+    let round = both.store.catch_up(&both.home)?;
+    assert!(round.waiting && round.messages == 2);
+    assert_eq!(both.bodies(id)?, ["start", "start!"]);
+    both.store.write(|db| {
+        db.execute("UPDATE threads SET status='idle' WHERE id=?", [id])?;
+        Ok(())
+    })?;
+    let reopened = Store::at(both.home.join("app"))?;
+    assert_eq!(reopened.catch_up(&both.home)?.messages, 2);
+    assert_eq!(both.bodies(id)?, ["start", "start!", "waiting", "waiting!"]);
+    assert_eq!(reopened.catch_up(&both.home)?, crate::Followed::default());
+    Ok(())
+}
+
+#[test]
+fn streaming_messages_never_replace_a_live_copy() -> Result<()> {
+    let both = Both::new()?;
+    let id = both.thread()?;
+    both.here(id, "first")?;
+    let key = both.round()?.concat();
+    both.there(&key, "reply", (4, "running"))?;
+    assert!(both.store.catch_up(&both.home)?.waiting);
+    both.t3.execute_batch(
+        "UPDATE orchestration_v2_projection_runs SET status='completed';
+         UPDATE orchestration_v2_projection_messages SET streaming=1 WHERE role='assistant'",
+    )?;
+    both.here(id, "second")?;
+    assert!(both.next()?.is_none());
+    assert!(both.store.catch_up(&both.home)?.waiting);
+    both.t3
+        .execute_batch("UPDATE orchestration_v2_projection_messages SET streaming=0")?;
+    assert_eq!(both.store.catch_up(&both.home)?.messages, 2);
+    assert_eq!(both.round()?.len(), 1);
+    assert_eq!(both.shown()?, [both.bodies(id)?]);
+    Ok(())
+}
+
+#[test]
+fn an_old_copy_stays_visible_until_its_last_reply_is_in_the_replacement() -> Result<()> {
+    let both = Both::new()?;
+    let id = both.thread()?;
+    both.here(id, "first")?;
+    let key = both.round()?.concat();
+    both.here(id, "second")?;
+    let parcel = both.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+    both.import(&parcel)?;
+    both.there(&key, "late", (2, "completed"))?;
+    both.store.t3_landed(&parcel, &parcel.there)?;
+    for _ in 0..2 {
+        assert_eq!(both.put_away()?, Vec::<String>::new());
+    }
+    assert_eq!(both.shown()?.len(), 2);
+    assert_eq!(both.round()?.len(), 1);
+    assert_eq!(
+        both.shown()?,
+        [["first", "first!", "second", "second!", "late", "late!"]]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_busy_writer_and_an_invalid_project_do_not_hide_other_threads() -> Result<()> {
+    let both = Both::new()?;
+    fs::remove_file(both.home.join(".t3/userdata/settings.json"))?;
+    both.t3.execute(
+        "INSERT INTO projection_projects VALUES('p','Good',?,NULL)",
+        [text(&both.home.join("site"))],
+    )?;
+    both.t3.execute_batch(
+        "INSERT INTO projection_projects VALUES('b','Broken','relative',NULL);
+         INSERT INTO orchestration_v2_projection_threads VALUES
+          ('bad','b','Bad','codex',1,NULL,NULL,'{}','2027-02'),
+          ('ok','p','Good','codex',1,NULL,NULL,'{}','2027-02')",
+    )?;
+    both.session("bad")?;
+    both.there("ok", "original", (3, "completed"))?;
+    both.t3.execute_batch("BEGIN IMMEDIATE")?;
+    both.there("ok", "pending", (1, "completed"))?;
+    let first = both.store.catch_up(&both.home)?;
+    assert_eq!((first.skipped, first.messages), (1, 2));
+    both.t3.execute_batch("COMMIT")?;
+    assert_eq!(both.store.catch_up(&both.home)?.messages, 2);
+    both.t3.execute(
+        "UPDATE projection_projects SET workspace_root=? WHERE project_id='b'",
+        [text(&both.home.join("app"))],
+    )?;
+    let fixed = both.store.catch_up(&both.home)?;
+    assert!(fixed.changed && fixed.skipped == 0);
+    assert_eq!(both.threads()?, 2);
+    assert_eq!(both.store.catch_up(&both.home)?, crate::Followed::default());
     Ok(())
 }

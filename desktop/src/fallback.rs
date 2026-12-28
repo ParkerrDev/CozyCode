@@ -16,7 +16,7 @@ use crate::{Pane, Studio, picker::Choice, presets::Preset, worker::Submission};
 use omarchycode::{
     AccountStatus, Profile, UsageWindow,
     fallback::{Access, Block, Candidate, Limit, Mode, Order, Window, rank},
-    ladder::{Billing, Strategy, billing},
+    ladder::{Billing, Rate, Rung, Strategy, billing},
 };
 use std::collections::BTreeMap;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -30,6 +30,8 @@ const TRIES: usize = 8;
 pub struct State {
     /// How many switches led to a thread whose turn is not answered yet.
     hops: BTreeMap<i64, u8>,
+    /// Reserve the original thread while checking the next account.
+    switching: BTreeMap<i64, u8>,
     /// A provider that is dragged: its place, the one it is over and how far.
     carry: Option<(usize, usize, f32)>,
     /// The providers as they stood when the drag began.
@@ -60,6 +62,31 @@ struct Wanted {
     effort: Option<String>,
 }
 
+impl Wanted {
+    fn compatible(&self, choice: &Choice) -> Option<String> {
+        let level = self.effort.as_ref()?;
+        if choice.variants.is_empty()
+            && choice.levels.is_empty()
+            && self.model.as_deref() == Some(&choice.id)
+        {
+            return Some(level.clone());
+        }
+        let scale = [
+            "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+        ];
+        let supported = choice.options();
+        if supported.contains(level) {
+            return Some(level.clone());
+        }
+        let end = scale.iter().position(|v| v == level)?;
+        scale
+            .get(..end)?
+            .iter()
+            .rev()
+            .find_map(|v| supported.iter().find(|s| s == v).cloned())
+    }
+}
+
 fn window(raw: &UsageWindow) -> Window {
     Window {
         label: raw.label.clone(),
@@ -74,30 +101,118 @@ fn window(raw: &UsageWindow) -> Window {
 }
 
 impl Studio {
+    pub(crate) fn historical_limit(
+        &self,
+        pane: &Pane,
+        message: &omarchycode::Message,
+    ) -> Option<String> {
+        if message.role != "error" || !message.body.contains(omarchycode::fallback::OUT_OF_USAGE) {
+            return None;
+        }
+        let history = self.data.histories.get(&pane.target.thread?)?;
+        let (_, sent) = history.prompts.range(..message.id).next_back()?;
+        let name = self.account_label(&sent.provider);
+        Some(message.body.replacen(
+            omarchycode::fallback::OUT_OF_USAGE,
+            &format!("{name} is out of usage"),
+            1,
+        ))
+    }
+
+    pub(crate) fn account_label(&self, name: &str) -> String {
+        self.data
+            .profiles
+            .iter()
+            .find(|p| p.name == name)
+            .map_or_else(|| name.to_owned(), Profile::account_label)
+    }
+
+    pub(crate) fn switching_account(&self, id: i64) -> bool {
+        self.fallback.switching.contains_key(&id)
+    }
+
+    pub(crate) fn finished_switches(&mut self, id: i64) {
+        self.fallback.hops.remove(&id);
+    }
+
     /// The model an account keeps for this thread: the one it runs now, when
     /// the account takes it and has not used up its own limit.
     fn kept_model(&self, p: &Profile, choices: &[Choice], wanted: &Wanted) -> Option<Preset> {
-        let default = self.selector.defaults.get(&p.name);
-        let model = Some(wanted)
-            .filter(|w| w.command == p.command)?
-            .model
-            .clone()
-            .or_else(|| default.map(|d| d.0.clone()))
-            .filter(|id| {
-                // An account that has no list yet still takes the model it takes.
-                choices.iter().any(|m| m.covers(id)) || choices.is_empty() && p.accepts_model(id)
-            })?;
-        if self.spent_for(&p.name, &model) && !self.spent_for(&p.name, "") {
+        if p.command != wanted.command {
             return None;
         }
-        let start = default
-            .filter(|d| d.0 == model && !d.1.is_empty())
-            .map(|d| d.1.clone());
+        let model = wanted.model.as_ref()?;
+        let choice = choices.iter().find(|m| m.covers(model));
+        if choice.is_none() && (!choices.is_empty() || !p.accepts_model(model)) {
+            return None;
+        }
+        if self.spent_for(&p.name, model) && !self.spent_for(&p.name, "") {
+            return None;
+        }
         Some(Preset {
             provider: p.name.clone(),
-            model,
-            effort: wanted.effort.clone().or(start),
+            model: model.clone(),
+            effort: choice.map_or_else(|| wanted.effort.clone(), |m| wanted.compatible(m)),
         })
+    }
+
+    fn fallback_rung(&self, p: &Profile, preset: Preset, rate: Rate) -> Rung {
+        Rung {
+            billing: billing(&p.command, &preset.model),
+            windows: self.windows_for(&p.name, &preset.model),
+            standing: self.stop_standing(&preset),
+            pool: p.pool(),
+            rate,
+            preset,
+        }
+    }
+
+    /// Compare what would actually run, keeping the requested effort when available.
+    fn replacement(&self, p: &Profile, wanted: &Wanted, choices: &[Choice]) -> Option<Preset> {
+        let rate = self.account_rate(&p.name);
+        let mut options: Vec<_> = choices
+            .iter()
+            .take(256)
+            .filter(|m| !self.folded(m) && !self.spent_for(&p.name, &m.id))
+            .filter_map(|m| {
+                let level = wanted.compatible(m);
+                let exact = level.is_some() && level == wanted.effort;
+                let default = m
+                    .options()
+                    .contains(&m.default)
+                    .then_some(m.default.as_str());
+                let (id, effort) = m.selection(level.as_deref().or(default));
+                let preset = Preset {
+                    provider: p.name.clone(),
+                    model: id?,
+                    effort,
+                };
+                let rung = self.fallback_rung(p, preset, rate);
+                let score = rung.standing.as_ref()?.intelligence;
+                Some((exact, score, rung))
+            })
+            .collect();
+        if options.iter().any(|r| r.0) {
+            options.retain(|r| r.0);
+        }
+        let best = options.iter().map(|r| r.1).reduce(f64::max)?;
+        let strategy = self.strategy();
+        let now = crate::limits::now();
+        options
+            .into_iter()
+            .filter(|r| best - r.1 <= strategy.same_level())
+            .min_by(|(_, a, left), (_, b, right)| {
+                let time = |r: &Rung| r.standing.as_ref().and_then(|s| s.time);
+                let quick = omarchycode::measured_order(time(left), time(right), false);
+                let cost = left.spend(now).total_cmp(&right.spend(now));
+                let quality = b.total_cmp(a);
+                match strategy {
+                    Strategy::Fastest => quick.then(cost).then(quality),
+                    Strategy::Smartest => quality.then(cost),
+                    Strategy::Balanced | Strategy::Saver => cost.then(quality),
+                }
+            })
+            .map(|(_, _, r)| r.preset)
     }
 
     /// What an account could run for this thread, and whether it is the same.
@@ -111,28 +226,29 @@ impl Studio {
         if let Some(preset) = self.kept_model(p, &choices, wanted) {
             return (Some(preset), true);
         }
-        let measured: Vec<(f64, Preset)> = choices
-            .iter()
-            .filter(|m| !self.spent_for(&p.name, &m.id))
-            .flat_map(|m| self.measured_levels(m))
-            .collect();
-        let at_effort = |(_, preset): &&(f64, Preset)| {
-            wanted.effort.is_some() && preset.effort == wanted.effort
-        };
-        let top = measured
-            .iter()
-            .filter(at_effort)
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .or_else(|| measured.iter().max_by(|a, b| a.0.total_cmp(&b.0)));
-        if let Some((_, preset)) = top {
-            return (Some(preset.clone()), false);
-        }
-        // Nothing measured: the account's own default model.
-        let default = self.selector.defaults.get(&p.name);
-        let preset = default.filter(|d| p.accepts_model(&d.0)).map(|d| Preset {
-            provider: p.name.clone(),
-            model: d.0.clone(),
-            effort: None,
+        let top = self.replacement(p, wanted, &choices);
+        // Scores rank models. They never get to choose the user's effort.
+        let default = self.selector.defaults.get(&p.name).map(|d| d.0.as_str());
+        let selected = top
+            .and_then(|best| choices.iter().find(|m| m.covers(&best.model)))
+            .or_else(|| {
+                choices
+                    .iter()
+                    .find(|m| Some(m.id.as_str()) == default && !self.spent_for(&p.name, &m.id))
+            })
+            .or_else(|| {
+                choices
+                    .iter()
+                    .find(|m| !m.legacy && !self.spent_for(&p.name, &m.id))
+            });
+        let preset = selected.and_then(|m| {
+            let effort = wanted.compatible(m);
+            let (model, effort) = m.selection(effort.as_deref());
+            Some(Preset {
+                provider: p.name.clone(),
+                model: model?,
+                effort,
+            })
         });
         (preset, false)
     }
@@ -147,7 +263,12 @@ impl Studio {
         else {
             return Access::Disabled;
         };
-        let linked = self.data.usage.iter().find(|u| u.name == p.name);
+        let linked = self
+            .data
+            .usage
+            .iter()
+            .chain(&self.data.accounts)
+            .find(|u| u.name == p.name);
         let out = match self.accounts.known.get(&p.name) {
             Some(Ok(status)) => *status == AccountStatus::SignedOut,
             // A profile without its own folder shares Codex's own sign-in,
@@ -173,7 +294,13 @@ impl Studio {
     }
 
     pub(crate) fn windows_of(&self, name: &str) -> Vec<Window> {
-        if let Some(linked) = self.data.usage.iter().find(|u| u.name == name) {
+        if let Some(linked) = self
+            .data
+            .usage
+            .iter()
+            .chain(&self.data.accounts)
+            .find(|u| u.name == name && !u.windows.is_empty())
+        {
             return linked.windows.iter().take(16).map(window).collect();
         }
         let account = self.data.overview.providers.iter().find(|p| p.name == name);
@@ -193,6 +320,7 @@ impl Studio {
             same_model: false,
             score: None,
             time: None,
+            spend: None,
             local: false,
             // Without a model only the limits on everything count.
             windows: self.windows_for(&p.name, ""),
@@ -232,14 +360,22 @@ impl Studio {
         let (Some(preset), same_model) = self.best_model(p, wanted) else {
             return base;
         };
-        let standing = self.stop_standing(&preset);
+        let rung = self.fallback_rung(p, preset, self.account_rate(&p.name));
+        let spend = rung
+            .standing
+            .as_ref()
+            .and_then(|s| s.cost)
+            .map(|_| rung.spend(crate::limits::now()));
+        let preset = rung.preset;
+        let standing = rung.standing;
         Candidate {
+            spend,
             label: self.model_name(&p.name, &preset.model),
             same_model,
             score: standing.as_ref().map(|s| s.intelligence),
             time: standing.and_then(|s| s.time),
-            local: billing(&p.command, &preset.model) == Billing::Local,
-            windows: self.windows_for(&p.name, &preset.model),
+            local: rung.billing == Billing::Local,
+            windows: rung.windows,
             effort: preset.effort,
             model: Some(preset.model),
             ..base
@@ -250,6 +386,21 @@ impl Studio {
         let thread = thread
             .and_then(|id| self.thread(id))
             .filter(|t| t.provider == provider);
+        let defaults = self.selector.defaults.get(provider);
+        let model = thread
+            .and_then(|t| t.model.clone())
+            .or_else(|| defaults.map(|d| d.0.clone()).filter(|v| !v.is_empty()));
+        let effort = thread
+            .and_then(|t| t.effort.clone())
+            .or_else(|| defaults.map(|d| d.1.clone()).filter(|v| !v.is_empty()))
+            .or_else(|| {
+                self.selector
+                    .available
+                    .get(provider)?
+                    .iter()
+                    .find(|m| Some(&m.id) == model.as_ref() && m.levels.contains(&m.default))
+                    .map(|m| m.default.clone())
+            });
         Wanted {
             command: self
                 .data
@@ -257,8 +408,8 @@ impl Studio {
                 .iter()
                 .find(|p| p.name == provider)
                 .map_or_default(|p| p.command.clone()),
-            model: thread.and_then(|t| t.model.clone()),
-            effort: thread.and_then(|t| t.effort.clone()),
+            model,
+            effort,
         }
     }
 
@@ -289,19 +440,32 @@ impl Studio {
         }
         let wanted = self.wanted(provider, target.thread);
         let order = self.ranked(&wanted, refused.map(|l| (provider, l)));
-        let block = order.get(provider)?.block;
+        let current = order.get(provider)?;
+        let block = current.block;
+        let model_spent = wanted
+            .model
+            .as_ref()
+            .is_some_and(|m| self.spent_for(provider, m) && !self.spent_for(provider, ""));
+        let alternate = model_spent
+            && block.is_none()
+            && refused.is_none()
+            && current.candidate.model.is_some()
+            && current.candidate.model != wanted.model;
         let until = match (block, refused) {
             (Some(Block::Spent(until)), _) => until,
             (Some(Block::SignedOut), None) => None,
             (_, Some(limit)) => limit.until,
+            (None, None) if model_spent => None,
             _ => return None,
         };
         let now = crate::limits::now();
         let home = self.pool_of(provider);
         let skipped = &self.data.fallback.settings.skipped;
         let taken = |pool: &str| home.as_deref() == Some(pool) || !skipped.contains(pool);
-        let routes: Vec<Route> = order
-            .usable(provider)
+        let routes: Vec<Route> = alternate
+            .then_some(current)
+            .into_iter()
+            .chain(order.usable(provider))
             .filter(|e| taken(&e.candidate.pool))
             .take(TRIES)
             .map(|entry| Route::new(entry, now))
@@ -310,9 +474,11 @@ impl Studio {
         (!routes.is_empty()).then(|| Plan {
             target,
             from: provider.to_owned(),
+            source_label: self.account_label(provider),
+            spent_model: wanted.model.filter(|_| model_spent),
             until,
             signed_out: block == Some(Block::SignedOut) && refused.is_none(),
-            confirm: linked && refused.is_none(),
+            confirm: linked && refused.is_none() && !model_spent,
             routes,
             input: input.clone(),
         })
@@ -346,6 +512,7 @@ impl Studio {
             Input::Strategy(strategy) => {
                 self.prefs.strategy = strategy;
                 self.presets.renew();
+                self.auto.invalidate();
                 self.change_interface();
             }
             choice => self.fallback_choice(choice),

@@ -14,8 +14,8 @@ from run_test import command
 sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
 from schema_cases import OPTIONAL, future_files, optional, renamed, retyped, typed_tables, wrong_last
 
-NEWER = b"This workspace uses a newer format. Update P3 Code before syncing drafts.\n"
-LAYOUT = b"Incompatible workspace format. Check your P3 Code version before syncing drafts.\n"
+NEWER = b"This workspace uses a newer format. Update CozyCode before syncing drafts.\n"
+LAYOUT = b"Incompatible workspace format. Check your CozyCode version before syncing drafts.\n"
 
 
 def tree(*roots):

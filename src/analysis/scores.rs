@@ -19,7 +19,10 @@ pub fn model_slug(id: &str) -> String {
     let plain = id.rsplit('/').next().unwrap_or_default();
     let plain = plain.split_once('[').map_or(plain, |(name, _)| name).trim();
     let slug = plain.to_ascii_lowercase().replace([' ', '.', '_'], "-");
-    let slug = slug.strip_suffix("-free").unwrap_or(&slug);
+    let slug = slug
+        .strip_suffix("-free")
+        .or_else(|| slug.strip_suffix(":free"))
+        .unwrap_or(&slug);
     match slug.rsplit_once('-') {
         Some((name, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => {
             name.to_owned()
@@ -169,6 +172,17 @@ impl Board {
                 releases.insert(version, model.clone());
             }
             board.models.entry(model).or_default().push((level, at));
+        }
+        // A repeated identity cannot tell us which price or score applies.
+        for rows in board.models.values_mut() {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut duplicate = std::collections::BTreeSet::new();
+            for (level, _) in rows.iter() {
+                if !seen.insert(level.clone()) {
+                    duplicate.insert(level.clone());
+                }
+            }
+            rows.retain(|(level, _)| !duplicate.contains(level));
         }
         board.list = list;
         board

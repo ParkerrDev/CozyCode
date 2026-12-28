@@ -36,7 +36,7 @@ pub(super) fn shown(metric: &SourceMetric, reading: Option<&SourceReading>) -> S
 }
 
 /// The source and the date its numbers describe. A source that dates nothing
-/// is named with the day P3 Code read it instead.
+/// is named with the day CozyCode read it instead.
 fn stamp(listing: &SourceListing, full: bool) -> String {
     let read = listing
         .retrieved

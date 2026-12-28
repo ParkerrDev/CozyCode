@@ -59,7 +59,7 @@ impl Studio {
         let members = self.members(pool);
         let within = |name: &String| members.iter().any(|p| &p.name == name);
         let active = Some(&self.active.provider).filter(|n| within(n));
-        let sender = self.pending_handoff().map(|t| &t.sender);
+        let sender = self.original_account();
         let sender = sender.filter(|n| within(n) && self.can_pick(n));
         let pinned = self.pinned_account(pool).filter(|n| within(n));
         let kept = if self.blank_draft(&self.active) {
@@ -144,8 +144,10 @@ impl Studio {
     }
 
     pub(super) fn toggle_accounts(&mut self, tx: &mut rune::Tx) {
+        self.selector.cursor = None;
+        self.selector.level = None;
         self.selector.listing = match self.selector.listing {
-            Listing::Models => Listing::Accounts,
+            Listing::Models | Listing::All => Listing::Accounts,
             Listing::Accounts => Listing::Models,
         };
         tx.scroll_to_instant("picker-entries", 0., 0.);
@@ -153,6 +155,9 @@ impl Studio {
 
     /// Choose the account of the open pool, or leave it to the app.
     pub(super) fn pin_account(&mut self, name: Option<String>, tx: &mut rune::Tx) {
+        if self.pick_busy() {
+            return;
+        }
         let shown = name.as_ref().or(self.selector.tab.as_ref());
         let Some(pool) = shown.and_then(|n| self.pool_of(n)) else {
             return;
@@ -167,15 +172,8 @@ impl Studio {
             }
         }
         let face = self.pool_face(&pool);
-        // A draft that has no thread yet moves along. It keeps its models.
-        if self.active.target.thread.is_none()
-            && self.pool_of(&self.active.provider).as_ref() == Some(&pool)
-            && let Some(face) = &face
-        {
-            self.active.provider.clone_from(face);
-        }
         self.change_interface();
-        self.pick_tab(name.or(face), tx);
+        self.select_provider(name.or(face), tx);
     }
 
     /// What an account has left, in a few words.
@@ -294,7 +292,7 @@ impl Studio {
             c,
             Action::Pick(input.unwrap_or(Input::Accounts)),
         )
-        .disabled(off)
+        .disabled(off || self.pick_busy())
         .px(8.)
         .radius(c.soft(4.))
         .child(if chosen {

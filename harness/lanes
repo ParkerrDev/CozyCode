@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""One round of parallel agent turns for the BooCode Metal port.
+"""One round of parallel agent turns for the CozyCode Metal port.
 
 Usage: lanes HARNESS_DIR MAIN_WORKTREE STATE
 
-Each lane is a git worktree on its own branch with its own BooCode project,
+Each lane is a git worktree on its own branch with its own CozyCode project,
 so its turns show live in the app. A lane is given one area of the failing
 gate steps. It takes the first provider in lanes.json's order that is not
 cooling down and has a free slot; a provider that fails without doing any
@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 HOME = Path.home()
-BOOCODE = str(HOME / '.local/bin/boocode')
+COZYCODE = str(HOME / '.local/bin/cozycode')
 DB = HOME / '.local/share/omarchycode/state.db'
 QUOTA = re.compile(r'rate.?limit|quota|\b429\b|too many requests|usage limit|limit reached|'
                    r'credits|exceeded|unauthori[sz]ed|\b40[13]\b|not supported|insufficient|'
@@ -183,7 +183,7 @@ class Lane:
             f'{self.w}, which the harness merges your branch into after each turn. Your area '
             f'is these failing gate steps:\n{steps}\n\nOther lanes work on other steps; stay '
             'in your area so your commits merge cleanly. Build with '
-            f'`kern/package /tmp/boocode-pkg` from your worktree (your /tmp is your own). '
+            f'`kern/package /tmp/cozycode-pkg` from your worktree (your /tmp is your own). '
             f'Model: {p["label"]}. The last gate: {gate}.\n\n' + self.evidence(text))
 
     def evidence(self, text):
@@ -208,13 +208,13 @@ class Lane:
         if (t and self.mem.get('provider') == p['id'] and not stalled
                 and thread_status(t) not in (None, 'stopped')):
             return t, self.follow_up(gate, text)
-        out = subprocess.run([BOOCODE, 'new', str(self.project), p['profile']],
+        out = subprocess.run([COZYCODE, 'new', str(self.project), p['profile']],
                              capture_output=True, text=True)
         t = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else ''
         if out.returncode or not t.isdigit():
-            raise RuntimeError(f'boocode new: {out.stderr.strip()[:300]}')
+            raise RuntimeError(f'cozycode new: {out.stderr.strip()[:300]}')
         if p.get('model'):
-            args = [BOOCODE, 'model', t, p['model']] + ([p['effort']] if p.get('effort') else [])
+            args = [COZYCODE, 'model', t, p['model']] + ([p['effort']] if p.get('effort') else [])
             subprocess.run(args, capture_output=True, text=True, check=True)
         msg = ' '.join(self.notes) + '\n\n' + self.first_message(p, gate, text)
         if stalled:
@@ -233,7 +233,7 @@ class Lane:
             env['BS_OVERLAY'] = str(Path(self.h, p['overlay']))
         env.update(p.get('env', {}))
         argv = ['/usr/bin/bwrap', '--dev-bind', '/', '/', '--tmpfs', '/tmp',
-                '--chdir', str(self.dir), '--', BOOCODE, 'send', str(thread), '-']
+                '--chdir', str(self.dir), '--', COZYCODE, 'send', str(thread), '-']
         with open(self.home / 'turn.log', 'a') as out:
             out.write(f'\n== {time.strftime("%F %T")} {p["id"]} thread {thread}\n')
             out.flush()

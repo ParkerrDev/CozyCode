@@ -30,6 +30,7 @@ BINDINGS = """
   proc cell_at(t,r,n) { return t+r+0*n; }
   proc pane_number(r) { return r+1; }
   proc pane_thread(r) { return r+61; }
+  proc editor_thread(r) { return pane_thread(r); }
   proc editor_parent(r) { return 0*r; }
   proc active_row() { return selected; }
   proc refresh() { if ca[0]>0 { selected=ca[0]-1; } return 0; }

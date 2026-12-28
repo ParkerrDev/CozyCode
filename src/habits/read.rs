@@ -267,7 +267,7 @@ impl Reader {
         self.refresh(roots)?;
         all.extend(self.files.values().flat_map(|f| f.said.iter().cloned()));
         all.sort_by(|a, b| (a.at, a.app, &a.body).cmp(&(b.at, b.app, &b.body)));
-        // BooCode's prompts reach Claude and Codex, whose transcripts repeat
+        // CozyCode's prompts reach Claude and Codex, whose transcripts repeat
         // them moments later. A resumed session repeats its past.
         let mut last: BTreeMap<String, Option<i64>> = BTreeMap::new();
         all.retain(|s| {
@@ -337,7 +337,7 @@ impl Store {
                 Ok(Said {
                     body: row.get(0)?,
                     at: row.get(1)?,
-                    app: App::BooCode,
+                    app: App::CozyCode,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

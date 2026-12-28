@@ -2,6 +2,10 @@ use crate::{Result, Store, check, store::validate};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+mod paths;
+mod remove;
+pub use paths::{EditedPrompt, PromptVersions};
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Branch {
     pub thread: i64,
@@ -41,7 +45,7 @@ pub(crate) fn point(
 ) -> Result<Point> {
     let (point, status) = db.query_row(
         "SELECT m.thread,m.role,m.body,coalesce(v.version,0),t.status
-         FROM messages m JOIN threads t ON t.id=m.thread
+         FROM current_messages m JOIN threads t ON t.id=m.thread
          LEFT JOIN message_versions v ON v.message=m.id WHERE m.id=?",
         [id],
         |r| {
@@ -113,7 +117,7 @@ pub(crate) fn revise(
     db.execute(save, params![id, old.body])?;
     db.execute("UPDATE messages SET body=? WHERE id=?", params![body, id])?;
     if old.role == "user" {
-        Store::title(db, old.thread, id, &body)?;
+        Store::title(db, old.thread, id, &body, Some(&old.body))?;
     }
     Ok(())
 }
@@ -152,7 +156,7 @@ impl Store {
                 && text != point.body
             {
                 let last: i64 = db.query_row(
-                    "SELECT max(id) FROM messages WHERE thread=?",
+                    "SELECT max(id) FROM current_messages WHERE thread=?",
                     [thread],
                     |r| r.get(0),
                 )?;
@@ -217,7 +221,7 @@ fn retry(
             replacement.is_none_or(|text| text == point.body),
             "Save the edited reply as a branch first",
         )?;
-        let (prior,text) = db.query_row("SELECT id,body FROM messages WHERE thread=? AND id<? AND role='user' ORDER BY id DESC LIMIT 1",
+        let (prior,text) = db.query_row("SELECT id,body FROM current_messages WHERE thread=? AND id<? AND role='user' ORDER BY id DESC LIMIT 1",
             params![point.thread,id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?
             .ok_or_else(||crate::Error::Invalid("This reply has no preceding prompt".into()))?;
         (prior, text, "regenerate")
@@ -267,26 +271,27 @@ pub(crate) fn copy_prefix(db: &Connection, origin: i64, thread: i64, cutoff: i64
     db.execute(
         "INSERT INTO messages(thread,role,body,source)
          SELECT ?1,role,body,printf('fork:%d:%d',?1,id)
-         FROM messages WHERE thread=?2 AND id<=?3 ORDER BY id",
+         FROM current_messages WHERE thread=?2 AND id<=?3 ORDER BY id",
         params![thread, origin, cutoff],
     )?;
     db.execute("INSERT INTO provider_transfers(message,sender,recipient)
-         SELECT n.id,p.sender,p.recipient FROM messages m JOIN provider_transfers p ON p.message=m.id
-         JOIN messages n ON n.source=printf('fork:%d:%d',?1,m.id)
+         SELECT n.id,p.sender,p.recipient FROM current_messages m JOIN provider_transfers p ON p.message=m.id
+         JOIN current_messages n ON n.source=printf('fork:%d:%d',?1,m.id)
          WHERE m.thread=?2 AND m.id<=?3",params![thread,origin,cutoff])?;
     crate::handoff::copy_details(db, origin, thread, cutoff)?;
+    crate::story::copy_fresh(db, origin, thread, cutoff)?;
     db.execute(
         "INSERT INTO message_citations(message,quotes)
-         SELECT n.id,c.quotes FROM messages m JOIN message_citations c ON c.message=m.id
-         JOIN messages n ON n.source=printf('fork:%d:%d',?1,m.id)
+         SELECT n.id,c.quotes FROM current_messages m JOIN message_citations c ON c.message=m.id
+         JOIN current_messages n ON n.source=printf('fork:%d:%d',?1,m.id)
          WHERE m.thread=?2 AND m.id<=?3",
         params![thread, origin, cutoff],
     )?;
     db.execute(
         "INSERT INTO attachments(message,source,name,mime,bytes,content)
-         SELECT n.id,a.source,a.name,a.mime,a.bytes,a.content FROM messages m
+         SELECT n.id,a.source,a.name,a.mime,a.bytes,a.content FROM current_messages m
          JOIN attachments a ON a.message=m.id
-         JOIN messages n ON n.source=printf('fork:%d:%d',?1,m.id)
+         JOIN current_messages n ON n.source=printf('fork:%d:%d',?1,m.id)
          WHERE m.thread=?2 AND m.id<=?3",
         params![thread, origin, cutoff],
     )?;
@@ -302,7 +307,7 @@ impl Store {
         self.write(|db| {
             let last = |thread: i64| -> Result<i64> {
                 db.query_row(
-                    "SELECT max(id) FROM messages WHERE thread=?",
+                    "SELECT max(id) FROM current_messages WHERE thread=?",
                     [thread],
                     |r| r.get::<_, Option<i64>>(0),
                 )?
@@ -365,11 +370,11 @@ impl Store {
         Ok(db
             .query_row(
                 "SELECT r.prompt,r.turn,coalesce(v.version,0),substr(m.body,1,96)
-             FROM reply_turns r JOIN messages m ON m.id=r.prompt AND m.thread=r.thread
+             FROM reply_turns r JOIN current_messages m ON m.id=r.prompt AND m.thread=r.thread
              LEFT JOIN context_versions v ON v.thread=r.thread
              WHERE r.thread=?1 AND m.role='user'
-               AND r.prompt=(SELECT max(id) FROM messages WHERE thread=?1 AND role='user')
-               AND coalesce(r.reply,r.prompt)=(SELECT max(id) FROM messages WHERE thread=?1)",
+               AND r.prompt=(SELECT max(id) FROM current_messages WHERE thread=?1 AND role='user')
+               AND coalesce(r.reply,r.prompt)=(SELECT max(id) FROM current_messages WHERE thread=?1)",
                 [thread],
                 |r| {
                     Ok((
@@ -441,7 +446,7 @@ fn rewind_from(db: &Connection, target: &RewindPoint, may_stop: bool) -> Result<
     copy_prefix(db, origin, thread, id.saturating_sub(1))?;
     db.execute(
         "UPDATE threads SET title='New thread' WHERE id=?1
-         AND NOT EXISTS(SELECT 1 FROM messages WHERE thread=?1 AND role='user')",
+         AND NOT EXISTS(SELECT 1 FROM current_messages WHERE thread=?1 AND role='user')",
         [thread],
     )?;
     Store::stored_thread(db, thread)

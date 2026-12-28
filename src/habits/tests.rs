@@ -148,7 +148,7 @@ fn a_reader_finds_every_app_once() -> anyhow::Result<()> {
     assert_eq!(
         bodies,
         [
-            (App::BooCode, "hello there"),
+            (App::CozyCode, "hello there"),
             (App::Claude, "and more"),
             (App::Codex, "from codex")
         ]

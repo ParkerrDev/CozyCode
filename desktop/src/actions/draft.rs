@@ -18,7 +18,13 @@ impl Studio {
         {
             return None;
         }
-        ActionMatch::parse(&pane.draft.text)
+        ActionMatch::parse(&pane.draft.text).filter(|intent| {
+            !self.data.feedback.rejected(
+                Some(pane.target.project),
+                &intent.action,
+                &pane.draft.text,
+            )
+        })
     }
 
     pub fn action_hint(&self, pane: &Pane, card: El) -> El {
@@ -213,7 +219,7 @@ impl Studio {
                 c,
                 Action::Use(Use::Reviewed(prompt, revision)),
             ))
-            .child(text("No model call").font(CAPTION).color(c.muted))
+            .child(text("Model helps if it fails").font(CAPTION).color(c.muted))
     }
 
     pub(super) fn run_from_draft(&mut self, prompt: &str, revision: u64, tx: &mut Tx) {

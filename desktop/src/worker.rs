@@ -1,3 +1,5 @@
+pub(crate) mod background;
+mod customization;
 use crate::{Target, theme};
 use notify::{EventKind, RecursiveMode, Watcher};
 use omarchycode::{Message, Snapshot, Store};
@@ -12,6 +14,7 @@ use std::sync::{
 
 #[derive(Debug, Clone)]
 pub struct Data {
+    pub feedback: omarchycode::actionshell::Feedback,
     pub groups: BTreeMap<i64, String>,
     pub interface: Result<omarchycode::interface::Snapshot, String>,
     pub settings: omarchycode::Settings,
@@ -65,6 +68,7 @@ impl Default for Data {
     fn default() -> Self {
         let settings = omarchycode::Settings::default();
         Self {
+            feedback: omarchycode::actionshell::Feedback::default(),
             groups: BTreeMap::new(),
             interface: Err("Workspace unavailable".into()),
             colors: crate::theme::Colors::current(&settings.theme),
@@ -106,6 +110,10 @@ impl Default for Data {
 
 #[derive(Debug, Clone)]
 pub struct History {
+    pub undo_turn: Option<String>,
+    pub decisions: Vec<(i64, String, omarchycode::questions::Record)>,
+    pub family: Vec<omarchycode::checkout::Relative>,
+    pub versions: BTreeMap<i64, omarchycode::PromptVersions>,
     pub transfers: BTreeMap<i64, omarchycode::Transfer>,
     pub prompts: BTreeMap<i64, omarchycode::PromptModel>,
     pub before: Option<i64>,
@@ -127,6 +135,10 @@ impl History {
     pub fn read(store: &Store, id: i64, before: Option<i64>) -> omarchycode::Result<Self> {
         let (messages, older) = store.desktop_page(id, before)?;
         Ok(Self {
+            undo_turn: store.rewind_preview(id)?.map(|(point, _)| point.turn),
+            versions: store.prompt_versions(id)?,
+            decisions: store.decisions(id)?,
+            family: store.thread_family(id)?,
             transfers: store.transfers(id, before)?,
             prompts: store.prompt_models(id, before)?,
             before,
@@ -192,6 +204,7 @@ impl Data {
             loose,
             copies,
             overview,
+            feedback: store.action_feedback().unwrap_or_default(),
             groups: store.groups()?,
             interface: store.interface().map_err(|e| e.to_string()),
             profiles: store.configured()?,
@@ -226,19 +239,38 @@ impl Data {
 /// What the composer's menu read for the word at the caret.
 pub enum Found {
     Files(String, Result<Vec<crate::suggest::Entry>, String>),
-    Pulls(i64, Result<Vec<omarchycode::github::forge::Item>, String>),
+    Pulls(Box<crate::suggest::Pulled>),
 }
 
 #[derive(Debug, Clone)]
 pub enum App {
+    Files,
+    Script(omarchycode::checkout::Script),
     Terminal,
     T3,
 }
 
 impl App {
-    fn launch(&self, root: &str) -> omarchycode::Result<()> {
+    fn launch(&self, store: &Store, project: i64, root: &str) -> omarchycode::Result<()> {
         use std::process::Command;
         let mut command = match self {
+            Self::Files => {
+                let mut cmd = Command::new(if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                });
+                cmd.arg(root);
+                cmd
+            }
+            Self::Script(script) => {
+                if !store.project_scripts(project, root)?.contains(script) {
+                    return Err(omarchycode::Error::Invalid(
+                        "Project script changed. Reopen it.".into(),
+                    ));
+                }
+                crate::popout::project_command(store, root, &script.command)?
+            }
             Self::Terminal if cfg!(target_os = "macos") => {
                 let mut cmd = Command::new("open");
                 cmd.args(["-a", "Terminal", root]);
@@ -261,9 +293,10 @@ impl App {
 
 #[derive(Debug, Clone)]
 pub enum Change {
-    Handoff(i64, String, String, Option<String>, Option<String>),
+    Handoff(i64, String, crate::picker::Destination),
     ImportCodex,
-    Rewind(i64, String),
+    Withdraw(i64, String),
+    DeleteMessage(i64, i64, i64, Option<i64>),
     Files(crate::files::Task),
     Launch(App, i64, String),
     Checkout(i64, Option<String>, Box<omarchycode::github::Pull>),
@@ -273,6 +306,7 @@ pub enum Change {
     Scope(Target, String, Option<String>),
     Project(String, Vec<String>),
     Repository(String, String, Option<String>),
+    CreateGithub(String, String, bool),
     Profile(Box<crate::profiles::Update>),
     /// Another sign-in for a provider's command, under a name.
     NewAccount(&'static str, String),
@@ -287,11 +321,17 @@ pub enum Change {
     Task(crate::tasks::Op),
     Lab(crate::lab::Input),
     /// A send on the model Auto chose for it.
-    Auto(Target, Box<omarchycode::interface::Preset>, Submission),
+    Auto(
+        Target,
+        Option<String>,
+        Box<omarchycode::interface::Preset>,
+        Submission,
+    ),
     /// Allow a command, and every later one in its thread.
     Trust(i64, String),
     Control(bool),
     Decide(i64, String, bool),
+    Answer(i64, String, omarchycode::questions::Answer),
     Welcome(omarchycode::Settings),
     Settings(omarchycode::Settings),
     Folder(i64, String),
@@ -299,7 +339,9 @@ pub enum Change {
     Redo(i64, i64),
     Snapshot(i64, Option<i64>),
     ProjectEdit(omarchycode::Project, String, String),
-    Branch(i64, i64, Option<String>, bool),
+    Branch(i64, i64),
+    Resend(i64, i64, i64, String),
+    SelectVersion(i64, i64, i64),
     Tree(i64, i64, Option<i64>),
     Organizer(Target, String),
     Start(Target, String, Submission),
@@ -312,8 +354,10 @@ pub enum Change {
 
 #[derive(Debug, Clone)]
 pub enum Done {
+    SelectedVersion(i64, i64, Option<i64>),
     Imported(Vec<String>),
-    Rewound(Box<omarchycode::Thread>),
+    Withdrawn(i64, Box<Submission>),
+    DeletedMessage(i64),
     Files(crate::files::Applied),
     Open(i64),
     Branch(Box<omarchycode::Thread>, omarchycode::BranchStart),
@@ -329,7 +373,7 @@ pub enum Done {
     /// A send that moved to another account first.
     Switched(i64, String, Submission),
     Configured(i64),
-    Picked(i64, String),
+    Picked(Box<omarchycode::SelectionChange>),
     Tested(omarchycode::Profile),
 }
 
@@ -358,6 +402,17 @@ impl Change {
                     Box::new(reply),
                 ));
             }
+            Self::CreateGithub(parent, name, public) => {
+                return store
+                    .create_github_repository(&parent, &name, public)
+                    .map(Done::Open);
+            }
+            Self::Repository(parent, name, remote) => {
+                return store
+                    .new_repository(&parent, &name, remote.as_deref())
+                    .map(Done::Open);
+            }
+            Self::Project(name, roots) => return store.project(&name, &roots).map(Done::Open),
             Self::Checkout(project, folder, pull) => {
                 return store
                     .github_worktree(project, folder.as_deref(), &pull)
@@ -370,7 +425,7 @@ impl Change {
             }
             Self::Launch(app, project, root) => {
                 store.verify_directory(project, &root)?;
-                app.launch(&root)?;
+                app.launch(store, project, &root)?;
             }
             Self::Worktree(project, branch, folder) => {
                 return store
@@ -422,17 +477,36 @@ impl Change {
         }
         Ok(Done::Preferences)
     }
+    fn remove(self, store: &Store) -> omarchycode::Result<Done> {
+        match self {
+            Self::Withdraw(id, turn) => {
+                let (prompt, files, quotes) = store.undo_send(id, &turn)?;
+                let input = Submission {
+                    files,
+                    quotes,
+                    ..Submission::message(prompt)
+                };
+                Ok(Done::Withdrawn(id, Box::new(input)))
+            }
+            Self::DeleteMessage(thread, id, version, branch) => {
+                store.delete_message(thread, id, version, branch)?;
+                Ok(Done::DeletedMessage(thread))
+            }
+            _ => Err(omarchycode::Error::Invalid("Unknown message action".into())),
+        }
+    }
     fn apply(self, store: &Store) -> omarchycode::Result<Done> {
         match self {
             Self::Files(task) => return task.apply(store).map(Done::Files),
-            Self::Rewind(id, turn) => {
-                return store.rewind(id, &turn).map(Box::new).map(Done::Rewound);
-            }
+            action @ (Self::Withdraw(..) | Self::DeleteMessage(..)) => return action.remove(store),
             Self::Welcome(settings) => store.save_settings(&settings)?,
             Self::Settings(settings) => {
                 return store.save_settings(&settings).map(|()| Done::Preferences);
             }
-            action @ (Self::Checkout(..)
+            action @ (Self::CreateGithub(..)
+            | Self::Repository(..)
+            | Self::Project(..)
+            | Self::Checkout(..)
             | Self::LinkPull(..)
             | Self::Launch(..)
             | Self::Worktree(..)
@@ -443,6 +517,7 @@ impl Change {
             | Self::Scope(..)
             | Self::Profile(..)
             | Self::Test(..)) => return edit.profile_edit(store),
+            Self::Answer(id, key, answer) => store.submit_answer(id, &key, &answer)?,
             Self::Decide(id, ticket, allow) => store.decide(id, &ticket, allow)?,
             Self::Trust(id, ticket) => {
                 store.set_thread_reach(id, Some(omarchycode::Reach::Sudo))?;
@@ -456,43 +531,67 @@ impl Change {
             | Self::Lab(_)
             | Self::Enable(..)
             | Self::FallbackOrder(_)) => return switch.toggle(store),
-            Self::Repository(parent, name, remote) => {
-                return store
-                    .new_repository(&parent, &name, remote.as_deref())
-                    .map(Done::Open);
-            }
-            Self::Project(name, roots) => return store.project(&name, &roots).map(Done::Open),
             Self::Folder(project, path) => store.add_root(project, &path)?,
-            Self::Tree(id, after, before) => {
-                return crate::branches::Tree::read(store, id, after, before).map(Done::Tree);
-            }
             Self::Redo(id, version) => store.redo(id, Some(version))?,
             task @ (Self::Organizer(..)
             | Self::ProjectEdit(..)
             | Self::Snapshot(..)
-            | Self::Branch(..)) => return task.organize(store),
+            | Self::Tree(..)
+            | Self::SelectVersion(..)
+            | Self::Branch(..)
+            | Self::Resend(..)) => return task.organize(store),
             Self::Revise(id, version, body) => {
                 store.revise_if_unchanged(id, version, body.as_deref())?;
             }
             choice @ (Self::Handoff(..) | Self::Pick(..) | Self::Speed(..) | Self::Level(..)) => {
                 return choice.choose(store);
             }
-            Self::Start(t, p, prompt) => return start(store, t, &p, prompt),
-            Self::Fallback(plan) => return plan.apply(store),
-            Self::Auto(target, stop, prompt) => return send_on(store, target, &stop, prompt),
+            send @ (Self::Start(..) | Self::Fallback(_) | Self::Auto(..)) => {
+                return send.dispatch(store);
+            }
         }
         Ok(Done::Saved)
     }
+
+    fn dispatch(self, store: &Store) -> omarchycode::Result<Done> {
+        match self {
+            Self::Start(t, p, prompt) => start(store, t, &p, prompt),
+            Self::Fallback(plan) => plan.apply(store),
+            Self::Auto(target, sender, stop, prompt) => {
+                send_on(store, target, sender.as_deref(), &stop, prompt)
+            }
+            _ => Err(omarchycode::Error::Invalid("Unknown send action".into())),
+        }
+    }
+
     /// Model, effort and speed choices for a thread.
     fn choose(self, store: &Store) -> omarchycode::Result<Done> {
+        use crate::picker::Destination;
+
         match self {
-            Self::Handoff(id, original, p, m, e) => store
-                .handoff(id, &original, &p, (m.as_deref(), e.as_deref()))
-                .map(|id| Done::Picked(id, p)),
+            Self::Handoff(id, original, Destination::Restore(pick)) => store
+                .choose_next(omarchycode::Selection::Restore(id, &original, &pick))
+                .map(|pick| Done::Picked(Box::new(pick))),
+            Self::Handoff(id, original, Destination::Pick(p, m, e)) => store
+                .choose_next(omarchycode::Selection::Provider(
+                    id,
+                    &original,
+                    &p,
+                    m.as_deref(),
+                    e.as_deref(),
+                ))
+                .map(|pick| Done::Picked(Box::new(pick))),
             Self::Pick(t, p, m, e) => store
-                .configure_model(t, &p, m.as_deref(), e.as_deref())
-                .map(|id| Done::Picked(id, p)),
-            Self::Speed(t, p, fast) => store.set_speed(t, &p, fast).map(|id| Done::Picked(id, p)),
+                .choose_next(omarchycode::Selection::Model(
+                    t,
+                    &p,
+                    m.as_deref(),
+                    e.as_deref(),
+                ))
+                .map(|pick| Done::Picked(Box::new(pick))),
+            Self::Speed(t, p, fast) => store
+                .choose_next(omarchycode::Selection::Speed(t, &p, fast))
+                .map(|pick| Done::Picked(Box::new(pick))),
             Self::Level(t, p, reach) => {
                 let id = store.choose_reach(t, &p, reach)?;
                 Ok(if t.thread.is_some() {
@@ -513,6 +612,7 @@ pub enum Search {
 
 pub(crate) enum Event {
     Usage,
+    PeerLimits(crate::limits::Answer),
     Fallback(Box<crate::fallback::Reply>),
     Drafts(Result<crate::drafts::Reply, String>),
     Suggest(Found),
@@ -524,6 +624,7 @@ pub(crate) enum Event {
     Abilities(
         crate::abilities::Key,
         Box<omarchycode::abilities::Abilities>,
+        omarchycode::abilities::Stamp,
     ),
     Experiment(Box<crate::experiments::Reply>),
     Voices(Result<Vec<crate::speech::voice::Voice>, String>),
@@ -572,6 +673,7 @@ pub(crate) enum Event {
     Finished(i64, Option<String>),
     Scores(crate::models::scores::Update),
     Lab(i64, omarchycode::lab::Preview),
+    Checkout(Box<crate::tasks::workspace::Reply>),
     Tasks(i64, Box<omarchycode::tasks::Overview>),
     Found(Result<Vec<i64>, String>),
     Matches(Result<Vec<String>, String>),
@@ -603,14 +705,20 @@ impl Inbox {
 }
 
 pub struct Worker {
+    pub slot: Option<u8>,
     store: Store,
     inbox: Inbox,
     pub events: Receiver<Event>,
     watcher: Option<notify::RecommendedWatcher>,
+    custom: customization::Changes,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Submission {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<omarchycode::EditedPrompt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<Box<omarchycode::SelectionResume>>,
     /// Names a queued message, so a press lands on the one that was shown.
     #[serde(skip)]
     pub tag: crate::outbox::Tag,
@@ -639,6 +747,9 @@ pub struct Submission {
     pub files: Vec<omarchycode::DraftFile>,
     pub quotes: Vec<omarchycode::Citation>,
     pub organizer: bool,
+    /// It begins a new session of the thread.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
 }
 
 impl From<&Submission> for omarchycode::seat::Waiting {
@@ -651,6 +762,7 @@ impl From<&Submission> for omarchycode::seat::Waiting {
             delivery: item.delivery.clone().filter(|_| item.doubt.is_none()),
             empty_draft: item.empty_draft.clone(),
             organizer: item.organizer,
+            fresh: item.fresh,
             doubt: item.doubt.clone(),
         }
     }
@@ -659,6 +771,8 @@ impl From<&Submission> for omarchycode::seat::Waiting {
 impl From<omarchycode::seat::Waiting> for Submission {
     fn from(item: omarchycode::seat::Waiting) -> Self {
         Self {
+            edit: None,
+            resume: None,
             tag: crate::outbox::Tag::default(),
             awaiting: None,
             delivery: item.delivery,
@@ -672,6 +786,7 @@ impl From<omarchycode::seat::Waiting> for Submission {
             files: item.files,
             quotes: item.quotes,
             organizer: item.organizer,
+            fresh: item.fresh,
         }
     }
 }
@@ -680,24 +795,15 @@ impl Submission {
     /// Words the app sends by itself.
     pub fn plain(prompt: String, target: omarchycode::DeliveryTarget) -> Self {
         Self {
-            tag: crate::outbox::Tag::default(),
-            awaiting: None,
-            delivery: None,
             first_target: Some(Box::new(target)),
-            reviewed: None,
-            listens: false,
-            way: omarchycode_remote::Way::default(),
-            doubt: None,
-            empty_draft: None,
-            prompt,
-            files: Vec::new(),
-            quotes: Vec::new(),
-            organizer: false,
+            ..Self::message(prompt)
         }
     }
 
-    pub fn new(pane: &crate::Pane, prompt: String) -> Self {
+    pub fn message(prompt: String) -> Self {
         Self {
+            edit: None,
+            resume: None,
             tag: crate::outbox::Tag::default(),
             awaiting: None,
             delivery: None,
@@ -708,9 +814,20 @@ impl Submission {
             doubt: None,
             empty_draft: None,
             prompt,
+            files: Vec::new(),
+            quotes: Vec::new(),
+            organizer: false,
+            fresh: false,
+        }
+    }
+
+    pub fn new(pane: &crate::Pane, prompt: String) -> Self {
+        Self {
             files: pane.files.clone(),
             quotes: pane.citations(),
             organizer: pane.organizing(),
+            fresh: pane.fresh,
+            ..Self::message(prompt)
         }
     }
 
@@ -718,7 +835,17 @@ impl Submission {
         if let Some(review) = &self.reviewed {
             let result = store.run_reviewed_count(id, &self.prompt, review);
             let event = match result {
-                Ok(report) => Event::Report(id, report),
+                Ok(omarchycode::Reviewed::Answer(report)) => Event::Report(id, report),
+                Ok(omarchycode::Reviewed::AskModel(prompt)) => Event::Then(
+                    false,
+                    Box::new(move |s, tx| {
+                        let send = s.jobs.get(&id).is_some_and(|job| !job.stopping());
+                        s.finished(id, None, tx);
+                        if send {
+                            s.queue_action_review(id, prompt);
+                        }
+                    }),
+                ),
                 Err(error) => Event::Finished(id, Some(error.to_string())),
             };
             inbox.send(event);
@@ -728,36 +855,56 @@ impl Submission {
             inbox.send(Event::Report(id, report));
             return;
         }
-        let emit = |chunk: omarchycode::Output<'_>| {
-            if let Some(event) = crate::work::Update::event(id, chunk)
-                && !inbox.send(event)
-            {
-                signal.store(true, Ordering::Release);
-            }
-        };
-        let started = |turn| {
-            if !inbox.send(Event::Stream(id, crate::work::Update::Start(turn))) {
-                signal.store(true, Ordering::Release);
-            }
-        };
-        let Some(target) = self.delivery.as_ref().or(self.first_target.as_deref()) else {
-            inbox.send(Event::Finished(
-                id,
-                Some("Review the destination before sending.".into()),
+        let result = self.provide(
+            store,
+            id,
+            signal,
+            (
+                |turn| {
+                    if !inbox.send(Event::Stream(id, crate::work::Update::Start(turn))) {
+                        signal.store(true, Ordering::Release);
+                    }
+                },
+                |chunk| {
+                    if let Some(event) = crate::work::Update::event(id, chunk)
+                        && !inbox.send(event)
+                    {
+                        signal.store(true, Ordering::Release);
+                    }
+                },
+            ),
+        );
+        inbox.send(Event::Finished(id, result.err().map(|e| e.to_string())));
+    }
+
+    pub(crate) fn sent_target(&self) -> Option<&omarchycode::DeliveryTarget> {
+        self.delivery.as_ref().or(self.first_target.as_deref())
+    }
+
+    fn provide(
+        &self,
+        store: &Store,
+        id: i64,
+        signal: &AtomicBool,
+        callbacks: (impl FnOnce(String), impl FnMut(omarchycode::Output<'_>)),
+    ) -> omarchycode::Result<()> {
+        let Some(target) = self.sent_target() else {
+            return Err(omarchycode::Error::Invalid(
+                "Review the destination before sending.".into(),
             ));
-            return;
         };
-        let result = if self.organizer {
-            store.run_organizer_for((id, Some(target)), &self.prompt, signal, (started, emit))
+        if self.organizer {
+            store.run_organizer_for((id, Some(target)), &self.prompt, signal, callbacks)
+        } else if let Err(error) = store.arm_fresh(id, self.fresh) {
+            Err(error)
         } else {
-            store.run_for(
-                (id, Some(target)),
+            store.run_checked(
+                (id, Some(target), self.edit, self.resume.as_deref()),
                 (&self.prompt, &self.files, &self.quotes),
                 signal,
-                (started, emit),
+                callbacks,
             )
-        };
-        inbox.send(Event::Finished(id, result.err().map(|e| e.to_string())));
+        }
     }
 }
 
@@ -768,15 +915,15 @@ pub struct Job {
     cancel: Arc<AtomicBool>,
     leave: Arc<AtomicBool>,
     pub live: crate::work::Live,
-    pub expanded: bool,
     pub permission: Option<omarchycode::Permission>,
     pub handle: std::thread::JoinHandle<()>,
+    pub independent: bool,
 }
 
 impl Job {
     pub fn live_text(&self) -> &str {
-        if !self.live.reply.is_empty() {
-            &self.live.reply
+        if !self.live.reply().is_empty() {
+            self.live.reply()
         } else if self.stopping() {
             "Stopping…"
         } else {
@@ -803,17 +950,19 @@ impl Worker {
         let (sender, events) = mpsc::sync_channel(64);
         let inbox = Inbox { sender, wake };
         let mut worker = Self {
+            slot: None,
             store,
             inbox,
             events,
             watcher: None,
+            custom: customization::Changes::default(),
         };
         worker.subscribe();
         worker
     }
 
     pub fn subscribe(&mut self) {
-        match subscribe(&self.store, self.inbox.clone()) {
+        match subscribe(&self.store, self.inbox.clone(), self.custom.clone()) {
             Ok(watcher) => self.watcher = Some(watcher),
             Err(error) => {
                 if self
@@ -935,13 +1084,26 @@ impl Worker {
         let (sender, receiver) = mpsc::sync_channel(1);
         let local = input.local() || input.listens;
         let gate = (!local).then_some(sender);
+        let slot = self
+            .slot
+            .filter(|_| !local && matches!(store.origin(id), Ok(None)));
+        let independent = slot.is_some();
         let handle = std::thread::Builder::new()
             .name(format!("agent-{id}"))
             .spawn(move || {
                 if !local && receiver.recv().is_err() {
                     return;
                 }
-                if matches!(store.origin(id), Ok(Some(_))) {
+                if let Some(slot) = slot {
+                    background::Client {
+                        store,
+                        id,
+                        inbox,
+                        cancel: signal,
+                        leave: left,
+                    }
+                    .launch(slot, input);
+                } else if matches!(store.origin(id), Ok(Some(_))) {
                     input.execute_there(
                         &store,
                         id,
@@ -953,12 +1115,12 @@ impl Worker {
                 }
             })?;
         Ok(Job {
+            independent,
             gate,
             cancel,
             leave,
             input: submission,
             live: crate::work::Live::new(),
-            expanded: false,
             permission: None,
             handle,
         })
@@ -975,8 +1137,7 @@ fn wish(stop: &AtomicBool, leave: &AtomicBool) -> omarchycode_remote::Wish {
     }
 }
 
-fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedWatcher> {
-    let files = store.watched_files().unwrap_or_default();
+fn watch_directories(store: &Store, files: &[PathBuf]) -> std::collections::BTreeSet<PathBuf> {
     let mut dirs = std::collections::BTreeSet::new();
     dirs.insert(store.directory().to_owned());
     dirs.extend(store.seats().ok());
@@ -993,9 +1154,26 @@ fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedW
             dirs.insert(dir.to_owned());
         }
     }
+    dirs
+}
+
+fn subscribe(
+    store: &Store,
+    inbox: Inbox,
+    changes: customization::Changes,
+) -> notify::Result<notify::RecommendedWatcher> {
+    let files = store.watched_files().unwrap_or_default();
+    let dirs = watch_directories(store, &files);
     let real: Vec<PathBuf> = files.iter().take(66).filter_map(|p| resolved(p)).collect();
     let files = [files, real].concat();
+    let folder = store.directory().to_owned();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        if let Ok(event) = &result
+            && !matches!(event.kind, EventKind::Access(_))
+            && changes.record(&folder, &event.paths)
+        {
+            (inbox.wake)();
+        }
         let update = match result {
             Ok(event) if matches!(event.kind, EventKind::Access(_)) => return,
             Ok(event)
@@ -1034,6 +1212,7 @@ fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedW
     for dir in dirs.iter().take(70) {
         watcher.watch(dir, RecursiveMode::NonRecursive)?;
     }
+    customization::watch(store, &mut watcher);
     Ok(watcher)
 }
 
@@ -1055,15 +1234,17 @@ fn is_source(path: &Path) -> bool {
 fn send_on(
     store: &Store,
     target: Target,
+    sender: Option<&str>,
     stop: &omarchycode::interface::Preset,
     prompt: Submission,
 ) -> omarchycode::Result<Done> {
-    let id = store.configure_model(
-        target,
-        &stop.provider,
-        Some(&stop.model),
-        stop.effort.as_deref(),
-    )?;
+    let model = Some(stop.model.as_str());
+    let effort = stop.effort.as_deref();
+    let id = if let (Some(id), Some(from)) = (target.thread, sender) {
+        store.switch_provider(id, from, &stop.provider, (model, effort))?
+    } else {
+        store.configure_model(target, &stop.provider, model, effort)?
+    };
     let target = Target {
         thread: Some(id),
         ..target
@@ -1071,6 +1252,15 @@ fn send_on(
     match start(store, target, &stop.provider, prompt)? {
         Done::Start(id, prompt) => Ok(Done::Switched(id, stop.provider.clone(), prompt)),
         other => Ok(other),
+    }
+}
+
+/// A new thread. A side chat goes on with the model of the thread beside it.
+pub(crate) fn open(store: &Store, target: Target, provider: &str) -> omarchycode::Result<i64> {
+    let beside = target.parent.map(|id| store.thread_by_id(id)).transpose()?;
+    match beside.filter(|t| t.provider == provider) {
+        Some(t) => store.configure_model(target, provider, t.model.as_deref(), t.effort.as_deref()),
+        None => store.thread(target.project, provider, target.parent),
     }
 }
 
@@ -1082,7 +1272,7 @@ pub(crate) fn start(
 ) -> omarchycode::Result<Done> {
     let thread = match target.thread {
         Some(id) => id,
-        None => store.thread(target.project, provider, target.parent)?,
+        None => open(store, target, provider)?,
     };
     // The other computer checks the destination of a thread that is there.
     if !prompt.local() && store.origin(thread)?.is_none() {
@@ -1135,8 +1325,27 @@ impl Change {
                     start,
                 ));
             }
-            Self::Branch(id, version, text, resend) => {
-                let start = store.branch(id, Some(version), text.as_deref(), resend)?;
+            Self::Tree(id, after, before) => {
+                return crate::branches::Tree::read(store, id, after, before).map(Done::Tree);
+            }
+            Self::SelectVersion(thread, current, next) => {
+                store.select_prompt_version(thread, current, next)?;
+                let before = store.turn_preview(thread, next)?.before;
+                return Ok(Done::SelectedVersion(thread, next, before));
+            }
+            Self::Resend(thread, id, version, text) => {
+                let provider = store.thread_by_id(thread)?.provider;
+                let target = store.delivery_target(thread, &provider)?;
+                let (edit, prompt, files, quotes) =
+                    store.prepare_edit(thread, id, version, &text)?;
+                let mut input = Submission::plain(prompt, target);
+                input.edit = Some(edit);
+                input.files = files;
+                input.quotes = quotes;
+                return Ok(Done::Start(thread, input));
+            }
+            Self::Branch(id, version) => {
+                let start = store.branch(id, Some(version), None, false)?;
                 return Ok(Done::Branch(
                     Box::new(store.thread_by_id(start.thread)?),
                     start,
@@ -1151,3 +1360,6 @@ impl Change {
         Ok(Done::Saved)
     }
 }
+
+#[cfg(test)]
+mod auto_tests;

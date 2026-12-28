@@ -61,7 +61,7 @@ def abandon(program, root, mode):
 
 def open_created(w, slot=1):
     submit(w)
-    title = f"P3 Code (local workspace, private session {slot})".encode()
+    title = f"CozyCode (local workspace, private session {slot})".encode()
     expect(w.peer, message(10, 2, string(title)))
     w.frame()
 

@@ -5,7 +5,7 @@
 //! Not this file. The load-bearing guarantee is in `pty.rs` and `scrub.rs`:
 //! the credential is written straight into a pty and never enters a child's
 //! argv or environment, and *every byte* the broker returns is passed through
-//! the scrubber. That means even `BooCode` running `secret-tool lookup ...` on
+//! the scrubber. That means even `CozyCode` running `secret-tool lookup ...` on
 //! the agent's behalf hands back `[ELEVATE:REDACTED]`. It holds no matter how
 //! the command is spelled, so it cannot be defeated by obfuscation.
 //!
@@ -143,7 +143,7 @@ impl Default for Policy {
     }
 }
 
-/// Programs BooCode is willing to type the credential into.
+/// Programs CozyCode is willing to type the credential into.
 ///
 /// # Why this exists
 ///
@@ -169,7 +169,7 @@ impl Default for Policy {
 /// program be given the user's login password at all?*
 ///
 /// Being on this list means a prompt from that program is plausibly asking for
-/// the credential BooCode holds. Programs that prompt for some *other* secret
+/// the credential CozyCode holds. Programs that prompt for some *other* secret
 /// are deliberately absent, because typing a login password at them is never
 /// right and always harmful:
 ///
@@ -367,7 +367,7 @@ pub enum Refused {
     /// The user's own deny list. Carries the entry that matched.
     #[error(
         "refused by your deny list (matched {0:?}). \
-         Edit it with: boocode sudo policy deny --remove {0:?}"
+         Edit it with: cozycode sudo policy deny --remove {0:?}"
     )]
     Denied(String),
     /// Strict mode, and more than one simple command. Carries what gave that
@@ -377,7 +377,7 @@ pub enum Refused {
          this one contains {0:?}. Everything after it would also run with \
          privilege, so allow-listing the first word would not mean anything. \
          Split it into separate calls, or switch to `guarded`: \
-         boocode sudo policy mode guarded"
+         cozycode sudo policy mode guarded"
     )]
     Chained(&'static str),
     #[error("empty command")]
@@ -385,7 +385,7 @@ pub enum Refused {
     /// Strict mode, and a command that is not on the allow list.
     #[error(
         "policy is `strict` and {0:?} is not on the allow list. \
-         Add it with: boocode sudo policy allow --add {0}"
+         Add it with: cozycode sudo policy allow --add {0}"
     )]
     NotAllowed(String),
 }
@@ -842,7 +842,7 @@ mod tests {
         assert_eq!(
             refusal(&p, "userdel bob", None),
             "refused by your deny list (matched \"userdel\"). \
-             Edit it with: boocode sudo policy deny --remove \"userdel\""
+             Edit it with: cozycode sudo policy deny --remove \"userdel\""
         );
 
         assert_eq!(
@@ -858,12 +858,12 @@ mod tests {
             "policy is `strict`, which allows a single simple command only, and this one \
              contains \";\". Everything after it would also run with privilege, so \
              allow-listing the first word would not mean anything. Split it into separate \
-             calls, or switch to `guarded`: boocode sudo policy mode guarded"
+             calls, or switch to `guarded`: cozycode sudo policy mode guarded"
         );
         assert_eq!(
             refusal(&strict, "pacman -Syu", None),
             "policy is `strict` and \"pacman\" is not on the allow list. \
-             Add it with: boocode sudo policy allow --add pacman"
+             Add it with: cozycode sudo policy allow --add pacman"
         );
         assert_eq!(refusal(&strict, "sudo LC_ALL=C", None), "empty command");
     }

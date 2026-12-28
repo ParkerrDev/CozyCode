@@ -234,12 +234,14 @@ fn a_computer_that_may_only_sync_sees_no_messages() -> Result<()> {
     let id = crate::clients(&host.store)?.first().context("no grant")?.id;
     crate::set_uses(&host.store, id, false)?;
     let far = profile.visit()?;
+    assert!(far.limits().is_err());
     assert!(far.offer().is_err() && far.follow(&guest.store, here).is_err());
     let refused = far.begin(1, "Echo").map_err(|e| e.to_string());
     assert!(refused.is_err_and(|e| e.contains("Settings, Access")));
     assert!(profile.reach()?, "it still syncs");
     crate::set_uses(&host.store, id, true)?;
     assert!(far.offer().is_ok());
+    assert!(far.limits().is_ok());
     // Pairing more computers is not among what it may do.
     let more: Result<Option<String>> = far.post("v1/introduce", &"a".repeat(32));
     assert!(more.is_err());

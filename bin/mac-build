@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=aarch64-apple-darwin
+: "${COZYCODE_BUILD:=$(bin/desktop-channel number)}"
+export COZYCODE_BUILD
 if [[ $(uname -s) != Darwin ]]; then
   : "${SDKROOT:?Set SDKROOT to the macOS SDK}"
   export CC_aarch64_apple_darwin=clang AR_aarch64_apple_darwin=llvm-ar
@@ -25,6 +27,7 @@ cp skills/organize-threads/SKILL.md "$app/share/omarchycode/skills/organize-thre
 mkdir -p "$app/share/omarchycode/skills/task-list"
 cp skills/task-list/SKILL.md "$app/share/omarchycode/skills/task-list/SKILL.md"
 cp assets/Info.plist "$app"
+bin/desktop-channel stamp "$app/Info.plist"
 cp "$out/mac-launch" "$app/MacOS/"
 OMARCHYCODE_TARGET="$target" integrations/build "$app/share/omarchycode/integrations"
 openair/package "$app/share/omarchycode/openair"

@@ -2,11 +2,11 @@
 use super::{
     Icon, Style,
     apple::{Group, Item, flat},
-    computers::computer_name,
+    computers::{computer_name, connect_label, invite_words},
     sheets,
 };
 use crate::{
-    Invite, State,
+    State,
     aside::Sheet,
     net::Gateway,
     pocket::{Act, Task, TaskChange},
@@ -113,22 +113,15 @@ impl Style<'_> {
     }
 
     fn invite_alert(&self, s: &State) -> Value {
-        let name = match &s.invitation {
-            Some(Invite::Home(home)) => home.name.as_str(),
-            _ => "",
-        };
-        let words = format!("This phone will open threads on {name}.");
-        let connect = Item::new("pair", "Connect", |s, _| {
+        let words = invite_words(s);
+        let connect = Item::new("pair", connect_label(s), |s, _| {
             s.aside.sheet = None;
             s.connect();
         })
         .with("style", "main");
-        let cancel = Item::new("cancel-pair", "Cancel", |s, _| {
-            s.invitation = None;
-            s.aside.sheet = None;
-        })
-        .always()
-        .with("style", "cancel");
+        let cancel = Item::new("cancel-pair", "Cancel", State::cancel_invite)
+            .always()
+            .with("style", "cancel");
         self.alert(("invite", "Add this computer?", &words), &[cancel, connect])
     }
 

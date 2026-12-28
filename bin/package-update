@@ -6,18 +6,24 @@ stage=$(mktemp -d "$PWD/target/update.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 case "$platform" in
   linux-x86_64)
+    if [[ -n ${COZYCODE_METAL_BUNDLE:-} ]]; then
+      if [[ -d $COZYCODE_METAL_BUNDLE ]]; then cp -R "$COZYCODE_METAL_BUNDLE" "$stage/metal"; fi
+    else
+      bin/build-metal "$stage/metal"
+    fi
     for name in omarchycode omarchycode-desktop omarchycode-remote omarchycode-terminal; do
       install -m755 "target/release/$name" "$stage/$name"
     done
     cargo build --locked --release --manifest-path integrations/Cargo.toml \
-      --target-dir integrations/target --bin mcp-lazy --bin omarchycode-browser --bin keep --bin agent-browser
+      --target-dir integrations/target --bin mcp-lazy --bin omarchycode-browser --bin agent-browser
     install -m755 integrations/target/release/{mcp-lazy,omarchycode-browser} integrations/run "$stage"
     mkdir "$stage/extension"
-    install -m644 integrations/browser/extension/{confirm.html,confirm.js,icon.png,manifest.json,page.mjs,worker.js} "$stage/extension"
+    install -m644 integrations/browser/extension/{confirm.html,confirm.js,icon.png,wordmark.svg,manifest.json,page.mjs,worker.js} "$stage/extension"
     # The rest of the bundle, laid out as it is installed.
-    install -Dm755 -t "$stage/tools/bin" integrations/target/release/{keep,agent-browser}
+    install -Dm755 -t "$stage/tools/bin" integrations/target/release/agent-browser
     (cd integrations && cp -R --parents enable agent-browser/{extension/dist,shared.py,workspace.py,skill} \
-      keep/{skill,plugin} boocode/skill "$stage/tools")
+      keep/plugin cozycode/skill "$stage/tools")
+    install -m644 bin/update-common "$stage/"
     install -m755 bin/update-linux "$stage/install"
     install -m755 bin/refresh-watchers "$stage/refresh-watchers"
     install -m755 omarchy/crash/omarchy-notification-send "$stage"
@@ -30,7 +36,11 @@ case "$platform" in
     tar -czf "$stage/desktop.tar.gz" -C "$root" Tasto.app
     cp bin/apple-install tests/terminal.py "$stage"
     (cd "$stage" && shasum -a 256 desktop.tar.gz apple-install terminal.py > SHA256SUMS)
-    printf '%s\n' '#!/bin/sh' 'exec python3 apple-install mac-local' > "$stage/install"
+    cat > "$stage/install" <<'INSTALL'
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+exec python3 apple-install mac-update --smoke
+INSTALL
     chmod 755 "$stage/install"
     ;;
   *) exit 2 ;;

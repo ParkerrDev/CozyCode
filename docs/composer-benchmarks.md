@@ -3,7 +3,7 @@
 ## Protocol, December 12
 
 Use the [existing launch and input criteria](desktop-input.md) for the
-currently installed P3 Code desktop. Require 20 pairs in each of two
+currently installed CozyCode desktop. Require 20 pairs in each of two
 groups. Alternate the first app and reverse the starting order for the
 second group. No pooling to erase a group loss. In both groups require
 a lower median and p95 from launch through the prompt, and a lower p95
@@ -52,7 +52,7 @@ use or whole-device GPU utilization.
 
 ## Results on strixy
 
-The first four comparisons used P3 Code desktop `05ed41cc04cb` on
+The first four comparisons used CozyCode desktop `05ed41cc04cb` on
 master with local changes at `027573e58b85`. The subsequent batch
 uses `58f940b62501` with the revised count parser. Each trial used
 the installed build at the time of measurement. Changes to the
@@ -60,7 +60,7 @@ Action pick history came later. The [checks](composer-checks.json)
 identify each executable and observation file. The files also contain
 all the setup coordinates, runner digests and the kernel version.
 
-In each cell P3 Code comes first and the reference second. The table
+In each cell CozyCode comes first and the reference second. The table
 uses all 40 pairs per release. The verdict uses each group separately.
 Time is in milliseconds. Each repeated edit starts with a keypress and
 ends at a matching captured image.
@@ -123,7 +123,7 @@ T3Kanban also waited for a workspace. For the forks, [the launcher](../bin/bench
 creates a new, unprivileged network namespace per launch with a private
 dummy interface at `192.0.2.1`. It checks for an absent default route
 before launching the sandbox. There is no connection to the host's
-network. P3 Code uses exactly the same launcher as each paired fork.
+network. CozyCode uses exactly the same launcher as each paired fork.
 We changed no application files or saved onboarding flags. Both releases
 then showed their setup controls. This observation alone cannot identify
 the cause of the earlier wait.
@@ -134,7 +134,7 @@ pressing Ctrl+N. T3Kanban opens on the board. The launcher waits for
 New task, clicks it and waits for the form before clicking its empty
 description. These additional actions count toward launch. Typing
 starts after the empty field appears. The Kanban task description and
-P3 Code's first chat prompt both accept task instructions. The test
+CozyCode's first chat prompt both accept task instructions. The test
 does not establish equivalent chat or task management functionality.
 No draft leaves the sandbox.
 

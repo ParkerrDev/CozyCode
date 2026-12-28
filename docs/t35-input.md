@@ -7,7 +7,7 @@ The [later run with a private dummy interface](composer-benchmarks.md) reached t
 Use the [original desktop workload and decision rule](desktop-input.md#decision-rule).
 Run two groups of 20 pairs. Alternate which application goes first
 and reverse the opening order in the second group. Count a win only
-when P3 Code has a lower median and nearest-rank p95 for launch to
+when CozyCode has a lower median and nearest-rank p95 for launch to
 a visible prompt, a lower p95 for the phrase and a lower p95 for the
 next letter in each group. A tie misses the target. A failure to display
 the expected text or an incomplete group prevents a win. Keep failed

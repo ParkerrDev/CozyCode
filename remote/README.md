@@ -1,12 +1,12 @@
 # Connect a phone or second computer
 
-The iPhone and the desktop use the same workspace on the computer. BooCode
+The iPhone and the desktop use the same workspace on the computer. CozyCode
 lets phones in only after you turn it on.
 
 ## Connect a phone
 
 1. On the computer, press the **devices** button at the bottom left. The code is there.
-2. In BooCode on the phone, tap **Scan code** and point it at the screen.
+2. In CozyCode on the phone, tap **Scan code** and point it at the screen.
 
 The same code is under **Settings > Sharing & access**. After you turned
 **Phone access** off, **Show code** turns it on again. A new one follows as soon as a phone used it.
@@ -22,6 +22,16 @@ Scan the code of each computer, up to eight. The phone shows all threads in
 one list and names the computer under each. The pill above the list opens the
 computers: look at one, add one or remove one.
 
+Open **Usage > Limits** to see each paired computer’s provider and account
+readings, reset times and credits. Two accounts called Work stay separate.
+Each computer reports its own limits. If a subscription is shared, the two
+readings describe the same allowance. Use **Refresh** to retry a missing reading.
+
+On the desktop, open **Usage** in the sidebar or **Settings > Usage > Limits**.
+The other computer must allow this one to use its threads. Sync alone keeps
+usage private. Remote readings are for viewing. Change accounts or redeem a
+reset on the computer where you signed in.
+
 The phone also introduces the computers to each other, so they sync settings,
 prompts and thread names by themselves. It asks one for a code at
 `/v1/introduce` and hands it to the other at `/v1/meet`. Both need a phone
@@ -32,11 +42,16 @@ lists each phone and can lower it to viewing or remove it. A connected phone
 can start agents, change threads and answer tool requests, so an agent it
 starts can spend credits and change files.
 
-If the computer runs `ufw`, phones on the same Wi-Fi need one port.
-**Open port** adds the rule for private networks after the system asks you.
-Tailscale works without it.
+If your phone gets no response on the same Wi-Fi, open **Settings > Sharing & access**
+on the computer and check **Phone access**. On computers with `ufw`, choose
+**Open port** above the code and approve the system prompt. This lets private
+networks reach the phone service on the displayed TCP port. **Reapply rule**
+restores the rule if the firewall was reset. Tailscale works without it.
 
-`boocode remote phone control` prints the same code as a link. Use `view`
+Tap **Try again** on the phone. If the code expired, scan the current one.
+You can retry an unused code for up to five minutes.
+
+`cozycode remote phone control` prints the same code as a link. Use `view`
 for a phone that may only look.
 
 ### How it stays private
@@ -45,7 +60,7 @@ The computer makes one certificate and keeps it in its own data folder. The
 code carries that certificate, the computer's private addresses and a
 one-use invitation. The phone trusts this certificate and no other, so it can
 try every address of the computer safely. It installs nothing on the phone.
-BooCode has no server in between. iOS lets no app stay connected in the
+CozyCode has no server in between. iOS lets no app stay connected in the
 background, so the phone shows news when you open it and sends no
 notifications.
 
@@ -53,14 +68,14 @@ notifications.
 
 The command-line gateway listens only on 127.0.0.1.
 
-Use the installed `boocode remote` command. For a source build, substitute
+Use the installed `cozycode remote` command. For a source build, substitute
 `target/release/omarchycode-remote` after running `cargo build --release -p omarchycode-remote`. Create a key **once** in a private directory
 outside the project. This example refuses to overwrite an existing key.
 
 ```sh
 key="$HOME/.config/omarchycode/remote.key"
 (umask 077 && mkdir -p "$(dirname "$key")" && set -C && openssl rand -hex 32 > "$key")
-p3code remote "$key"
+cozycode remote "$key"
 ```
 
 The default port is 7127. Append `--port 7128` to choose a different one.
@@ -95,7 +110,7 @@ gateway with only the permissions your clients need.
 For example, enable phone control with the following command.
 
 ```sh
-p3code remote "$key" --control
+cozycode remote "$key" --control
 ```
 
 Control permits creating threads, editing or undoing changes to messages,
@@ -152,7 +167,7 @@ The gateway still needs a private HTTPS route and a certificate trusted by
 the phone. The desktop reads the host key from ~/.config/omarchycode/remote.key
 and derives the LAN name from the computer hostname and .local. Set another
 LAN origin and an optional second route under **Address in pairing codes**, or
-with P3CODE_LAN and P3CODE_FALLBACK, which apply while those fields are empty. The key stays on the host.
+with COZYCODE_LAN and COZYCODE_FALLBACK, which apply while those fields are empty. The key stays on the host.
 
 ### Generate an invitation from the CLI
 
@@ -162,7 +177,7 @@ HTTPS endpoints when generating the QR file.
 ```sh
 key="$HOME/.config/omarchycode/remote.key"
 qr="$(dirname "$key")/phone.svg"
-p3code remote invite "$key" view https://desk.local "$qr" https://desk.example
+cozycode remote invite "$key" view https://desk.local "$qr" https://desk.example
 ```
 
 The first address must be a private IP or a `.local` name. Omit the last
@@ -186,8 +201,8 @@ On the host, list device IDs and revoke a lost device by its ID. Use
 `revoke 0` to cancel all unclaimed invitations for this workspace.
 
 ```sh
-p3code remote devices
-p3code remote revoke 3
+cozycode remote devices
+cozycode remote revoke 3
 ```
 
 ## On iPhone
@@ -278,7 +293,7 @@ for the SDK.
 remote/phone/unsigned-ipa
 ```
 
-BooCode handles direct `p3code://pair` invitations along with existing
+CozyCode handles direct `cozycode://pair` invitations along with existing
 `tasto://pair` and `pbraincode://pair` links.
 The default output is `target/iphone-rune/Tasto-release-unsigned.ipa`.
 Use `--debug` for a development build. Sign and provision the app before
@@ -316,7 +331,7 @@ you no longer need and sync again. A removal only affects the version
 you saw. If an open editor becomes stale, use **Save a copy** to keep
 your changes. Ordinary typing stays in the local composer.
 
-For scripts, `boocode drafts PROJECT` returns JSON with `rows` and
+For scripts, `cozycode drafts PROJECT` returns JSON with `rows` and
 `undo`. Use `list BEFORE` to page back with the last row’s `seq`.
 `save` and `edit ID` read plain text from standard input. `edit ID` and
 `remove ID` use a row’s ID. `undo ID` and `forget ID` use the current
@@ -340,7 +355,7 @@ message or queued follow-up until delivery or explicit removal. If you don't see
 latest messages.
 
 The workspace advertises `file_uploads` to control clients. The client
-sends one `POST /v1/run/files` with type `application/vnd.p3code.turn`.
+sends one `POST /v1/run/files` with type `application/vnd.cozycode.turn`.
 A four-byte big-endian length precedes the JSON [header](upload.rs)
 and the raw file bodies in order. The header carries the exact
 conversation destination and each file's name, length and BLAKE3
@@ -355,14 +370,14 @@ response should read history before offering another send.
 On the computer serving the workspace, enable two-way sync.
 
 ```sh
-p3code remote "$HOME/.config/omarchycode/remote.key" --sync
+cozycode remote "$HOME/.config/omarchycode/remote.key" --sync
 ```
 
 For a separate, revocable profile, issue a sync code on the host.
 
 ```sh
 key="$HOME/.config/omarchycode/remote.key"
-p3code remote invite "$key" sync https://desk.local "$(dirname "$key")/sync.svg"
+cozycode remote invite "$key" sync https://desk.local "$(dirname "$key")/sync.svg"
 ```
 
 On the second computer, pipe the decoded invitation into `pair`. This
@@ -373,14 +388,14 @@ exist, and the file must be new. A sync grant lasts until revoked.
 ```sh
 profile="$HOME/.config/omarchycode/desk.json"
 mkdir -p "$(dirname "$profile")"
-magick sync.svg png:- | zbarimg --quiet --raw - | p3code remote pair "$profile"
-p3code remote sync "$profile"
+magick sync.svg png:- | zbarimg --quiet --raw - | cozycode remote pair "$profile"
+cozycode remote sync "$profile"
 ```
 
 The desktop can pair without a file. On the host, open **Settings > Sharing &
 access** and create a code under **Sync a computer**. On the other computer,
 open **Settings > Environments > Add environment**, paste the code and choose
-**Pair**. BooCode saves the grant in an owner-only file under `devices` in its
+**Pair**. CozyCode saves the grant in an owner-only file under `devices` in its
 workspace folder and syncs once. It also gives the host a way back, so each
 computer can use the threads of the other. Without it, only the one that pasted
 the code can. **Choose profile file** adds a profile made
@@ -389,7 +404,7 @@ with the command above instead and leaves that file in place.
 Each paired computer shows whether it answered, when it last synced and what
 to do about a failure. **Sync now** starts one exchange. Its details hold the
 name, addresses, removal and **Sync automatically**, which is off at first and
-syncs every five minutes while BooCode is open. The devices button in the
+syncs every five minutes while CozyCode is open. The devices button in the
 toolbar shows the same state. **Remove environment** ends this computer's access to the
 host, there as well. If the host cannot be reached, revoke it there by hand. The
 host keeps its access to this computer until you revoke it here. When you opened
@@ -412,7 +427,7 @@ read them, send, stop, answer requests and start new ones. Each computer in
 A computer paired by an older version only syncs until you choose the second.
 
 A thread runs where its files are. The other computer keeps a copy to read,
-which follows along while BooCode is open there. Accounts, sign-ins, files,
+which follows along while CozyCode is open there. Accounts, sign-ins, files,
 rules and the access of a thread are never sent. An agent started from
 elsewhere has the same reach as one started here, so choose **Sync and threads**
 only for computers that are yours.
@@ -425,7 +440,7 @@ key and the server's private HTTPS origin.
 ```sh
 key="$HOME/.config/omarchycode/remote.key"
 server=https://computer.example
-p3code remote sync "$key" "$server"
+cozycode remote sync "$key" "$server"
 ```
 
 The first exchange combines both prompt catalogs. Identical text appears
@@ -436,7 +451,7 @@ after reconnecting. A dropped connection can replay a page safely. Each run
 processes up to 128 pages per direction, each with up to 64 prompts or
 512 KiB of text. If the command reports reaching that limit, run it again.
 
-When both clients support [Actions alerts](../README.md#github-actions-alerts),
+When both clients support [Actions alerts](../GUIDE.md#github-actions-alerts),
 sync also exchanges hashes of delivered repository, run ID and attempt
 tuples. These hashes prevent repeat delivery after sync. Anyone with the
 sync key can submit a receipt, so grant sync only to trusted peers. The
@@ -456,9 +471,9 @@ model IDs, model order, text size, plain text mode, chat width, the send
 shortcut, sidebar sorting and compact rows. The two sides merge additions
 and removals per model against the last exchange initiated from that
 profile's workspace. Model order is a single list. Inspect the settings
-with `boocode preferences`. To edit them from a script, pass a revised copy of
+with `cozycode preferences`. To edit them from a script, pass a revised copy of
 the complete JSON, including its original revision, to
-`boocode preferences apply` on standard input. A stale revision fails.
+`cozycode preferences apply` on standard input. A stale revision fails.
 
 Unsent typing, attachments, local file paths, pane layouts, sign-ins, pairing
 keys, executable configuration and the original T3 configuration files
@@ -473,13 +488,13 @@ model order from this computer and the theme from the other one. Cancel
 before the last choice to discard the review. If either set of preferences
 changes while you decide, sync again to review the latest values.
 
-In the CLI, inspect `boocode settings` and `boocode preferences` on both
+In the CLI, inspect `cozycode settings` and `cozycode preferences` on both
 computers. Rerun sync with **one** of the following flags to use that
 computer for **all** conflicting fields. Both flags work with a profile.
 
 ```sh
-p3code remote sync "$key" "$server" --prefer-local
-p3code remote sync "$key" "$server" --prefer-remote
+cozycode remote sync "$key" "$server" --prefer-local
+cozycode remote sync "$key" "$server" --prefer-remote
 ```
 
 The client saves per-workspace progress in private files beside the local
@@ -507,7 +522,7 @@ Use this command to replace preferences from the server and import a
 recent snapshot. It also works with older gateways.
 
 ```sh
-p3code remote pull "$HOME/.config/omarchycode/remote.key" https://computer.example
+cozycode remote pull "$HOME/.config/omarchycode/remote.key" https://computer.example
 ```
 
 Each pull replaces the local theme and preferred profile name, clearing the
@@ -538,7 +553,7 @@ For a repeatable gateway timing without the simulator, run
 This uses two loopback listeners and a disposable project.
 
 To test delivery on one computer, use
-`python3 -B tests/phone_delivery.py ~/.local/bin/p3code --runs 20`.
+`python3 -B tests/phone_delivery.py ~/.local/bin/cozycode --runs 20`.
 Two local gateways try to deliver different messages based on the
 same chat. The check requires one saved prompt and one provider call.
 It also retries after discarding a receipt, edits the latest reply and

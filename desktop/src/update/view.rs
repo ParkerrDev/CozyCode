@@ -90,11 +90,15 @@ impl State {
         let v = self.version();
         match &self.stage {
             Stage::Idle => "Check for updates".into(),
-            Stage::Current => {
-                format!("BooCode {} is up to date", env!("CARGO_PKG_VERSION"))
+            Stage::Current if self.offer.as_ref().is_some_and(|o| o.settling) => {
+                "Source files changed recently. Check now to build them.".into()
             }
+            Stage::Current => {
+                format!("CozyCode {} is up to date", env!("CARGO_PKG_VERSION"))
+            }
+            Stage::Preparing => "Checking the installed desktop and workspace…".into(),
             Stage::Building => "Building the new version. This takes a few minutes…".into(),
-            Stage::Available if self.local() => "A newer build is ready to install".into(),
+            Stage::Available if self.local() => "Build and install local changes".into(),
             Stage::Failed(Step::Build, _) => {
                 "The build failed. This version still runs. Click to retry.".into()
             }
@@ -109,7 +113,7 @@ impl State {
                 format!("Update {v} downloaded. Click to restart and install.")
             }
             Stage::Installing => format!("Installing update {v}…"),
-            Stage::Installed => "New version installed. Click to restart.".into(),
+            Stage::Installed => "Restart for desktop changes. New turns try the installed worker. Running agents reconnect.".into(),
             Stage::Failed(Step::Check, _) => "Could not check for updates. Click to retry.".into(),
             Stage::Failed(Step::Download, _) => format!("Download failed for {v}. Click to retry."),
             Stage::Failed(Step::Install, _) => format!("Install failed for {v}. Click to retry."),
@@ -135,7 +139,7 @@ impl State {
             Stage::Idle | Stage::Current => ("Check for updates", Input::Check),
             Stage::Available if self.local() => ("Install the new build", Input::Download),
             Stage::Available => ("Download update", Input::Download),
-            Stage::Installed => ("Restart BooCode", Input::Restart),
+            Stage::Installed => ("Restart CozyCode", Input::Restart),
             Stage::Failed(Step::Build, _) => ("Try again", Input::Download),
             Stage::Downloaded => ("Restart to update", Input::Ask),
             Stage::Failed(Step::Check, _) => ("Try again", Input::Check),
@@ -178,7 +182,7 @@ impl State {
                     frame().child(icon.draw(16., c.muted))
                 }
             }
-            Stage::Checking | Stage::Installing | Stage::Building => {
+            Stage::Checking | Stage::Installing | Stage::Building | Stage::Preparing => {
                 frame().child(crate::controls::spinning(16., c.muted))
             }
             Stage::Idle | Stage::Current => frame().child(Icon::Download.draw(16., c.muted)),
@@ -187,6 +191,7 @@ impl State {
 
     fn detail(&self) -> String {
         match &self.stage {
+            Stage::Current if self.local() => self.tip(),
             Stage::Current => "Up to date".into(),
             Stage::Checking => "Checking for updates…".into(),
             Stage::Failed(step, why) => {
@@ -306,7 +311,12 @@ impl Studio {
                 primary("check-update", label, c, Action::Update(input))
             });
         }
-        let detail = format!("{} · {}", env!("CARGO_PKG_VERSION"), state.detail());
+        let detail = format!(
+            "{} · Build {} · {}",
+            env!("CARGO_PKG_VERSION"),
+            env!("COZYCODE_BUILD"),
+            state.detail()
+        );
         Line::new("version", "Version", &detail).show(c, control)
     }
 
@@ -314,7 +324,7 @@ impl Studio {
     pub fn update_question(&self) -> El {
         let c = self.data.colors;
         let question = format!(
-            "Install update {} and restart BooCode? Your drafts and layout are saved first. Make sure you're ready before continuing.",
+            "Install update {} and restart CozyCode? Active agents keep working. Your drafts and layout are saved first.",
             self.update.version()
         );
         col()

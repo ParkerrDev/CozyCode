@@ -107,19 +107,46 @@ impl Style<'_> {
             .pb(room.bottom + 90.)
             .gap(14.);
         viewport(match &s.aside.usage {
+            None if s.aside.usage_failed => {
+                list.child(self.nothing(Icon::Usage, "Usage unavailable. Tap Refresh to retry."))
+            }
             None => list.child(self.nothing(Icon::Usage, "Loading…")),
             Some(usage) if s.aside.section == Section::Limits => {
-                if usage.limits.is_empty() {
-                    list.child(self.nothing(Icon::Usage, "No limits reported yet"))
-                } else {
-                    list.children(usage.limits.iter().map(|l| self.limits(l)))
-                }
+                self.computer_limits(list, s, usage)
             }
             Some(usage) => list
                 .children(self.native.is_none().then(|| self.ranges(s)))
                 .child(self.spent(s, usage))
                 .child(self.totals(usage)),
         })
+    }
+
+    fn computer_limits(&self, mut list: El, s: &State, usage: &Usage) -> El {
+        let Some(fleet) = s.fleet().filter(|_| !usage.by_computer.is_empty()) else {
+            return self.limit_cards(list, &usage.limits);
+        };
+        for member in &fleet.members {
+            let slot = member.slot;
+            if fleet.members.len() > 1 {
+                let name = super::computers::computer_name(s, slot);
+                list = list.child(
+                    self.words(name, 18., 600.)
+                        .key(format!("limits-device-{slot}")),
+                );
+            }
+            list = match usage.by_computer.get(&slot) {
+                Some(limits) => self.limit_cards(list, limits),
+                None => list.child(self.note("Limits unavailable. Tap Refresh to retry.")),
+            };
+        }
+        list
+    }
+
+    fn limit_cards(&self, list: El, limits: &[Limits]) -> El {
+        if limits.is_empty() {
+            return list.child(self.note("No limits reported yet"));
+        }
+        list.children(limits.iter().take(64).map(|l| self.limits(l)))
     }
 
     fn ranges(&self, s: &State) -> El {
@@ -175,14 +202,13 @@ impl Style<'_> {
             };
             card = card.child(self.note(note));
         }
-        let mut number = 0_usize;
         for quota in &limits.quotas {
-            card = card.child(self.quota(limits, quota, &mut number));
+            card = card.child(self.quota(limits, quota));
         }
         card
     }
 
-    fn quota(&self, limits: &Limits, quota: &Quota, number: &mut usize) -> El {
+    fn quota(&self, limits: &Limits, quota: &Quota) -> El {
         let head = row()
             .w_full()
             .center_y()
@@ -192,13 +218,21 @@ impl Style<'_> {
         let ink = self.limit_ink(&limits.command);
         if quota.accounts.len() < 2 {
             let gauge = self.gauge(quota.left, quota.even, ink);
-            return block.child(bar(gauge, 9.)).child(self.pace(quota));
+            let mut block = block.child(bar(gauge, 9.)).child(self.pace(quota));
+            if let Some(account) = quota.accounts.first() {
+                block = block.child(self.account(None, account));
+            }
+            return block;
         }
         let mut cells = row().w_full().gap(4.);
         let mut rows = Vec::new();
-        for account in quota.accounts.iter().take(12) {
-            *number = number.saturating_add(1);
+        for (index, account) in quota.accounts.iter().take(32).enumerate() {
+            let number = index.saturating_add(1);
             let gauge = self.gauge(account.left, quota.even, ink);
+            rows.push(self.account(Some(number), account));
+            if quota.accounts.len() > 12 {
+                continue;
+            }
             cells = cells.child(
                 el().grow(1.)
                     .flex_basis(0.)
@@ -212,7 +246,9 @@ impl Style<'_> {
                             .pin(Some(0.), Some(0.), Some(0.), None),
                     ),
             );
-            rows.push(self.account(*number, account));
+        }
+        if quota.accounts.len() > 12 {
+            cells = cells.child(bar(self.gauge(quota.left, quota.even, ink), 9.));
         }
         block
             .child(self.pace(quota))
@@ -261,19 +297,20 @@ impl Style<'_> {
         line.child(self.small(speed))
     }
 
-    fn account(&self, number: usize, account: &Share) -> El {
-        let badge = el()
-            .w(20.)
-            .h(20.)
-            .center()
-            .radius(5.)
-            .fill(self.track)
-            .child(self.words(number.to_string(), 12., 600.));
+    fn account(&self, number: Option<usize>, account: &Share) -> El {
+        let badge = number.map(|number| {
+            el().w(20.)
+                .h(20.)
+                .center()
+                .radius(5.)
+                .fill(self.track)
+                .child(self.words(number.to_string(), 12., 600.))
+        });
         let mut line = row()
             .w_full()
             .gap(9.)
             .center_y()
-            .child(badge)
+            .children(badge)
             .child(
                 self.words(&account.name, 15., 400.)
                     .grow(1.)

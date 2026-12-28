@@ -97,6 +97,20 @@ pub fn exhausted(detail: &str, until: Option<i64>) -> String {
     }
 }
 
+pub(crate) fn identify(profile: &crate::Profile, error: Error) -> Error {
+    let reason = error.to_string();
+    if !mentions(&reason) {
+        return error;
+    }
+    let name = profile.account_label();
+    let text = if reason.contains(OUT_OF_USAGE) {
+        reason.replacen(OUT_OF_USAGE, &format!("{name} is out of usage"), 1)
+    } else {
+        format!("{name} is out of usage. {reason}")
+    };
+    Error::Invalid(text)
+}
+
 /// A provider's words as one line of a readable length.
 fn line(detail: &str) -> String {
     let words: Vec<_> = detail

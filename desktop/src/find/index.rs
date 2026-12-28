@@ -16,13 +16,14 @@ const BLOCK: usize = 65_536;
 pub enum Row {
     Saved(i64),
     Prompt,
-    Reply,
+    /// A message of the running turn, by its place in it.
+    Reply(usize),
 }
 
 pub fn formatted(source: &str, plain: bool) -> bool {
     !plain
         && source.len() <= BLOCK
-        && source.contains(['*', '#', '`', '[', '_', '~', '>', '-', '|'])
+        && source.contains(['*', '#', '`', '[', '_', '~', '>', '-', '|', '<'])
 }
 
 #[derive(Debug)]
@@ -43,7 +44,9 @@ pub struct Matches {
 
 impl Matches {
     pub fn update_reply(&mut self, next: Self) {
-        let tail = self.hits.partition_point(|h| h.row != Row::Reply);
+        let tail = self
+            .hits
+            .partition_point(|h| !matches!(h.row, Row::Reply(_)));
         self.hits.truncate(tail);
         let remaining = LIMIT.saturating_sub(tail);
         self.partial |= next.partial || next.hits.len() > remaining;
@@ -56,7 +59,7 @@ pub struct Scan {
     pub thread: i64,
     pub plain: bool,
     pub cancel: Arc<AtomicBool>,
-    pub live: Option<(String, String)>,
+    pub live: Option<(String, Vec<(usize, String)>)>,
 }
 
 impl Scan {
@@ -65,10 +68,16 @@ impl Scan {
             reply_only: true,
             ..Matches::default()
         };
-        if let Some((_, reply)) = &self.live {
-            self.add(&mut matches, (Row::Reply, None, 0), reply, self.plain);
+        if let Some((_, said)) = &self.live {
+            self.said(&mut matches, said);
         }
         matches
+    }
+
+    fn said(&self, matches: &mut Matches, said: &[(usize, String)]) {
+        for (at, words) in said {
+            self.add(matches, (Row::Reply(*at), None, 0), words, self.plain);
+        }
     }
 
     pub fn run(&self, store: &Store, landing: bool) -> omarchycode::Result<Matches> {
@@ -104,7 +113,7 @@ impl Scan {
 
     pub fn page(&self, result: &mut Matches, before: Option<i64>, messages: &[Message]) {
         if before.is_none()
-            && let Some((prompt, reply)) = &self.live
+            && let Some((prompt, said)) = &self.live
         {
             if messages
                 .last()
@@ -112,7 +121,7 @@ impl Scan {
             {
                 self.add(result, (Row::Prompt, None, 0), prompt, true);
             }
-            self.add(result, (Row::Reply, None, 0), reply, self.plain);
+            self.said(result, said);
         }
         for m in messages.iter().take(128) {
             if result.partial || self.cancel.load(Ordering::Relaxed) {

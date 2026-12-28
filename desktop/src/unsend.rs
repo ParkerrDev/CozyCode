@@ -27,8 +27,16 @@ impl Studio {
             return;
         }
         if self.jobs.get_mut(&id).is_some_and(|job| !job.dispatch()) {
+            let switching = self
+                .jobs
+                .get(&id)
+                .is_some_and(|job| job.input.resume.is_some());
             self.take_back(id);
-            self.note = Some("Not sent. Your message is back in the draft.".into());
+            self.note = Some(if switching {
+                "Could not start the selected agent.".into()
+            } else {
+                "Not sent. Your message is back in the draft.".into()
+            });
             if let Err(error) = self.save_workspace() {
                 self.note = Some(format!(
                     "Not sent. The draft is only in this window. {error}"
@@ -45,7 +53,9 @@ impl Studio {
             return;
         };
         if let Some(pane) = self.home_or_new(id) {
-            if pane.composing() || job.input.delivery.is_some() {
+            if job.input.resume.is_some() {
+                pane.queue.pause();
+            } else if pane.composing() || job.input.delivery.is_some() {
                 pane.queue.restore(job.input);
             } else {
                 pane.queue.pause();
@@ -54,32 +64,55 @@ impl Studio {
         }
     }
 
-    pub fn open_rewind(&mut self, thread: omarchycode::Thread, tx: &mut Tx) {
-        self.select(
-            crate::Target {
-                project: thread.project,
-                thread: Some(thread.id),
-                parent: None,
-            },
-            tx,
-        );
-        if self.active.target.thread == Some(thread.id) {
-            self.active.provider = thread.provider;
-            self.note = Some("Rewound. The original is in history. File changes remain.".into());
+    pub fn withdraw_send(&mut self, id: i64, turn: String) {
+        if let Some(job) = self.jobs.get(&id) {
+            if job.live.turn.as_ref() != Some(&turn) {
+                return;
+            }
+            job.stop();
+        }
+        self.cancel_switch(id, &turn);
+        if let Some(pane) = self.home_mut(id) {
+            pane.queue.pause();
+        }
+        self.write(Change::Withdraw(id, turn));
+    }
+
+    pub fn confirm_removal(&mut self, thread: i64, id: i64, version: i64, branch: Option<i64>) {
+        if self.pending.delete_message.take() == Some(id) {
+            self.write(Change::DeleteMessage(thread, id, version, branch));
         }
     }
 
-    pub fn rewind(&mut self, id: i64, turn: String, tx: &mut Tx) {
-        let slot = self
-            .panes()
-            .find(|p| p.target.thread == Some(id))
-            .map(|p| p.number);
-        if let Some(n) = slot {
-            self.activate(n);
-            if self.active.target.thread == Some(id) {
-                self.write(Change::Rewind(id, turn));
-                self.focus_editor(tx);
+    pub fn removed_message(&mut self, thread: i64) {
+        self.find.invalidate(thread);
+        self.reports.remove(&thread);
+        self.note = Some("Deleted from conversation. File changes remain.".into());
+    }
+
+    pub fn restore_send(&mut self, thread: i64, input: crate::worker::Submission) {
+        self.removed_message(thread);
+        self.position_page(thread, None);
+        let workspace = self.data.workspace;
+        let Some(pane) = self.home_or_new(thread) else {
+            return;
+        };
+        let place = if pane.composing() || !pane.incoming.is_empty() {
+            if pane.queue.recovery_full() {
+                self.note = Some("Send undone. No room in the queue to restore the draft.".into());
+                return;
             }
+            pane.queue.restore(input);
+            "paused queue"
+        } else {
+            pane.recover_input(input, workspace);
+            "composer"
+        };
+        self.note = Some(format!(
+            "Send undone. Message in the {place}. File changes remain."
+        ));
+        if let Err(error) = self.save_workspace() {
+            self.note = Some(format!("Draft restored in this window only. {error}"));
         }
     }
 
@@ -108,11 +141,11 @@ impl Studio {
         if self.withdraw_last(id, tx) {
             return true;
         }
-        let Some(job) = self.jobs.get(&id) else {
+        if !self.thread_running(id) {
             return false;
-        };
+        }
         if !self.active.composing() {
-            job.stop();
+            self.stop_thread(id);
         }
         true
     }

@@ -1,11 +1,11 @@
 //! Thread links name one conversation in one workspace, as
-//! `p3code://thread/WORKSPACE/ID`. The desktop, the terminal and
-//! `p3code open` resolve them, and the composer shows them as chips.
+//! `cozycode://thread/WORKSPACE/ID`. The desktop, the terminal and
+//! `cozycode open` resolve them, and the composer shows them as chips.
 
 use crate::{Result, Store, Thread, check};
 use std::{fmt, io::Read, ops::Range};
 
-pub const PREFIX: &str = "p3code://thread/";
+pub const PREFIX: &str = "cozycode://thread/";
 const WORKSPACE_DIGITS: usize = 32;
 const MAX_LINKS: usize = 64;
 const MAX_LABEL: usize = 512;
@@ -27,7 +27,10 @@ impl ThreadLink {
 
     /// The link that starts `text` and its length in bytes.
     fn at_start(text: &str) -> Option<(Self, usize)> {
-        let rest = text.strip_prefix(PREFIX)?;
+        let prefix = [PREFIX, "p3code://thread/"]
+            .into_iter()
+            .find(|p| text.starts_with(p))?;
+        let rest = text.strip_prefix(prefix)?;
         let hex = rest.get(..WORKSPACE_DIGITS)?;
         if !hex
             .bytes()
@@ -50,7 +53,7 @@ impl ThreadLink {
             return None;
         }
         let thread = id.parse().ok()?;
-        let len = PREFIX
+        let len = prefix
             .len()
             .checked_add(WORKSPACE_DIGITS)?
             .checked_add(1)?
@@ -104,7 +107,21 @@ pub struct Found {
 #[must_use]
 pub fn find(text: &str) -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
-    for (start, _) in text.match_indices(PREFIX).take(MAX_LINKS.saturating_mul(4)) {
+    for start in text
+        .match_indices("://thread/")
+        .filter_map(|(pos, _)| {
+            let left = text.get(..pos)?;
+            let start = if left.ends_with("cozycode") {
+                pos.checked_sub(8)?
+            } else if left.ends_with("p3code") {
+                pos.checked_sub(6)?
+            } else {
+                return None;
+            };
+            Some(start)
+        })
+        .take(MAX_LINKS.saturating_mul(4))
+    {
         if found.len() >= MAX_LINKS {
             break;
         }
@@ -252,7 +269,7 @@ impl Store {
     pub fn linked_thread(&self, link: ThreadLink) -> Result<Thread> {
         check(
             link.workspace == self.workspace_id()?,
-            "This thread belongs to another BooCode workspace",
+            "This thread belongs to another CozyCode workspace",
         )?;
         match self.thread_by_id(link.thread) {
             Err(crate::Error::Storage(rusqlite::Error::QueryReturnedNoRows)) => Err(

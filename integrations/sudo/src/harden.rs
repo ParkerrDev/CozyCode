@@ -26,7 +26,7 @@ use nix::sys::resource::{setrlimit, Resource};
 /// Called once, at the top of `main`, before anything reads a credential.
 ///
 /// Returns the list of protections that could *not* be applied, so
-/// `boocode sudo doctor` can report an honest posture instead of claiming
+/// `cozycode sudo doctor` can report an honest posture instead of claiming
 /// guarantees the kernel declined to give us.
 #[must_use]
 pub fn harden_process() -> Vec<String> {

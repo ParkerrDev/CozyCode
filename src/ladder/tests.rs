@@ -29,6 +29,7 @@ fn rung(names: (&str, &str, &str), numbers: (f64, f64, f64), billing: Billing) -
             from: None,
         }),
         billing,
+        rate: Rate::default(),
         windows: vec![],
     }
 }
@@ -171,4 +172,54 @@ fn local_and_unmeasured_models_only_fill_an_empty_slider() {
     );
     assert_eq!(billing("claude", "claude-opus-5-6"), Billing::Included);
     assert_eq!(billing("opencode", "openrouter/x"), Billing::Metered);
+}
+
+#[test]
+fn the_plan_can_change_the_winner_without_changing_the_benchmark() -> anyhow::Result<()> {
+    use anyhow::Context;
+    let mut pro = rung(("Cloud1", "chat", "high"), (55., 3., 2.), Billing::Included);
+    let mut max = pro.clone();
+    max.preset.provider = "Cloud2".into();
+    pro.rate = Rate::new(None, Some("Pro"));
+    max.rate = Rate::new(None, Some("Max 5x"));
+    let winner = |first: Rung, second: Rung| {
+        ladder(vec![first, second], Strategy::Balanced, NOW)
+            .pop()
+            .context("pick")
+    };
+    let pick = winner(pro.clone(), max.clone())?;
+    assert_eq!(pick.preset.provider, "Cloud2");
+    assert_eq!(pick.standing.cost, Some(3.));
+    let mut plan = crate::PlanUsage::default();
+    plan.monthly_cents = Some(0);
+    pro.rate = Rate::new(Some(&plan), Some("Pro"));
+    assert_eq!(winner(max.clone(), pro.clone())?.preset.provider, "Cloud1");
+    pro.windows.push(limit("Weekly", 0.));
+    assert_eq!(winner(pro, max)?.preset.provider, "Cloud2");
+    Ok(())
+}
+
+#[test]
+fn missing_usage_never_becomes_a_zero_price_or_a_discount_on_metered_calls() {
+    let mut plan = crate::PlanUsage::default();
+    plan.monthly_cents = Some(1000);
+    let included = Rate::new(Some(&plan), Some("Plus"));
+    assert_eq!(included.allocated(Billing::Included, Some(2.)), None);
+    plan.monthly_cents = Some(0);
+    let covered = Rate::new(Some(&plan), Some("Plus"));
+    assert_eq!(covered.allocated(Billing::Included, Some(2.)), Some(0.));
+    assert_eq!(covered.allocated(Billing::Metered, Some(2.)), Some(2.));
+    let api = Rate::new(Some(&plan), Some("API"));
+    assert_eq!(api.allocated(Billing::Included, Some(2.)), Some(2.));
+}
+
+#[test]
+fn a_large_catalog_cannot_crowd_out_the_last_provider() {
+    let mut rows = vec![rung(("A", "model", "low"), (50., 1., 1.), Billing::Included); 4096];
+    rows.push(rung(
+        ("B", "other", "high"),
+        (60., 2., 2.),
+        Billing::Included,
+    ));
+    assert_eq!(stops(rows, Strategy::Balanced), ["model low", "other high"]);
 }

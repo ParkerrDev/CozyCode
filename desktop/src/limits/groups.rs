@@ -112,11 +112,16 @@ impl Studio {
         let mut rail = rail.children(self.reset_line());
         let c = self.data.colors;
         let now = now();
+        let mut room = 4_usize;
         for group in self.usage_groups().iter().take(4) {
             let Some(share) = group.remaining() else {
                 continue;
             };
-            let mut bars = row().grow(1.).min_w(40.).gap(3.).center_y();
+            let mut bars = row()
+                .grow(1.)
+                .min_w(40.)
+                .gap(self.live.size("segment_gap"))
+                .center_y();
             for (account, window) in group.measured() {
                 bars = bars.child(segment(c, account, window));
             }
@@ -132,7 +137,7 @@ impl Studio {
                 c,
                 Action::Limits(Input::Toggle),
             )
-            .h(25.)
+            .h(self.live.size("usage_height"))
             .help(summary(group, now))
             .child(self.group_mark(group, 14.))
             .child(
@@ -149,7 +154,8 @@ impl Studio {
                 line = line.child(ticket(c, credits));
             }
             rail = rail.child(line);
+            room = room.saturating_sub(1);
         }
-        rail
+        self.peer_quota_rows(rail, room)
     }
 }

@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(dir=target) as stage:
     info = dict(ios["info-plist"], CFBundleIdentifier=ios["bundle-id"],
                 CFBundleExecutable=binary, CFBundleName=name, CFBundleDisplayName=ios["display-name"],
                 CFBundleInfoDictionaryVersion="6.0", CFBundlePackageType="APPL",
-                CFBundleShortVersionString=package["version"], CFBundleVersion="1",
+                CFBundleShortVersionString=package["version"], CFBundleVersion="2",
                 CFBundleSupportedPlatforms=[kind], LSRequiresIPhoneOS=True,
                 MinimumOSVersion=os.environ["IPHONEOS_DEPLOYMENT_TARGET"],
                 UILaunchScreen={}, UIDeviceFamily=[1, 2], UIRequiredDeviceCapabilities=["arm64"],
@@ -66,8 +66,8 @@ with tempfile.TemporaryDirectory(dir=target) as stage:
     info["CFBundleIcons~ipad"] = icons(["AppIcon60x60", "AppIcon76x76", "AppIcon83.5x83.5"])
     (app / "Info.plist").write_bytes(plistlib.dumps(info))
     for suffix, size in [("60x60@2x", 120), ("60x60@3x", 180), ("76x76@2x", 152), ("83.5x83.5@2x", 167)]:
-        subprocess.run(["magick", "-background", "#000000", "-size", "1200x1200", "assets/icon.svg",
-                        "-alpha", "remove", "-resize", f"{size}x", "-gravity", "center",
+        subprocess.run(["magick", "assets/icon.png", "-background", "#F2DDC6",
+                        "-resize", f"{size * 4 // 5}x", "-alpha", "remove", "-gravity", "center",
                         "-extent", f"{size}x{size}", f"PNG24:{app}/AppIcon{suffix}.png"], check=True)
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as ipa:
         for path in sorted(app.iterdir()):

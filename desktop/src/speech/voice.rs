@@ -213,7 +213,7 @@ pub(super) fn discover() -> Result<Vec<Voice>> {
         &mut list,
         &data.join("omarchycode/speech"),
         "P3 Code",
-        "BooCode",
+        "CozyCode",
     );
     piper(&mut list, &data.join("openair-home"), "OpenAir", "OpenAir");
     for executable in ["/usr/bin/espeak-ng", "/usr/bin/espeak"] {

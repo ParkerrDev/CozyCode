@@ -1,6 +1,6 @@
 # Measurements on strixy
 
-P3 Code was previously named Tasto, pBrainCode and OmarchyCode. The logs retain the names used during testing.
+CozyCode was previously named Tasto, pBrainCode and OmarchyCode. The logs retain the names used during testing.
 
 For the December 12 comparison with T3 Code 0.1.16, see
 [desktop input on Omarchy](desktop-input.md). It times the first typed
@@ -25,7 +25,7 @@ runs each. Order alternates each round. Filesystem caches stay warm.
 Since December 24 the terminal is the program `omarchycode-terminal`, which
 draws only what changed. The test reads its words off a small terminal screen
 and waits for `Ask anything` in the message box, then for the command search.
-The time to follow the screen counts against BooCode. T1 Code is still read
+The time to follow the screen counts against CozyCode. T1 Code is still read
 from its bytes. The numbers on this page are from the earlier terminal.
 
 These markers represent different UI states. This measures time to those

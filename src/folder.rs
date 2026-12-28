@@ -117,7 +117,7 @@ fn identity(root: &str) -> Result<String> {
     Ok(mark::of(&std::fs::metadata(root)?))
 }
 
-fn recorded(db: &Connection, project: i64, root: &str) -> Result<Option<String>> {
+pub(crate) fn recorded(db: &Connection, project: i64, root: &str) -> Result<Option<String>> {
     Ok(db
         .query_row(
             "SELECT identity FROM folder_identities WHERE project=? AND path=?",
@@ -136,7 +136,7 @@ fn remember(tx: &Connection, project: i64, root: &str, current: &str) -> Result<
     check(
         old.as_deref().is_none_or(|old| mark::same(old, current)),
         &format!(
-            "{REPLACED}: {root}. This is not the folder this project used before. Check what is in it, then run boocode reconnect {project} '{root}'"
+            "{REPLACED}: {root}. This is not the folder this project used before. Check what is in it, then run cozycode reconnect {project} '{root}'"
         ),
     )?;
     tx.execute(

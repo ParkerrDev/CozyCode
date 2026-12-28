@@ -101,6 +101,8 @@ fn elapsed(v: &Value) -> Option<u32> {
 
 #[derive(Default)]
 struct Answer {
+    captures: super::captures::Captures,
+    scratch: Option<std::path::PathBuf>,
     text: String,
     emitted: usize,
     finished: bool,
@@ -130,6 +132,10 @@ impl Answer {
             "Data after Claude result",
         )?;
         self.pace.claude(v, |meter| emit(Output::Meter(&meter)));
+        let event = v.pointer("/event/type").and_then(Value::as_str);
+        if kind == "stream_event" && event == Some("message_start") && self.emitted > 0 {
+            emit(Output::NextMessage);
+        }
         match kind {
             "stream_event"
                 if !self.measured
@@ -191,7 +197,9 @@ impl Answer {
             {
                 continue;
             }
-            if let Some(tool) = claude_tool(role, part, v)? {
+            if let Some(mut tool) = claude_tool(role, part, v)? {
+                self.captures
+                    .keep(&mut tool, part.get("content"), self.scratch.as_deref());
                 emit(Output::Tool(&tool));
             }
         }
@@ -218,7 +226,12 @@ impl Answer {
             "tool_use" => {
                 self.finished = false;
                 let part = v.get("part").ok_or_else(missing)?;
-                let tool = opencode_tool(part)?;
+                let mut tool = opencode_tool(part)?;
+                self.captures.keep(
+                    &mut tool,
+                    part.pointer("/state/attachments"),
+                    self.scratch.as_deref(),
+                );
                 if self.steps.is_none() || !steps::opencode(&tool, part, emit) {
                     emit(Output::Tool(&tool));
                 }
@@ -226,12 +239,12 @@ impl Answer {
             "text" => {
                 let delta = item(v, "/part/text")?;
                 self.finished = false;
+                // Each text is a message of its own. The last one is the answer.
                 if !self.text.is_empty() {
-                    self.preview("\n\n", emit)?;
-                    self.text.push_str("\n\n");
+                    emit(Output::NextMessage);
                 }
                 self.preview(delta, emit)?;
-                self.text.push_str(delta);
+                delta.clone_into(&mut self.text);
             }
             "error" => {
                 return Err(crate::fallback::opencode(v)
@@ -407,6 +420,7 @@ pub(super) async fn read(
     let mut calls = creation::Calls::default();
     let mut checks = crate::github::created::Checks::default();
     let mut answer = Answer {
+        scratch: watch.scratch.clone(),
         model: requested_model(req),
         steps: req.planned().then(steps::Claude::default),
         ..Answer::default()
@@ -477,6 +491,29 @@ mod tests {
         assert_eq!(preview, "draft");
         assert!(log.failed());
         assert_eq!(answer.finish()?, "authoritative");
+        Ok(())
+    }
+
+    #[test]
+    fn each_message_of_claude_is_told_apart() -> Result<()> {
+        let mut answer = Answer::default();
+        let mut told = String::new();
+        let start = json!({"type":"stream_event","event":{"type":"message_start"}});
+        let said = |text: &str| json!({"type":"stream_event","event":{"delta":{"type":"text_delta","text":text}}});
+        for event in [
+            start.clone(),
+            said("One "),
+            said("piece."),
+            start,
+            said("Two."),
+        ] {
+            answer.claude(&event, &mut |event: Output<'_>| match event {
+                Output::Preview(text) => told.push_str(text),
+                Output::NextMessage => told.push('|'),
+                _ => (),
+            })?;
+        }
+        assert_eq!(told, "One piece.|Two.");
         Ok(())
     }
 

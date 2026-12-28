@@ -6,6 +6,7 @@ mod side;
 #[cfg(test)]
 mod tests;
 mod view;
+pub(crate) mod workspace;
 
 use crate::{Action, Event, Panel, Studio, worker::Change};
 use omarchycode::tasks::{By, Edit, GO_ON, New, Overview, Place, Rules, State as Stage, Task};
@@ -22,6 +23,7 @@ const ROW: f32 = 28.;
 pub enum Input {
     /// Shows or hides the list of the thread in a pane.
     Toggle(u8),
+    Workspace(workspace::Input),
     /// Show a task's details and open them for writing, or close them.
     Open(i64),
     Set(i64, Stage),
@@ -71,6 +73,7 @@ pub struct State {
     /// Threads whose list a person showed or hid. Another shows once it has
     /// a task.
     open: BTreeMap<i64, bool>,
+    workspace: workspace::State,
     /// One pane is on screen, and how large it is.
     room: Cell<(bool, [f32; 2])>,
     writing: Option<Writing>,
@@ -104,6 +107,7 @@ impl Studio {
 
     pub fn task_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
+            Input::Workspace(action) => self.workspace_input(action, tx),
             Input::Toggle(pane) => self.toggle_tasks(pane, tx),
             Input::Open(id) => self.open_task(id, tx),
             Input::Set(id, state) => self.write_task(Op::Edit(Edit {
@@ -250,7 +254,10 @@ impl Studio {
         };
         let mut started = false;
         for id in due {
-            if !self.jobs.contains_key(&id) && self.home(id).is_none_or(|p| p.queue.is_empty()) {
+            if !self.jobs.contains_key(&id)
+                && !self.switching_account(id)
+                && self.home(id).is_none_or(|p| p.queue.is_empty())
+            {
                 started |= self.next_task_turn(id);
             }
         }

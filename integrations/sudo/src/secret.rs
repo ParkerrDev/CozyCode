@@ -52,7 +52,7 @@ pub enum Error {
     TooLong(usize),
     #[error(
         "credential is only {0} bytes. Redacting a string that short from command \
-         output would corrupt unrelated text, so BooCode will not store it."
+         output would corrupt unrelated text, so CozyCode will not store it."
     )]
     TooShort(usize),
     #[error(
@@ -164,7 +164,7 @@ impl Secret {
     }
 
     /// True if the OS accepted our request to pin these pages out of swap.
-    /// Reported by `boocode sudo doctor`; a `false` here is a hardening gap, not a
+    /// Reported by `cozycode sudo doctor`; a `false` here is a hardening gap, not a
     /// failure.
     #[must_use]
     pub fn is_locked(&self) -> bool {

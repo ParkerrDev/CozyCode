@@ -50,11 +50,11 @@ impl Studio {
     pub(super) fn keep_cards(&self) -> Vec<El> {
         let c = self.data.colors;
         let Some(options) = &self.keep.options else {
-            let detail = "A newer keep imports from 1Password and Bitwarden, exports, and is configured here.";
+            let detail = "Update CozyCode to import and export passwords.";
             return vec![section(
                 c,
                 "Import and export",
-                [Line::new("keep-files", "Update keep", detail).show(c, row())],
+                [Line::new("keep-files", "Update CozyCode", detail).show(c, row())],
             )];
         };
         let open = match self.keep.transfer.moving {

@@ -29,7 +29,7 @@ const ENTRIES_MAX: usize = 1 << 20;
 /// Why transcripts could not be scrubbed.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("usage: boocode sudo scrub-transcript [--all] [--dry-run] [FILE...]")]
+    #[error("usage: cozycode sudo scrub-transcript [--all] [--dry-run] [FILE...]")]
     Usage,
     #[error(transparent)]
     Config(#[from] config::Error),
@@ -56,12 +56,12 @@ pub enum Error {
     Replace { path: PathBuf, why: std::io::Error },
 }
 
-/// `boocode sudo scrub-transcript`: clean the named transcripts, or all of them,
+/// `cozycode sudo scrub-transcript`: clean the named transcripts, or all of them,
 /// and say what was found.
 ///
 /// # Errors
 ///
-/// Fails when no file is named and `--all` is not given, when BooCode is not
+/// Fails when no file is named and `--all` is not given, when CozyCode is not
 /// set up, and when a transcript cannot be cleaned.
 pub fn cli(args: &[String], out: &mut impl Say) -> Result<(), Error> {
     let all = args.iter().any(|a| a == "--all");
@@ -120,8 +120,8 @@ pub fn cli(args: &[String], out: &mut impl Say) -> Result<(), Error> {
         if !dry_run {
             out.line(
                 "\nThe credential was in your session history, which means it was in the \
-                 model's context at some point. Rotate it: run `boocode sudo revoke`, change the \
-                 password, then `boocode sudo setup`.",
+                 model's context at some point. Rotate it: run `cozycode sudo revoke`, change the \
+                 password, then `cozycode sudo setup`.",
             );
         }
     }

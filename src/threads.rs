@@ -18,7 +18,10 @@ pub use remove::Removal;
 pub(crate) use remove::remove as remove_thread;
 pub use snooze::Wake;
 
-use crate::{Error, Result, Store, check};
+use crate::{
+    Error, Result, Store, check,
+    identity::{Change, Details, Subject},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// The next thread's number, which a deleted thread never gives up.
@@ -261,45 +264,90 @@ impl Store {
         })
     }
 
+    /// Keep the conversation and its tasks in Chats, outside any project.
+    /// # Errors
+    /// Rejects a missing, remote or dependent thread, or inaccessible storage.
+    pub fn detach_thread(&self, thread: i64) -> Result<Moved> {
+        self.place_thread(thread, None, None)
+            .map(|(moved, _)| moved)
+    }
+
     /// Move a thread and its side threads to another project. They then work
     /// in that project's folder. While one of them runs, the move waits for it.
     /// # Errors
     /// Rejects an unknown project and a side thread on its own.
     pub fn move_thread(&self, thread: i64, project: i64) -> Result<Moved> {
+        self.place_thread(thread, Some(project), None)
+            .map(|(moved, _)| moved)
+    }
+
+    // Validate a simultaneous name or icon edit against the destination.
+    // A bad path must leave the thread and any previous pending move alone.
+    pub(crate) fn place_thread(
+        &self,
+        thread: i64,
+        project: Option<i64>,
+        change: Option<&Change<'_>>,
+    ) -> Result<(Moved, Option<Details>)> {
+        let project = if let Some(id) = project {
+            id
+        } else {
+            check(
+                self.thread_by_id(thread)?.parent.is_none(),
+                "A side thread stays in its parent's project",
+            )?;
+            crate::away::stays_there(&self.db()?, thread)?;
+            self.scratch()?
+        };
         let _guard = if self.inspect(thread)?.running() {
             None
         } else {
             Some(self.lock(thread)?)
         };
         self.write(|db| {
-            status(db, thread)?;
-            let (side, deep): (bool, bool) = db.query_row(
-                "SELECT (SELECT parent FROM threads WHERE id=?1) IS NOT NULL,
+            let moved = Self::move_in(db, thread, project)?;
+            let details = change
+                .map(|edit| self.set_identity_in(db, Subject::Thread(thread), edit))
+                .transpose()?;
+            Ok((moved, details))
+        })
+    }
+
+    fn move_in(db: &Connection, thread: i64, project: i64) -> Result<Moved> {
+        status(db, thread)?;
+        crate::away::stays_there(db, thread)?;
+        let (side, deep): (bool, bool) = db.query_row(
+            "SELECT (SELECT parent FROM threads WHERE id=?1) IS NOT NULL,
                  EXISTS(SELECT 1 FROM threads c JOIN threads g ON g.parent=c.id WHERE c.parent=?1)",
-                [thread],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
-            check(!side, "A side thread stays in its parent's project")?;
-            check(!deep, "Its side threads have side threads of their own")?;
-            let known: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)",
+            [thread],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        check(!side, "A side thread stays in its parent's project")?;
+        check(!deep, "Its side threads have side threads of their own")?;
+        let known: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE id=? AND coalesce(source,'') NOT GLOB 'away:*')",
                 [project],
                 |r| r.get(0),
             )?;
-            check(known, "That project is no longer in this workspace")?;
-            db.execute("DELETE FROM thread_groups WHERE thread=?", [thread])?;
-            db.execute(
-                "INSERT OR REPLACE INTO thread_moves VALUES(?,?)",
-                params![thread, project],
-            )?;
-            // Moves it now when nothing in it runs. See `move_when_idle`.
-            db.execute("UPDATE threads SET status=status WHERE id=?", [thread])?;
-            let waits: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM thread_moves WHERE thread=?)",
-                [thread],
-                |r| r.get(0),
-            )?;
-            Ok(if waits { Moved::WhenDone } else { Moved::Now })
-        })
+        check(known, "That project is no longer in this workspace")?;
+        // Keeping the current project cancels a queued move. Never
+        // clear a folder selection or a provider session for a no-op.
+        if Self::stored_thread(db, thread)?.project == project {
+            db.execute("DELETE FROM thread_moves WHERE thread=?", [thread])?;
+            return Ok(Moved::Now);
+        }
+        db.execute("DELETE FROM thread_groups WHERE thread=?", [thread])?;
+        db.execute(
+            "INSERT OR REPLACE INTO thread_moves VALUES(?,?)",
+            params![thread, project],
+        )?;
+        // Moves it now when nothing in it runs. See `move_when_idle`.
+        db.execute("UPDATE threads SET status=status WHERE id=?", [thread])?;
+        let waits: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM thread_moves WHERE thread=?)",
+            [thread],
+            |r| r.get(0),
+        )?;
+        Ok(if waits { Moved::WhenDone } else { Moved::Now })
     }
 }

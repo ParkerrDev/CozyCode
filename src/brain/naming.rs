@@ -71,7 +71,7 @@ fn consume(db: &Connection, scope: &Scope, message: i64) -> Result<()> {
     let used = db.execute(
         "UPDATE count_evidence SET request=? WHERE message=? AND request IS NULL
          AND NOT EXISTS(SELECT 1 FROM message_versions WHERE message IN(count_evidence.message,count_evidence.prompt))
-         AND message=(SELECT max(id) FROM messages WHERE thread=?)",
+         AND message=(SELECT max(id) FROM current_messages WHERE thread=?)",
         params![scope.id, message, scope.thread],
     )?;
     check(used == 1, "Use a new, unedited example")

@@ -1,12 +1,12 @@
 // The camera page that reads a computer's code. Rune has no camera, so this
 // small file adds one: the app opens CAMERA below like any link, this page
-// answers instead of the system, and the code comes back as a boocode:// link.
+// answers instead of the system, and the code comes back as a cozycode:// link.
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-static NSString *const CAMERA = @"camera.boocode.internal";
-static NSString *const CLOSED = @"boocode://closed";
+static NSString *const CAMERA = @"camera.cozycode.internal";
+static NSString *const CLOSED = @"cozycode://closed";
 static const CGFloat SIDE = 260;
 
 @interface BooScanner : UIViewController <AVCaptureMetadataOutputObjectsDelegate>
@@ -54,7 +54,7 @@ static const CGFloat SIDE = 260;
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
     self.modalPresentationCapturesStatusBarAppearance = YES;
-    _queue = dispatch_queue_create("dev.parkerr.boocode.scanner", DISPATCH_QUEUE_SERIAL);
+    _queue = dispatch_queue_create("dev.parkerr.cozycode.scanner", DISPATCH_QUEUE_SERIAL);
     _shade = [CAShapeLayer layer];
     _shade.fillRule = kCAFillRuleEvenOdd;
     _shade.fillColor = [UIColor colorWithWhite:0 alpha:0.5].CGColor;
@@ -161,7 +161,7 @@ static const CGFloat SIDE = 260;
 }
 
 - (void)refused {
-    [self stand:@"BooCode may not use the camera"];
+    [self stand:@"CozyCode may not use the camera"];
     _settings.hidden = NO;
 }
 
@@ -203,7 +203,7 @@ static const CGFloat SIDE = 260;
         if (_done || ![one isKindOfClass:AVMetadataMachineReadableCodeObject.class]) continue;
         NSString *code = ((AVMetadataMachineReadableCodeObject *)one).stringValue;
         if (![code containsString:@"://pair#"] || code.length > 2048) {
-            _hint.text = @"That is not a BooCode code";
+            _hint.text = @"Scan a CozyCode pairing code";
             continue;
         }
         [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];

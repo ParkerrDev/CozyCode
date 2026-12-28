@@ -32,7 +32,7 @@ fn shown(command: &str) -> String {
         .to_owned()
 }
 
-/// `BooCode`'s own way to start a server only once it is used.
+/// `CozyCode`'s own way to start a server only once it is used.
 const LAZY: &str = "mcp-lazy";
 
 /// The program a lazy start is for: the word after `--`.

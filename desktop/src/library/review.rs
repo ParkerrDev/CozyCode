@@ -111,19 +111,51 @@ impl Review {
         .child(text(label).font(CAPTION).color(c.signal))
     }
 
-    fn change(&self, p: &Proposal, c: Colors) -> El {
-        let chosen = self.chosen.contains(&p.id);
-        let (verb, tone) = if chosen {
-            ("Skip", c.text)
-        } else {
-            ("Include", c.muted)
-        };
+    fn labels(p: &Proposal) -> (String, String) {
         let before = if p.previous.is_empty() {
             p.before.clone()
         } else {
             format!("{}  /  {}", p.previous, p.before)
         };
         let after = format!("{}  /  {}", p.group, p.title);
+        let after = match &p.placement {
+            Some(place) if place.needs_clone() => format!(
+                "Clone {} and move  /  {after}",
+                place.repo.as_ref().unwrap_or(&place.name)
+            ),
+            Some(place) if place.id == 0 => format!("Add {} and move  /  {after}", place.name),
+            Some(place) if place.id != p.project && place.before != place.name => format!(
+                "Move to {} (renamed from {})  /  {after}",
+                place.name, place.before
+            ),
+            Some(place) if place.id != p.project => format!("Move to {}  /  {after}", place.name),
+            Some(place) if place.before != place.name => {
+                format!("Rename project to {}  /  {after}", place.name)
+            }
+            _ => after,
+        };
+        let after = if p.after_turn() {
+            format!("After this turn  /  {after}")
+        } else {
+            after
+        };
+        (before, after)
+    }
+
+    fn change(&self, p: &Proposal, studio: &Studio) -> El {
+        let c = studio.data.colors;
+        let chosen = self.chosen.contains(&p.id);
+        let (verb, tone) = if chosen {
+            ("Skip", c.text)
+        } else {
+            ("Include", c.muted)
+        };
+        let (before, after) = Self::labels(p);
+        let mut help = format!("{before}\n{after}");
+        if let Some(path) = p.placement.as_ref().and_then(|v| v.new_folder()) {
+            help.push('\n');
+            help.push_str(path);
+        }
         let mut check = el()
             .w(17.)
             .h(17.)
@@ -146,8 +178,15 @@ impl Review {
         .gap(13.)
         .h(58.)
         .px(11.)
-        .help(format!("{before}\n{after}"))
+        .help(help)
         .child(check)
+        .children(p.placement.as_ref().map(|place| {
+            if place.id == 0 {
+                monogram(&place.name, 18., c)
+            } else {
+                studio.project_mark(place.id, 18.)
+            }
+        }))
         .child(
             col()
                 .grow(1.)
@@ -210,7 +249,7 @@ impl Review {
                 list = list.child(self.project_header(studio, p.project));
                 previous = Some(p.project);
             }
-            list = list.child(self.change(p, c));
+            list = list.child(self.change(p, studio));
         }
         list
     }
@@ -249,7 +288,7 @@ impl Review {
             .gap(12.)
             .flex_wrap()
             .child(
-                text("Only selected titles and folders will change.")
+                text("Moves change working folders. Renames affect the whole project. Undo keeps cloned files.")
                     .color(c.muted)
                     .font(LABEL)
                     .grow(1.)
@@ -280,12 +319,38 @@ mod tests {
     };
 
     #[test]
+    fn review_distinguishes_a_clone_from_adding_a_local_checkout() -> anyhow::Result<()> {
+        let mut row = serde_json::json!({
+            "id": 7, "project": 2, "before":"Build it", "previous":"",
+            "title":"Bird viewer", "group":"Design",
+            "placement":{"id":0, "before":"Bird","name":"Bird","repo":"team/Bird","roots":["/home/dev/Bird"]}
+        });
+        let remote = serde_json::from_value::<Proposal>(row.clone())?;
+        assert!(
+            Review::labels(&remote)
+                .1
+                .starts_with("Clone team/Bird and move")
+        );
+        if let Some(place) = row
+            .get_mut("placement")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            place.insert("identity".into(), "inode 1234".into());
+        }
+        let local = serde_json::from_value::<Proposal>(row)?;
+        assert!(Review::labels(&local).1.starts_with("Add Bird and move"));
+        Ok(())
+    }
+
+    #[test]
     fn selection_spans_pages_and_a_project_toggle_includes_its_offscreen_threads()
     -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let mut rt = open(&dir, (560., 480.))?;
         let plan = (1..=4096)
             .map(|id| Proposal {
+                placement: None,
+                context: omarchycode::organize::Context::default(),
                 id,
                 project: if id <= 25 { 1 } else { 2 },
                 before: "New thread".into(),

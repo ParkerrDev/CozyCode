@@ -69,6 +69,7 @@ fn most_recent_whole_report_uses_actual_token_categories_and_monthly_fee() -> an
     let report = Store::at(home)?.plan_report(home)?;
     let paid = report.accounts.get("One").context("stored fee")?;
     assert_eq!(paid.monthly_cents, Some(2990));
+    assert!((paid.fee_ratio().context("ratio")? - 29.9 / 27.5).abs() < 0.00001);
     assert!((paid.net_usd().context("net")? + 2.4).abs() < 0.00001);
     store.set_plan_fee("One", paid, "")?;
     assert!(

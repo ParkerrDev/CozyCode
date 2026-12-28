@@ -34,33 +34,105 @@ skill_link() {
   done
 }
 
-# elevate was a program of its own. Hooks and MCP settings still call it that,
-# and get the app's own command line.
-if [[ -x $bin/omarchycode && $(readlink "$bin/elevate" || true) != omarchycode ]]; then
-  if [[ -e $bin/elevate || -L $bin/elevate ]]; then
-    install -d -m700 "$kept"
-    cp -aP "$bin/elevate" "$kept/elevate"
-    echo "The elevate that was here is in $kept"
+# Point the original credential hooks at the installed commands. Leave custom
+# commands, matchers and the person's other Claude settings alone.
+if [[ -x $bin/cozycode && -f "$HOME/.claude/settings.json" && ! -L "$HOME/.claude/settings.json" ]]; then
+  python3 - "$bin" "$HOME/.claude/settings.json" <<'PYHOOK'
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+programs, settings = map(Path, sys.argv[1:])
+original = settings.read_bytes()
+try:
+    data = json.loads(original)
+except (ValueError, UnicodeError):
+    sys.exit(0)
+hooks = data.get("hooks") if isinstance(data, dict) else None
+if not isinstance(hooks, dict):
+    sys.exit(0)
+changed = False
+for groups in hooks.values():
+    for group in groups if isinstance(groups, list) else ():
+        items = group.get("hooks") if isinstance(group, dict) else None
+        for item in items if isinstance(items, list) else ():
+            if not isinstance(item, dict) or item.get("type") != "command":
+                continue
+            if (item.get("statusMessage") == "BooCode is checking for exposed credentials"
+                    and str(item.get("command", "")).startswith(f'"{programs / "boocode"}" sudo hook ')):
+                item["statusMessage"] = "CozyCode is checking for exposed credentials"
+                changed = True
+            for action in ("sudo", "passwords"):
+                prefix = f'"{programs / "boocode"}" {action} hook '
+                if str(item.get("command", "")).startswith(prefix):
+                    item["command"] = f'"{programs / "cozycode"}" {action} hook ' + item["command"][len(prefix):]
+                    changed = True
+            for old, feature in (("keep", "passwords"), ("elevate", "sudo")):
+                prefix = f'"{programs / old}" hook '
+                command = item.get("command", "")
+                if not isinstance(command, str) or not command.startswith(prefix):
+                    continue
+                event = command.removeprefix(prefix)
+                if event not in ("pre-tool-use", "post-tool-use", "user-prompt-submit", "session-start", "session-end"):
+                    continue
+                item["command"] = f'"{programs / "cozycode"}" {feature} hook {event}'
+                if item.get("statusMessage") == "elevate: checking for credential exposure":
+                    item["statusMessage"] = "CozyCode is checking for exposed credentials"
+                changed = True
+if changed:
+    with tempfile.TemporaryDirectory(dir=settings.parent) as directory:
+        staged = Path(directory) / settings.name
+        staged.write_text(json.dumps(data, ensure_ascii=False, indent=2) + chr(10))
+        staged.chmod(0o600)
+        if settings.read_bytes() == original:
+            os.replace(staged, settings)
+PYHOOK
+fi
+
+# Retire only links made by our old installer. Never replace a program
+# from another installation, or remove an unrelated link with the same name.
+if [[ -x $bin/cozycode && $(uname -s) == Linux ]]; then
+  if [[ -L $here/bin/keep && $(readlink "$here/bin/keep") == ../../../../bin/omarchycode ]]; then
+    unlink "$here/bin/keep"
   fi
-  ln -sfn omarchycode "$bin/.elevate.new"
-  mv -fT "$bin/.elevate.new" "$bin/elevate"
+  for name in elevate keep; do
+    if [[ -L $bin/$name && $(readlink "$bin/$name") == omarchycode ]]; then
+      unlink "$bin/$name"
+    fi
+  done
 fi
 
 command_link mcp-lazy bin/mcp-lazy
 command_link agent-sync sync/agent-sync
 command_link chatgpt-agent chatgpt/bin/chatgpt-agent
 skill_link chatgpt-web-subagent chatgpt/skill/chatgpt-web-subagent
-for skill in boocode boocode-extensions boocode-make; do
-  [[ ! -d $here/boocode/skill/$skill ]] || skill_link "$skill" "boocode/skill/$skill"
+for skill in cozycode cozycode-extensions cozycode-make; do
+  former=boocode${skill#cozycode}
+  for dir in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.agents/skills"; do
+    if [[ -L $dir/$former && $(readlink "$dir/$former") == "$here/boocode/skill/$former" && -d $here/cozycode/skill/$skill ]]; then
+      unlink "$dir/$former"
+    fi
+  done
+  [[ ! -d $here/cozycode/skill/$skill ]] || skill_link "$skill" "cozycode/skill/$skill"
 done
 
-if [[ -x $here/bin/keep ]]; then
-  command_link keep bin/keep
-  skill_link keep keep/skill/keep
+if [[ -d $here/keep/plugin ]]; then
   plugins="$HOME/.config/opencode/plugins"
-  if [[ -d ${plugins%/*} && ! -e $plugins/keep.js ]]; then
+  hook="$here/keep/plugin/opencode/keep.js"
+  if [[ -d ${plugins%/*} && -f $hook ]]; then
     mkdir -p "$plugins"
-    ln -sfn "$here/keep/plugin/opencode/keep.js" "$plugins/keep.js"
+    for old in keep boocode-passwords; do
+      if [[ -L $plugins/$old.js && $(readlink "$plugins/$old.js") == "$hook" &&
+            ! -e $plugins/cozycode-passwords.js && ! -L $plugins/cozycode-passwords.js ]]; then
+        mv -T "$plugins/$old.js" "$plugins/cozycode-passwords.js"
+      fi
+    done
+    if [[ ! -e $plugins/keep.js && ! -L $plugins/keep.js &&
+          ! -e $plugins/cozycode-passwords.js && ! -L $plugins/cozycode-passwords.js ]]; then
+      ln -s "$hook" "$plugins/cozycode-passwords.js"
+    fi
   fi
 fi
 

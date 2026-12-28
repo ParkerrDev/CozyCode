@@ -3,10 +3,13 @@
 # newest of them was saved. bin/install records it, and the app compares it
 # to tell a newer checkout from the build it runs.
 set -euo pipefail
+# Desktop launches and agent shells can use different collation rules.
+# Hash every filename in byte order, including punctuation and case.
+export LC_ALL=C
 cd "$(dirname "$0")/.."
 files() {
   git ls-files -z --cached --others --exclude-standard -- \
-    Cargo.toml Cargo.lock build.rs src desktop remote assets omarchy integrations skills openair bin |
+    Cargo.toml Cargo.lock build.rs src desktop terminal remote assets omarchy integrations skills openair bin kern |
     sort -zu | while IFS= read -r -d '' file; do
     if [[ -f $file ]]; then printf '%s\0' "$file"; fi
   done

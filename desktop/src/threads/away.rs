@@ -42,12 +42,13 @@ impl Studio {
     }
 
     /// Every other computer's threads under its name, beside the projects.
-    pub fn away_rows(&self, mut list: El) -> El {
+    pub fn away_rows(&self, mut list: El, groups: &mut crate::sidebar::Groups) -> El {
         let c = self.data.colors;
         for (at, from) in self.data.elsewhere.iter().enumerate().take(32) {
             if from.threads.is_empty() {
                 continue;
             }
+            groups.devices.push(from.device.clone());
             let open = !self.threads.folded.contains(&from.device);
             let name = self.device_name(from).to_owned();
             let count = from.threads.len().to_string();
@@ -83,11 +84,18 @@ impl Studio {
     }
 
     /// The same threads one by one, each with its time, for one list of all.
-    pub(super) fn away_cards(&self) -> impl Iterator<Item = (Option<i64>, El)> {
+    pub(super) fn away_cards(&self) -> impl Iterator<Item = ((bool, Option<i64>), El)> {
         let lists = self.data.elsewhere.iter().enumerate().take(32);
         lists.flat_map(move |(at, from)| {
             let threads = from.threads.iter().enumerate().take(64);
-            threads.map(move |(n, t)| (t.active, self.away_row(from, t, (at, n))))
+            threads.map(move |(n, t)| {
+                let running = (t.status == "running"
+                    && self.now().saturating_sub(from.at) < CURRENT)
+                    || self
+                        .copy_of(&from.device, t.id)
+                        .is_some_and(|id| self.jobs.contains_key(&id));
+                ((running, t.active), self.away_row(from, t, (at, n)))
+            })
         })
     }
 
@@ -96,7 +104,7 @@ impl Studio {
         let name = self.device_name(from);
         let current = self.now().saturating_sub(from.at) < CURRENT;
         let copy = self.copy_of(&from.device, t.id);
-        let open = copy.is_some() && copy == self.active.target.thread;
+        let pane = copy.and_then(|id| self.thread_pane(id));
         // An open copy knows more than the list does.
         let busy = copy.is_some_and(|id| self.jobs.contains_key(&id));
         let state = match t.status.as_str() {
@@ -112,6 +120,7 @@ impl Studio {
         );
         let project = (!t.loose).then(|| (monogram(&t.project, 14., c), t.project.clone()));
         let face = Face {
+            icon: None,
             project,
             branch: t.branch.as_deref().filter(|_| !t.loose),
             title: text(t.title.clone())
@@ -130,15 +139,24 @@ impl Studio {
                 .into_iter()
                 .collect(),
         };
+        let origin = Origin {
+            device: from.device.clone(),
+            thread: t.id,
+        };
         let row = button(
             format!("away-{}-{}", from.device, t.id),
             format!("{}, on {name}", t.title),
             c,
             Action::Thread(Input::Away(at.0, at.1)),
         )
-        .help(format!("{}\nOn {name}", t.title));
+        .help(format!("{}\nOn {name}", t.title))
+        .on_secondary_press(move |s: &mut Self, _, _| {
+            s.close_thread_menus();
+            s.threads.away = Some(origin.clone());
+        });
         let tone = (!t.loose).then(|| identity::tone(&t.project, c));
-        self.card(self.card_face(row, self.shape(true), face), tone, open)
+        let row = self.card_face(self.pane_button(row, pane), self.shape(true), face);
+        self.card(row, tone, pane, false)
     }
 
     /// Opens it here. It keeps running where its files are.
@@ -153,13 +171,26 @@ impl Studio {
             device: from.device.clone(),
             thread: t.id,
         };
+        self.away_choice(&origin, false, tx);
+    }
+
+    pub(super) fn away_choice(&mut self, origin: &Origin, beside: bool, tx: &mut Tx) {
+        let Some(t) = self
+            .data
+            .elsewhere
+            .iter()
+            .find(|e| e.device == origin.device)
+            .and_then(|from| from.threads.iter().find(|t| t.id == origin.thread))
+        else {
+            return;
+        };
         let guest = Guest {
             title: t.title.clone(),
             project: t.project.clone(),
             provider: t.provider.clone(),
             loose: t.loose,
         };
-        self.open_guest(&origin, &guest, tx);
+        self.open_guest_in(origin, &guest, beside, tx);
     }
 
     pub(super) fn fold_device(&mut self, at: usize) {

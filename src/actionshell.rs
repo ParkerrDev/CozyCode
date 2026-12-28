@@ -1,6 +1,9 @@
 //! `ActionShell`'s actions, read and run through its own command so there is
 //! one list for both. An action made here goes into its folder, and what is
 //! learned or edited there shows here the next time the list is read.
+pub(crate) mod review;
+pub use review::Feedback;
+
 use crate::{Result, Store, check, rpc::invalid, story::Kind};
 use serde_json::Value;
 use std::{
@@ -15,11 +18,11 @@ const MAX_ACTIONS: usize = 1024;
 const MAX_OUTPUT: u64 = 256 * 1024;
 const QUICK: Duration = Duration::from_secs(10);
 const RUN: Duration = Duration::from_secs(180);
-/// The file actions made in `BooCode` are kept in.
+/// The file actions made in `CozyCode` are kept in.
 const OWN: &str = "boocode.act";
 
-/// Actions every `ActionShell` gets for `BooCode` itself.
-const STARTERS: &str = r#"boocode-open
+/// Only this exact, unedited starter file is eligible for the rename.
+const ORIGINAL_STARTERS: &str = r#"boocode-open
   say open boocode | (start|launch) boocode
   tag boocode
   need omarchycode
@@ -32,6 +35,22 @@ boocode-prompt
   need omarchycode
   run omarchycode open "$prompt"
   title Put the prompt in BooCode
+"#;
+
+/// Actions every `ActionShell` gets for `CozyCode` itself.
+const STARTERS: &str = r#"boocode-open
+  say open cozycode | (start|launch) cozycode | open boocode | (start|launch) boocode
+  tag boocode
+  need omarchycode
+  run omarchycode open
+  title Open CozyCode
+
+boocode-prompt
+  say ask cozycode [to] {prompt:text} | tell cozycode to {prompt:text} | ask boocode [to] {prompt:text} | tell boocode to {prompt:text}
+  tag boocode
+  need omarchycode
+  run omarchycode open "$prompt"
+  title Put the prompt in CozyCode
 "#;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,12 +324,19 @@ impl ActionShell {
         Ok(found)
     }
 
-    /// The first time, `ActionShell` learns to open `BooCode`. A file that is
-    /// there, even an empty one, is left as it is.
+    /// Install the starter actions once. Respect deletions, edits and symlinks.
     fn greet(&self) {
         let file = self.own_file();
-        if !file.exists() && file.parent().is_some_and(Path::is_dir) {
-            let _kept = std::fs::write(file, STARTERS);
+        if let Ok(meta) = file.symlink_metadata() {
+            if meta.is_file()
+                && meta.len() == ORIGINAL_STARTERS.len() as u64
+                && self.own() == ORIGINAL_STARTERS
+            {
+                let _updated = self.replace(STARTERS);
+            }
+        } else if let Ok(mut fresh) = std::fs::File::create_new(file) {
+            use std::io::Write;
+            let _kept = fresh.write_all(STARTERS.as_bytes());
         }
     }
 
@@ -361,6 +387,13 @@ impl ActionShell {
         let name = self.sure(words)?;
         let (_, text) = self.ask(&["plan", "--json", "--", words], QUICK).ok()?;
         let plan: Value = serde_json::from_str(text.trim()).ok()?;
+        if plan
+            .get("action")
+            .and_then(Value::as_str)
+            .is_some_and(|actual| actual != name)
+        {
+            return None;
+        }
         let title = plan
             .get("title")
             .and_then(Value::as_str)
@@ -381,10 +414,9 @@ impl ActionShell {
         let words = action
             .request(values)
             .ok_or_else(|| invalid("Fill in every field first."))?;
-        // Only `apply` remembers how to take it back, so it is used when it
-        // is certain to pick this very action.
-        if action.undo && self.sure(&words).as_deref() == Some(&action.name) {
-            return self.apply(&words);
+        // Use the same route as the composer when the words resolve exactly.
+        if self.sure(&words).as_deref() == Some(&action.name) {
+            return self.apply(&words, &action.name);
         }
         let pairs: Vec<String> = action
             .slots
@@ -401,12 +433,60 @@ impl ActionShell {
     /// # Errors
     /// Returns an error when they are not certain or it did not work.
     pub fn run_words(&self, words: &str) -> Result<String> {
-        self.sure(words)
+        let name = self
+            .sure(words)
             .ok_or_else(|| invalid("ActionShell is no longer sure what that means."))?;
-        self.apply(words)
+        self.apply(words, &name)
     }
 
-    fn apply(&self, words: &str) -> Result<String> {
+    /// Run only the match the composer showed.
+    /// # Errors
+    /// Refuses a changed match and reports failures from the action.
+    pub fn run_match(&self, words: &str, name: &str) -> Result<String> {
+        check(
+            self.sure(words).as_deref() == Some(name),
+            "The action match changed.",
+        )?;
+        self.apply(words, name)
+    }
+
+    fn apply(&self, words: &str, name: &str) -> Result<String> {
+        let plan = || {
+            let (_, text) = self.ask(&["plan", "--json", "--", words], QUICK).ok()?;
+            serde_json::from_str::<Value>(text.trim()).ok()
+        };
+        let initial = plan();
+        check(
+            initial
+                .as_ref()
+                .and_then(|p| p.get("action"))
+                .and_then(Value::as_str)
+                .is_none_or(|actual| actual == name),
+            "The action plan changed.",
+        )?;
+        let initial = initial.filter(|p| single_home_call(p, name));
+        let first = self.apply_once(words);
+        if initial.is_none() || !busy(&first) {
+            return first;
+        }
+        // Only a refused single Home call can be replayed. A larger action
+        // may already have performed some of its steps.
+        for delay in [250, 500, 1000, 2000, 4000] {
+            std::thread::sleep(Duration::from_millis(delay));
+            if plan() != initial {
+                return first;
+            }
+            let result = self.apply_once(words);
+            if !busy(&result) {
+                return result;
+            }
+        }
+        Err(invalid(
+            "OpenAir is still busy. Try again when the current operation finishes.",
+        ))
+    }
+
+    fn apply_once(&self, words: &str) -> Result<String> {
         let (_, text) = self.ask(&["apply", "--json", "--", words], RUN)?;
         let answer: Value = serde_json::from_str(text.trim())
             .map_err(|_| invalid("ActionShell gave no answer that could be read."))?;
@@ -564,6 +644,37 @@ fn said((ok, text): (bool, String), name: &str) -> Result<String> {
     }))
 }
 
+fn single_home_call(plan: &Value, name: &str) -> bool {
+    plan.get("action").and_then(Value::as_str) == Some(name)
+        && plan.get("confirm").and_then(Value::as_bool) == Some(false)
+        && plan
+            .pointer("/effects/rollback")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        && matches!(plan.pointer("/effects/steps").and_then(Value::as_array).map(Vec::as_slice),
+            Some([step]) if step.get("mcp").and_then(Value::as_str) == Some("openair")
+                && step.get("tool").and_then(Value::as_str) == Some("openair_home"))
+}
+
+fn busy(outcome: &Result<String>) -> bool {
+    let Err(err) = outcome else { return false };
+    let text = err.to_string();
+    let Some((_, detail)) = text.split_once("openair openair_home: tool error: ") else {
+        return false;
+    };
+    let Some(start) = detail.find('{') else {
+        return false;
+    };
+    detail
+        .get(start..)
+        .and_then(|json| serde_json::from_str::<Value>(json.trim()).ok())
+        .is_some_and(|v| {
+            v.get("ok").and_then(Value::as_bool) == Some(false)
+                && v.get("error").and_then(Value::as_str)
+                    == Some("Another operation is still running")
+        })
+}
+
 /// Run a command to its end, or stop it and everything it started.
 fn finish(mut command: Command, limit: Duration) -> Result<(bool, String)> {
     let mut child = command
@@ -643,6 +754,21 @@ esac
     }
 
     #[test]
+    fn rename_only_the_original_starter_actions() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let shell = shell(dir.path())?;
+        for kept in ["", &ORIGINAL_STARTERS.replace("open", "show")] {
+            std::fs::write(shell.own_file(), kept)?;
+            shell.greet();
+            assert_eq!(shell.own(), kept);
+        }
+        std::fs::write(shell.own_file(), ORIGINAL_STARTERS)?;
+        shell.greet();
+        assert_eq!(shell.own(), STARTERS);
+        Ok(())
+    }
+
+    #[test]
     fn one_list_serves_both_and_actions_made_here_join_it() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let shell = shell(dir.path())?;
@@ -689,6 +815,12 @@ esac
                 .find(|a| a.name == name)
                 .ok_or_else(|| invalid("action"))
         };
+        assert!(
+            shell
+                .run_match("turn on the Desk lights", "tv-volume")
+                .is_err()
+        );
+        assert!(!dir.path().join("log").exists());
         let volume = find("tv-volume")?;
         assert!(shell.run(volume, &[String::new()]).is_err());
         assert_eq!(shell.run(volume, &["20%".into()])?, "done");
@@ -711,6 +843,41 @@ esac
             log,
             "act tv-volume percent=20%\napply --json -- turn on the Desk lights\n"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_busy_home_call_waits_but_a_partial_action_never_replays() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let tool = shell(dir.path())?;
+        let script = r#"#!/bin/sh
+here=$(dirname "$(dirname "$0")")
+case "$1" in
+actions) echo 'sure: home' ;;
+plan) cat "$here/plan" ;;
+apply)
+    echo call >> "$here/calls"
+    if [ "$(wc -l < "$here/calls")" = 1 ]; then
+        printf '%s\n' '{"ok":false,"why":"It did not work (exit status 1).\nopenair openair_home: tool error: busy: {\"ok\":false,\"error\":\"Another operation is still running\"}"}'
+    else
+        printf '%s\n' '{"ok":true,"said":"Done"}'
+    fi ;;
+esac
+"#;
+        std::fs::write(&tool.program, script)?;
+        let step = serde_json::json!({"mcp":"openair","tool":"openair_home"});
+        let plan = |steps: Vec<Value>| {
+            std::fs::write(dir.path().join("plan"),
+            serde_json::json!({"action":"home","confirm":false,"effects":{"steps":steps,"rollback":[]}}).to_string())
+        };
+        let calls = dir.path().join("calls");
+        plan(vec![step.clone(), step.clone()])?;
+        assert!(tool.run_words("home").is_err());
+        assert_eq!(std::fs::read_to_string(&calls)?, "call\n");
+        std::fs::remove_file(&calls)?;
+        plan(vec![step])?;
+        assert_eq!(tool.run_words("home")?, "Done");
+        assert_eq!(std::fs::read_to_string(calls)?, "call\ncall\n");
         Ok(())
     }
 

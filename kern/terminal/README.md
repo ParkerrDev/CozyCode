@@ -1,4 +1,4 @@
-# P3 Code terminal
+# CozyCode terminal
 
 The terminal opens an explicit local workspace read-only by default.
 An optional composer saves private drafts and [file copies](#attach-files-to-a-draft). Both modes leave
@@ -596,7 +596,7 @@ cleans up the abandoned temporary file for this edit.
 
 The [project tests](shelf_test.py), [recovery tests](shelf_recovery_test.py)
 and [log tests](shelf_log_test.py) use disposable workspaces. Run
-these commands after [building](#p3-code-terminal).
+these commands after [building](#cozycode-terminal).
 
 ```sh
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/project-drafts.XXXXXXXX")
@@ -907,7 +907,7 @@ before entering raw mode, allocating an identity or opening private
 recovery. The standalone renderer also checks before creating a missing
 lock, and again under the workspace lock each time it reads a snapshot.
 A newer version stops the session with exit status 2 and a single message.
-Use a compatible P3 Code build to open that workspace. Keep its files
+Use a compatible CozyCode build to open that workspace. Keep its files
 and any existing private recovery data together.
 
 This check covers KTL1 and the version, width, ordered names and
@@ -1041,7 +1041,7 @@ Choose **Launch settings** from Ctrl+K to start on Codex. In either
 view, 1 selects Codex, 2 selects Claude Code and 3 returns to the reply
 when one is available. Up and Down move between rows. Esc returns to the
 pane. The viewer can inspect both settings. In an editor, press d for
-**Harness default** or l for **P3 Code lean**. Read the command and new
+**Harness default** or l for **CozyCode lean**. Read the command and new
 mode, then press Enter separately to save. The choice applies to future
 turns using that command in the workspace. It neither sends a prompt nor
 enables execution for a custom profile. The panel needs 46 columns and

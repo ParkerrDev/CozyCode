@@ -37,7 +37,7 @@
   }
 
   proc mode_label(at, lean) {
-    if lean == 1 { return put(ar, at, "P3 Code lean"); }
+    if lean == 1 { return put(ar, at, "CozyCode lean"); }
     return put(ar, at, "Harness default");
   }
 
@@ -149,7 +149,7 @@
     up();
     up();
     if !compact {
-      text(1, put(ar, ap, "Harness default runs as installed. P3 Code lean keeps instructions and built-in tools, leaving out MCP servers, plugins, apps and skills."));
+      text(1, put(ar, ap, "Harness default runs as installed. CozyCode lean keeps instructions and built-in tools, leaving out MCP servers, plugins, apps and skills."));
       full_w(made);
       nwrap[made] = 1;
     }

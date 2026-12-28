@@ -232,7 +232,7 @@ static void activate(GtkApplication *app, gpointer data)
 {
     Host *h = data;
     GtkWidget *window = gtk_application_window_new(app);
-    gtk_window_set_title(GTK_WINDOW(window), "P3 Code (Kern)");
+    gtk_window_set_title(GTK_WINDOW(window), "CozyCode (Kern)");
     gtk_window_set_default_size(GTK_WINDOW(window), 1420, 900);
     GtkWidget *area = gtk_drawing_area_new();
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), draw, h, NULL);

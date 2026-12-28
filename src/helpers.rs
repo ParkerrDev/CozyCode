@@ -1,6 +1,6 @@
 //! The programs that let agents do more than write code: root commands,
 //! passwords, two-factor codes, mail and sign-ups. keep, agent-browser and the
-//! sync come with `BooCode` (`integrations/`). The others are the person's own
+//! sync come with `CozyCode` (`integrations/`). The others are the person's own
 //! programs. This only says which are here.
 use crate::companion;
 
@@ -18,6 +18,9 @@ pub struct Helper {
 impl Helper {
     #[must_use]
     pub fn installed(&self) -> bool {
+        if self.program == "keep" {
+            return cfg!(target_os = "linux");
+        }
         companion::find(self.program, "").is_some()
     }
 }
@@ -27,13 +30,13 @@ pub const HELPERS: [Helper; 6] = [
         server: "",
         program: "omarchycode",
         title: "Run commands as root",
-        about: "BooCode types your password for them. They never see it, and every command is logged.",
+        about: "CozyCode types your password for them. They never see it, and every command is logged.",
     },
     Helper {
-        server: "keep",
+        server: "",
         program: "keep",
         title: "Log in with your passwords",
-        about: "BooCode's password manager, keep, fills them in by name, and asks you first where you want that.",
+        about: "CozyCode fills passwords by name and asks first when you require approval.",
     },
     Helper {
         server: "twofa",
@@ -57,6 +60,6 @@ pub const HELPERS: [Helper; 6] = [
         server: "agent-browser",
         program: "agent-browser",
         title: "Use a browser",
-        about: "BooCode's own extension drives a signed-in window on the agents' workspace.",
+        about: "CozyCode's own extension drives a signed-in window on the agents' workspace.",
     },
 ];

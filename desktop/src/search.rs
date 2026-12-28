@@ -65,7 +65,9 @@ impl Studio {
             Some(Panel::Actions) if typed => self.add_first_action(tx),
             Some(Panel::Catalog) if typed && !self.pending.search => {
                 // The whole page. The popup's arrows answer Enter themselves.
-                if let Some(id) = self.first_draft() {
+                if self.offers_organizer() {
+                    self.act(Action::Library(crate::library::Input::Draft), tx);
+                } else if let Some(id) = self.first_draft() {
                     self.act(Action::Drafts(crate::drafts::Input::Insert(id)), tx);
                 } else if !self.shown_prompts().is_empty() {
                     self.act(Action::Reuse(0), tx);
@@ -160,7 +162,7 @@ impl Studio {
 
     /// No taller than what is in it, whatever is typed.
     pub(crate) fn catalog_height(&self) -> f32 {
-        let prompts = self.data.overview.prompts.len();
+        let prompts = self.data.overview.prompts.len().saturating_add(1);
         let drafts = self.draft_rows_height(LINE);
         (tall(prompts.clamp(1, MOST), LINE) + drafts + frame_height()).min(248.)
     }
@@ -175,13 +177,32 @@ impl Studio {
             .child(self.catalog_rows(38.))
     }
 
+    fn offers_organizer(&self) -> bool {
+        let query = self.field.text.to_lowercase().replace('-', " ");
+        query
+            .trim_start_matches(['$', '/'])
+            .split_whitespace()
+            .all(|part| "organize threads".contains(part))
+    }
+
     fn catalog_rows(&self, height: f32) -> El {
         let c = self.data.colors;
         let items = self.shown_prompts();
         let picked = self.popup_row();
-        let list = scroll("catalog").gap(1.).children(self.habits_view());
+        let mut list = scroll("catalog").gap(1.).children(self.habits_view());
+        if self.offers_organizer() {
+            let action = Action::Library(crate::library::Input::Draft);
+            list = list.child(
+                button("catalog-organize", "Organize threads", c, action)
+                    .h(height)
+                    .px(8.)
+                    .fill(c.picked(picked == Some(cursor::Row::Organize)))
+                    .child(Icon::Organize.draw(15., c.muted))
+                    .child(text("Organize threads").font(LABEL).color(c.text)),
+            );
+        }
         let mut list = self.project_draft_rows(list, height);
-        if items.is_empty() && self.first_draft().is_none() {
+        if !self.offers_organizer() && items.is_empty() && self.first_draft().is_none() {
             list = list.child(self.hint(if self.matches.is_some() {
                 "No matches. Try fewer words."
             } else {

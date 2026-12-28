@@ -486,7 +486,7 @@ task {
     e = put(strs, cat, "tasto");
     init[0].params.clientInfo.name.start = konst_end(e);
     init[0].params.clientInfo.name.length = e - init[0].params.clientInfo.name.start;
-    e = put(strs, cat, "P3 Code");
+    e = put(strs, cat, "CozyCode");
     init[0].params.clientInfo.title.start = konst_end(e);
     init[0].params.clientInfo.title.length = e - init[0].params.clientInfo.title.start;
     e = put(strs, cat, "0.1.0");

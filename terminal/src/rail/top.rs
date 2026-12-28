@@ -12,7 +12,7 @@ const ROOMY: u16 = 32;
 pub fn draw(canvas: &mut Canvas, body: Area, rail: &Rail, look: &Look) -> u16 {
     let roomy = body.h >= ROOMY;
     let room = body.left(2).1;
-    canvas.put(room.line(0), "BooCode", Ink::new(look.text).bold());
+    canvas.put(room.line(0), "CozyCode", Ink::new(look.text).bold());
     let mut tools = body.line(0);
     let palette = Act::Over(Over::Palette);
     tool(canvas, &mut tools, Icon::Rail, Act::ToggleRail, look);

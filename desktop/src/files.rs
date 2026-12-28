@@ -1,23 +1,47 @@
-use crate::{
-    Action, Pane, PaneAction, Studio,
-    controls::{CAPTION, Icon, LABEL, small},
-    worker::Change,
-};
+//! Files that go along with a message: chosen, taken out, attached again and
+//! saved.
+mod cards;
+mod menu;
+pub use cards::size;
+mod remove;
+#[cfg(test)]
+mod tests;
+
+use crate::{Action, Studio, pictures::Incoming, worker::Change};
 use omarchycode::{DraftFile, MAX_FILES, Store};
-use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, row, text};
-use std::path::PathBuf;
+use rune::{FileDialogOptions, Tx};
+use std::{collections::BTreeSet, path::PathBuf};
 
 #[derive(Clone, Copy)]
 pub enum Input {
+    /// Open or close what the paperclip offers.
+    Menu,
     Select,
+    Folder,
+    Secret,
     Remove(usize),
+    /// The same, after the person was asked.
+    Drop(usize),
+    /// Not after all.
+    Keep,
     Reuse(i64),
     Save(i64),
+    /// Unfold or fold the cards of a message.
+    More(i64),
+}
+
+#[derive(Default)]
+pub struct State {
+    /// The pane whose paperclip is open.
+    pub menu: Option<u8>,
+    /// The file whose removal waits for a yes.
+    asked: Option<(usize, DraftFile)>,
+    /// Messages whose cards all show.
+    open: BTreeSet<i64>,
 }
 
 #[derive(Clone, Debug)]
 pub enum Task {
-    Select(Vec<PathBuf>),
     Remove(usize, DraftFile),
     Reuse(i64),
     Save(i64, PathBuf),
@@ -33,21 +57,6 @@ pub enum Applied {
 impl Task {
     pub fn apply(self, store: &Store) -> omarchycode::Result<Applied> {
         match self {
-            Self::Select(paths) => {
-                let mut files = Vec::new();
-                for path in paths.iter().take(MAX_FILES) {
-                    match store.stage_file(path) {
-                        Ok(file) => files.push(file),
-                        Err(error) => {
-                            for file in &files {
-                                store.discard_file(file)?;
-                            }
-                            return Err(error);
-                        }
-                    }
-                }
-                Ok(Applied::Added(files))
-            }
             Self::Remove(index, file) => {
                 store.discard_file(&file)?;
                 Ok(Applied::Removed(index))
@@ -63,39 +72,31 @@ impl Task {
 
 impl Studio {
     pub fn file_action(&mut self, input: Input, tx: &mut Tx) {
+        self.close_picture_menu();
+        let open = self.files_ui.menu.take();
         match input {
-            Input::Select => {
-                let (n, target) = (self.active.number, self.active.target);
-                let options = FileDialogOptions {
-                    title: "Attach files".into(),
-                    ..FileDialogOptions::default()
-                };
-                tx.open_files(options, move |s: &mut Self, result, _| match result {
-                    Ok(Some(files)) => {
-                        if s.active.number != n
-                            || s.active.target != target
-                            || s.panel.is_some()
-                            || s.pending.write
-                            || s.pending.quit
-                        {
-                            s.note = Some("Conversation changed. Choose the files again.".into());
-                        } else {
-                            s.attach_files(files);
-                        }
-                    }
-                    Ok(None) => (),
-                    Err(error) => s.note = Some(error.to_string()),
-                });
+            Input::Menu => {
+                let n = self.active.number;
+                self.files_ui.menu = (open != Some(n)).then_some(n);
             }
-            Input::Remove(index) => {
-                if let Some(file) = self.active.files.get(index) {
-                    self.write(Change::Files(Task::Remove(index, file.clone())));
+            Input::Folder => self.select_folder(tx),
+            Input::Secret => self.act(Action::Keep(crate::keep::Input::New), tx),
+            Input::Select => self.select_files(tx),
+            Input::Remove(index) => self.remove_file(index, false, tx),
+            Input::Drop(index) => self.remove_file(index, true, tx),
+            Input::Keep => {
+                self.files_ui.asked = None;
+                self.focus_editor(tx);
+            }
+            Input::More(message) => {
+                if !self.files_ui.open.remove(&message) {
+                    self.files_ui.open.insert(message);
                 }
             }
             Input::Reuse(id) if self.active.files.len() < MAX_FILES => {
                 self.write(Change::Files(Task::Reuse(id)));
             }
-            Input::Reuse(_) => self.note = Some("Attach up to 100 files.".into()),
+            Input::Reuse(_) => self.note = Some(crate::pictures::FULL.into()),
             Input::Save(id) => {
                 let options = FileDialogOptions {
                     title: "Save a copy".into(),
@@ -116,16 +117,16 @@ impl Studio {
     }
 
     pub fn attach_files(&mut self, files: Vec<PathBuf>) {
-        if self.active.files.len().saturating_add(files.len()) > MAX_FILES {
-            self.note = Some("Attach up to 100 files.".into());
-        } else if !files.is_empty() {
-            self.write(Change::Files(Task::Select(files)));
-        }
+        let files = files.into_iter().map(Incoming::File).collect();
+        self.attach_incoming(self.active.number, files);
     }
 
     pub fn files_applied(&mut self, result: Applied) {
         match result {
-            Applied::Added(files) => self.active.files.extend(files),
+            Applied::Added(files) => {
+                let point = crate::pictures::Point::of(&self.active);
+                self.active.take_files(files, &point);
+            }
             Applied::Removed(index) if index < self.active.files.len() => {
                 self.active.files.remove(index);
             }
@@ -140,96 +141,5 @@ impl Studio {
         if let Err(e) = self.save_workspace() {
             self.note = Some(e.to_string());
         }
-    }
-
-    fn file_label(&self, name: &str, size: u64) -> El {
-        let c = self.data.colors;
-        let size = match size {
-            1 => "1 byte".into(),
-            0..=1023 => format!("{size} bytes"),
-            _ => format!("{} KB", size.div_ceil(1024)),
-        };
-        row()
-            .gap(8.)
-            .center_y()
-            .h(32.)
-            .pl(10.)
-            .radius(c.soft(9.))
-            .fill(c.text.alpha(0.05))
-            .min_w(0.)
-            .max_w(310.)
-            .shrink()
-            .child(Icon::Clip.draw(15., c.muted))
-            .child(
-                text(name.to_owned())
-                    .font(LABEL)
-                    .color(c.text)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.)
-                    .help(name.to_owned()),
-            )
-            .child(text(size).font(CAPTION).color(c.muted))
-    }
-
-    pub fn draft_files(&self, pane: &Pane) -> El {
-        let n = pane.number;
-        let mut files = row().gap(6.).flex_wrap().w_full();
-        for (i, file) in pane.files.iter().enumerate().take(MAX_FILES) {
-            let action = Action::InPane(n, PaneAction::File(Input::Remove(i)));
-            files = files.child(
-                self.file_label(&file.name, u64::from(file.bytes)).child(
-                    small(
-                        format!("pane-{n}/remove-{i}"),
-                        "Remove file",
-                        Icon::X,
-                        self.data.colors,
-                        action,
-                    )
-                    .help(format!("Remove {}", file.name)),
-                ),
-            );
-        }
-        col()
-            .key(format!("pane-{n}/files"))
-            .w_full()
-            .h(if pane.files.len() == 1 { 32. } else { 70. })
-            .scroll(ScrollSpec::default())
-            .child(files)
-    }
-
-    pub fn sent_files(&self, n: u8, message: &omarchycode::Message) -> El {
-        let c = self.data.colors;
-        let mut files = row().flex_wrap().gap(6.).w_full();
-        if message.role == "user" {
-            files = files.justify_end();
-        }
-        for file in message.attachments.iter().take(128) {
-            let id = file.id;
-            let mut label = self.file_label(&file.name, file.bytes.unsigned_abs());
-            if file.available {
-                label = label
-                    .child(small(
-                        format!("reuse-{id}"),
-                        "Attach again",
-                        Icon::Add,
-                        c,
-                        Action::InPane(n, PaneAction::File(Input::Reuse(id))),
-                    ))
-                    .child(small(
-                        format!("save-{id}"),
-                        "Save a copy",
-                        Icon::SaveFile,
-                        c,
-                        Action::InPane(n, PaneAction::File(Input::Save(id))),
-                    ));
-            } else {
-                label = label
-                    .pr(10.)
-                    .child(text("Unavailable").font(CAPTION).color(c.muted));
-            }
-            files = files.child(label);
-        }
-        files
     }
 }

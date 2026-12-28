@@ -1,4 +1,4 @@
-  # P3 control artwork. symbol_test.py checks every path against controls.rs.
+  # Control artwork. symbol_test.py compares each path with the frozen Rune set.
   proc symbol_data(id) {
     if id == 1 { return put(svg_data, 0, "M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8M19 5q7 7 0 14"); }  # Speaker
     if id == 2 { return put(svg_data, 0, "M3 9h4l5-5v16l-5-5H3ZM16 9l6 6m0-6-6 6"); }  # Mute

@@ -29,7 +29,7 @@ choose **Conversation branches** to switch.
 
 In the desktop model list, choose another enabled provider on an idle
 top-level conversation and select **Hand off**. Or run
-`p3code handoff THREAD PROVIDER [MODEL [EFFORT]]`. The CLI returns a
+`cozycode handoff THREAD PROVIDER [MODEL [EFFORT]]`. The CLI returns a
 new thread ID. Inspect the branch before sending. The new provider
 receives context only when you send a message. The context builder reads
 up to 32 recent non-error messages, up to 32,768 characters per message
@@ -61,12 +61,17 @@ words because it has no color.
 
 A queued follow-up can be withdrawn while the provider keeps working.
 
-After delivery, **Rewind** opens a new branch just before the last local
-prompt. P3 Code sends nothing until you write again. If the turn is live,
-**Stop and rewind** requests cancellation of that specific turn.
+On desktop, **Undo last send** returns the last local prompt and its
+attachments to the composer. If you already have a draft, look in the paused
+queue. During a turn, **Stop and undo last send** cancels that exact turn
+first. Both actions remove the turn from the current conversation. Deleting
+a single message uses the trash icon and requires confirmation. A prompt
+with sibling versions owns the rest of its path, so deleting that version
+also removes its continuation and restores an adjacent version.
 
-* **Desktop**. Use Rewind above the composer during a turn or beside the
-  latest reply afterward.
+In the terminal and on the phone, **Rewind** opens a new branch just before
+the last local prompt. **Stop and rewind** requests cancellation first.
+
 * **Terminal**. Open Ctrl+K, type `rewind` and check the prompt before
   pressing Enter. The branch needs a free pane. The terminal can stop
   work it started in that pane.

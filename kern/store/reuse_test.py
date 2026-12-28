@@ -222,7 +222,7 @@ def exact_capacity(root, store):
 def large_history(root, importer):
     # Keep the active thread small. A different thread owns the large
     # transcript and should not prevent a completed turn being saved.
-    source = HERE.parents[1] / "src"
+    source = HERE / "reference/sqlite"
     db = root / "state.db"
     project = root / "large-project"
     project.mkdir()

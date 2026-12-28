@@ -128,9 +128,9 @@ impl Studio {
             | std::mem::take(&mut self.notices.more)
             | std::mem::take(&mut self.top.details)
             | std::mem::take(&mut self.top.menu).is_some()
+            | std::mem::take(&mut self.files_ui.menu).is_some()
             | std::mem::take(&mut self.devices.computers.menu)
             | self.close_models()
-            | self.close_places()
     }
 
     pub fn window_focused(&mut self, focused: bool, _: &mut Tx) {

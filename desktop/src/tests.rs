@@ -122,6 +122,7 @@ fn switching_threads_and_reopening_keeps_both_parked_and_new_drafts() -> Result<
     rt.paste("Unsent follow-up");
     rt.frame(0.);
     click(&mut rt, "new")?;
+    click(&mut rt, "project-pick-1")?;
     rt.paste("Unsent task");
     rt.frame(0.);
     rt.update(Studio::quit);
@@ -131,6 +132,7 @@ fn switching_threads_and_reopening_keeps_both_parked_and_new_drafts() -> Result<
     click(&mut restored, "thread-1")?;
     assert_eq!(restored.state.active.draft.text, "Unsent follow-up");
     click(&mut restored, "new")?;
+    click(&mut restored, "project-pick-1")?;
     assert_eq!(restored.state.active.draft.text, "Unsent task");
     Ok(())
 }
@@ -177,8 +179,7 @@ fn start_four_agents(rt: &mut Runtime<Studio>) -> Result<()> {
         click(rt, &format!("pane-{n}/prompt"))?;
         if n == 2 {
             rt.state.attach_files(vec!["/tmp/review.png".into()]);
-            pump_until(rt, |s| !s.pending.write)?;
-            assert_eq!(rt.state.active.files.len(), 1, "{:?}", rt.state.note);
+            pump_until(rt, |s| !s.active.files.is_empty())?;
             std::fs::remove_file("/tmp/review.png")?;
         }
         rt.paste(format!("task-{n}"));
@@ -254,27 +255,26 @@ fn running_tool(rt: &mut Runtime<Studio>) -> Result<()> {
     pump_until(rt, |s| {
         s.jobs.get(&3).is_some_and(|j| {
             j.live
-                .tools
-                .front()
+                .calls()
+                .next()
                 .is_some_and(|t| t.state == ToolState::Running)
         })
     })?;
     assert!(rt.find("active-tool-3").is_some());
     assert!(rt.find("active-tool-2").is_none());
-    click(rt, "working-tools-3")?;
     assert!(rt.find("live-tools-3-0").is_some());
     std::fs::write("/project/checked", "")?;
     pump_until(rt, |s| {
         s.jobs.get(&3).is_some_and(|j| {
             j.live
-                .tools
-                .front()
+                .calls()
+                .next()
                 .is_some_and(|t| t.state != ToolState::Running)
         })
     })?;
     let live = &rt.state.jobs.get(&3).context("third job")?.live;
-    assert_eq!(live.tools.len(), 1);
-    let call = live.tools.front().context("finished shell call")?;
+    assert_eq!(live.calls().count(), 1);
+    let call = live.calls().next().context("finished shell call")?;
     assert_eq!(call.state, ToolState::Completed, "{call:?}");
     assert!(call.elapsed_ms.is_some());
     assert!(rt.find("live-tools-3-0").is_some());
@@ -293,6 +293,7 @@ fn saved_tool(rt: &mut Runtime<Studio>, store: &Store) -> Result<()> {
     };
     assert_eq!(tool.detail, "Exit 0");
     assert!(!reply.body.contains("synthetic-private-result"));
+    click(rt, &format!("tools-{}", reply.id))?;
     pump_until(rt, |s| s.work.ready(reply.id))?;
     assert!(rt.find(&format!("calls-{}-0", reply.id)).is_some());
     click(rt, &format!("tools-{}", reply.id))?;
@@ -983,7 +984,7 @@ fn quote_and_fork_a_saved_response_while_the_next_turn_runs() -> Result<()> {
 }
 
 #[test]
-fn rewind_opens_a_clean_thread_and_never_resends() -> Result<()> {
+fn undo_send_restores_the_draft_in_the_same_thread_and_never_resends() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = workspace(&dir, 1)?;
     let store = Store::at(dir.path())?;
@@ -998,12 +999,13 @@ fn rewind_opens_a_clean_thread_and_never_resends() -> Result<()> {
                 .get(&1)
                 .is_some_and(|h| h.messages.len() == 2)
     })?;
-    click(&mut rt, "rewind-1")?;
+    click(&mut rt, "undo-send-1")?;
     settle_write(&mut rt)?;
     let destination = rt.state.active.target.thread.context("clean thread")?;
-    assert_ne!(destination, 1);
+    assert_eq!(destination, 1);
     assert!(store.messages(destination)?.is_empty() && rt.state.jobs.is_empty());
-    assert_eq!(store.messages(1)?.len(), 2);
+    assert_eq!(rt.state.active.draft.text, "wrong thread");
+    assert_eq!(store.snapshot()?.threads.len(), 1);
     Ok(())
 }
 
@@ -1068,4 +1070,158 @@ fn a_plan_names_its_creating_turn_apart_from_a_later_reporting_turn() {
         Some("Updated in turn 4")
     );
     assert_eq!(turn_caption(None, None), None);
+}
+
+#[test]
+fn editing_and_sending_keeps_the_pane_draft_and_both_paths() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    store.run(
+        1,
+        "original",
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    let mut rt = live_runtime(&store);
+    pump_until(&mut rt, |s| s.message_by_id(1).is_some())?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("unrelated draft");
+    click(&mut rt, "edit-1")?;
+    rt.paste(" plus edit");
+    rt.frame(0.);
+    let save = rt.find("in-place-save").context("save")?;
+    let send = rt.find("in-place-again").context("send")?;
+    assert!(send.0 > save.0);
+    click(&mut rt, "in-place-again")?;
+    pump_until(&mut rt, |s| {
+        s.jobs.is_empty()
+            && !s.pending.write
+            && s.data
+                .histories
+                .get(&1)
+                .is_some_and(|h| h.versions.contains_key(&3))
+    })?;
+    assert_eq!(rt.state.active.target.thread, Some(1));
+    assert_eq!(store.snapshot()?.threads.len(), 1);
+    assert_eq!(rt.state.active.draft.text, "unrelated draft");
+    assert_eq!(
+        store.messages(1)?.first().context("edit")?.body,
+        "original plus edit"
+    );
+    assert!(rt.find("version-next-3").is_none());
+    click(&mut rt, "version-previous-3")?;
+    settle_write(&mut rt)?;
+    assert_eq!(
+        store.messages(1)?.first().context("original")?.body,
+        "original"
+    );
+    assert!(rt.find("version-previous-1").is_none());
+    click(&mut rt, "version-next-1")?;
+    settle_write(&mut rt)?;
+    assert_eq!(store.turn_anchors(1)?, [3]);
+    assert_eq!(rt.state.active.draft.text, "unrelated draft");
+    assert_eq!(store.snapshot()?.threads.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn rejected_resend_reopens_the_prompt_and_retry_can_restore_the_old_reply() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    store.run(
+        1,
+        "original",
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    let mut rt = live_runtime(&store);
+    pump_until(&mut rt, |s| s.message_by_id(1).is_some())?;
+    let target = store.delivery_target(1, "Echo")?;
+    let (edit, prompt, _, _) = store.prepare_edit(1, 1, 0, "revised")?;
+    let mut input = crate::worker::Submission::plain(prompt, target);
+    input.edit = Some(edit);
+    store.edit(2, "reply changed before dispatch")?;
+    rt.update(|s, tx| s.launch_turn(1, input, tx));
+    pump_until(&mut rt, |s| s.jobs.is_empty())?;
+    assert_eq!(
+        rt.state
+            .inplace
+            .as_ref()
+            .context("reopened edit")?
+            .text
+            .text,
+        "revised"
+    );
+    assert!(rt.state.active.queue.is_empty());
+    assert_eq!(store.turn_anchors(1)?, [1]);
+    click(&mut rt, "in-place-again")?;
+    pump_until(&mut rt, |s| {
+        s.jobs.is_empty() && s.message_by_id(3).is_some()
+    })?;
+    assert!(rt.find("version-next-3").is_none());
+    click(&mut rt, "version-previous-3")?;
+    settle_write(&mut rt)?;
+    let reopened = Store::at(dir.path())?;
+    assert_eq!(
+        reopened.messages(1)?.last().context("old reply")?.body,
+        "reply changed before dispatch"
+    );
+    assert_eq!(reopened.snapshot()?.threads.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn deleting_a_reply_requires_confirmation_and_keeps_the_prompt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = fixture(&dir, 1, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "delete-message-2")?;
+    click(&mut rt, "cancel-delete-message")?;
+    assert!(rt.find("message-2").is_some());
+    click(&mut rt, "delete-message-2")?;
+    click(&mut rt, "confirm-delete-2")?;
+    settle_write(&mut rt)?;
+    assert!(rt.find("message-2").is_none());
+    assert!(rt.find("message-1").is_some());
+    Ok(())
+}
+
+#[test]
+fn undo_send_during_a_running_turn_restores_just_that_prompt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    store.run(
+        1,
+        "Keep",
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    std::fs::write(
+        dir.path().join("providers.json"),
+        r#"[{"name":"Echo","command":"sleep","args":["15"]}]"#,
+    )?;
+    let mut rt = open(&dir, (1420., 900.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("Wrong conversation");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| {
+        s.jobs
+            .get(&1)
+            .and_then(|j| j.live.turn.as_ref())
+            .is_some_and(|turn| {
+                s.data.histories.get(&1).and_then(|h| h.undo_turn.as_ref()) == Some(turn)
+            })
+    })?;
+    click(&mut rt, "undo-send-1")?;
+    pump_until(&mut rt, |s| {
+        s.jobs.is_empty() && s.active.draft.text == "Wrong conversation"
+    })?;
+    assert_eq!(store.messages(1)?.len(), 2);
+    assert_eq!(store.snapshot()?.threads.len(), 1);
+    assert!(!store.inspect(1)?.running());
+    Ok(())
 }

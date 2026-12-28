@@ -17,7 +17,7 @@ pub(super) fn private_store(directory: &Path) -> Result<()> {
             && database.is_file()
             && database.nlink() == 1
             && database.uid() == home.uid(),
-        "Use a private BooCode directory and a database without links for settings",
+        "Use a private CozyCode directory and a database without links for settings",
     )
 }
 
@@ -218,6 +218,18 @@ fn codex_links(server: &Value, profiles: &[Profile]) -> BTreeMap<String, String>
 }
 
 impl Config {
+    /// A fresh T3 install can have threads before its first settings file.
+    /// Live sync only needs the provider mappings, never the UI preferences.
+    pub(super) fn for_sync(path: &Path, profiles: Vec<Profile>) -> Result<Self> {
+        let settings = document(&path.with_file_name("settings.json"))?.unwrap_or_default();
+        Ok(Self {
+            linked: codex_links(&settings, &profiles),
+            profiles,
+            preferences: T3Preferences::default(),
+            documents: BTreeMap::new(),
+        })
+    }
+
     pub(super) fn read(path: &Path, profiles: Vec<Profile>) -> Result<Self> {
         let mut documents = BTreeMap::new();
         for file in [
@@ -279,6 +291,12 @@ impl Config {
         serde_json::json!({"instanceId": instance, "model": model})
     }
 
+    pub(super) fn import(&self, db: &Connection, report: &mut super::ImportReport) -> Result<()> {
+        report.configurations = self.store(db)?;
+        report.stale_settings = self.stale(db)?;
+        self.record_unsupported(db)
+    }
+
     pub(super) fn store(&self, db: &Connection) -> Result<usize> {
         let count = db.execute(
             "INSERT OR IGNORE INTO t3_configuration VALUES(1,?,?)",
@@ -323,7 +341,7 @@ impl Config {
             .count())
     }
 
-    /// Record which top-level settings keys have no P3 Code equivalent.
+    /// Record which top-level settings keys have no CozyCode equivalent.
     pub(super) fn record_unsupported(&self, db: &Connection) -> Result<()> {
         const SUPPORTED: [(&str, &[&str]); 2] = [
             (

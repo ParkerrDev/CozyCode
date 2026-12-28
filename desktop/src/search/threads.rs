@@ -179,7 +179,10 @@ impl Studio {
     pub(crate) fn found_threads(&mut self, result: Result<Vec<i64>, String>) {
         self.finding.waiting = false;
         match result {
-            Ok(ids) => self.finding.found = (!self.finding.query.is_empty()).then_some(ids),
+            Ok(mut ids) => {
+                ids.sort_by_key(|id| self.facts(*id).is_some_and(|f| f.archived.is_some()));
+                self.finding.found = (!self.finding.query.is_empty()).then_some(ids);
+            }
             Err(error) => self.note = Some(error),
         }
     }
@@ -199,11 +202,12 @@ impl Studio {
         }
         let rows = ids.iter().filter_map(|id| self.thread(*id)).take(ROWS);
         for (at, t) in rows.enumerate() {
-            let on = at == self.finding.at;
-            list = list.child(
-                self.thread_item(t)
-                    .fill(c.text.alpha(if on { 0.09 } else { 0. })),
-            );
+            let mut item = self.thread_item(t);
+            // Keep the keyboard cursor distinct from the pane that has focus.
+            if self.finding.edit.focused && at == self.finding.at {
+                item = item.border(2., c.text.alpha(0.75));
+            }
+            list = list.child(item);
         }
         Some(col().grow(1.).min_h(0.).child(list))
     }

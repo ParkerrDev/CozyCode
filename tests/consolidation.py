@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the E1 to E9 workflows against P3 Code's own integration bundle in
+"""Exercise the E1 to E9 workflows against CozyCode's own integration bundle in
 disposable homes, with every original checkout and standalone command absent.
 
     python3 -B tests/consolidation.py APP [--previous BUNDLE] [--restore] [--json OUT]
@@ -28,7 +28,7 @@ ORIGINALS = ('deputy', 'agent-browser', 'accounts', 'mcp-lazy', 'agent-sync', 'e
              'chatgpt-agent', 'agent-ws')
 SYSTEM_PATH = '/usr/bin:/bin'
 BUNDLE = Path('.local/share/omarchycode/integrations')
-TOOLS = ('sync', 'lazy', 'browser', 'workspace', 'shared', 'chat', 'elevate', 'openair', 'brainshell')
+TOOLS = ('sync', 'lazy', 'browser', 'workspace', 'shared', 'chat', 'sudo', 'passwords', 'agent-browser', 'openair', 'brainshell')
 HYPRLAND = '''-- a user's config
 dofile((os.getenv("OMARCHY_PATH") or "/usr/share/omarchy") .. "/default/hypr/bootstrap.lua")
 require("default.hypr.omarchy")
@@ -44,7 +44,7 @@ def check(row, name, ok, detail=''):
 
 
 class Home:
-    """One disposable home with P3 Code installed and a minimal PATH."""
+    """One disposable home with CozyCode installed and a minimal PATH."""
 
     def __init__(self, root, name):
         self.root = root
@@ -68,7 +68,7 @@ class Home:
 
     @property
     def cli(self):
-        return self.path / '.local/bin/p3code'
+        return self.path / '.local/bin/cozycode'
 
     def install_cli(self, app):
         subprocess.run(['cp', '--reflink=auto', str(app), str(self.path / '.local/bin/omarchycode')], check=True)
@@ -107,7 +107,10 @@ def callers_clean(home, when):
     done = subprocess.run([sys.executable, '-I', str(REPO / 'bin/check-callers'), '--home',
                            str(home.path), '--json'], capture_output=True, text=True, check=True)
     report = json.loads(done.stdout)
-    left = {k: v for k, v in report.items() if v}
+    # User settings can outlive the checkout. Keep checking all references
+    # that run a program, including those inside a settings directory.
+    left = {k: [row for row in rows if row['kind'] != 'data'] for k, rows in report.items()}
+    left = {k: rows for k, rows in left.items() if rows}
     check('E1-E8', f'no caller of an original {when}', not left, left)
 
 
@@ -127,7 +130,7 @@ def clean_install(home, app):
 
 
 def mcp(home, args, messages, env=None):
-    """Send JSON-RPC lines to `p3code tool ARGS` and return the replies by id."""
+    """Send JSON-RPC lines to `cozycode tool ARGS` and return the replies by id."""
     lines = b''.join(json.dumps(m).encode() + b'\n' for m in messages)
     done = home.tool(*args, data=lines, env=env, timeout=30)
     replies = {}
@@ -150,7 +153,7 @@ INITIALIZE = request(1, 'initialize', {'protocolVersion': '2025-06-18', 'capabil
 
 
 def entry_points(home):
-    """E1: dot-code's entry points have a P3 Code command or a recorded gap."""
+    """E1: dot-code's entry points have a CozyCode command or a recorded gap."""
     replies = mcp(home, ['browser', 'mcp'], [INITIALIZE, request(2, 'tools/list')])
     names = [t['name'] for t in replies.get(2, {}).get('result', {}).get('tools', [])]
     check('E1', 'browser MCP replaces deputy mcp for the shared tab', names == ['shared_tab'], replies)
@@ -159,8 +162,8 @@ def entry_points(home):
     check('E1', 'workspace help replaces agent-ws help',
           workspace.returncode == 0 and all(w in text for w in ('agent-ws run', 'agent-ws new', 'agent-ws close')),
           text[:300])
-    check('E7', 'bundled agent-ws parses', subprocess.run(
-        ['bash', '-n', str(home.bundle / 'workspace/bin/agent-ws')]).returncode == 0)
+    check('E7', 'workspace commands run without the old shell script',
+          workspace.returncode == 0 and not (home.bundle / 'workspace/bin/agent-ws').exists())
     check('E7', 'bundled desk configuration is present', (home.bundle / 'workspace/hypr/desk.lua').is_file())
     outside = home.tool('workspace', 'run', 'true')
     check('E7', 'desk and window commands refuse without a Hyprland session',
@@ -170,7 +173,7 @@ def entry_points(home):
 def lazy(home):
     """E2: discovery, lazy launch, caching and account boundaries."""
     version = home.tool('lazy', '--version')
-    check('E2', 'lazy proxy answers through P3 Code', version.returncode == 0, version.stderr)
+    check('E2', 'lazy proxy answers through CozyCode', version.returncode == 0, version.stderr)
     for script in ('starting.py', 'profiles.py'):
         done = subprocess.run([sys.executable, '-B', str(REPO / 'integrations/lazy/tests' / script),
                                str(home.cli), 'tool'], capture_output=True, text=True,
@@ -185,7 +188,9 @@ def write(path, text):
 
 
 def sync_homes(root, app, source):
-    """Two machines, alpha and beta, sharing one local hub through P3 Code."""
+    """Two machines, alpha and beta, sharing one local hub through CozyCode."""
+    # A path would be initialized as a new local relay during the outage.
+    # A file URL behaves like a remote and stays offline until restored.
     hub = root / 'hub.git'
     subprocess.run(['git', 'init', '-q', '--bare', '-b', 'master', str(hub)], check=True)
     seed = root / 'seed'
@@ -200,7 +205,7 @@ def sync_homes(root, app, source):
         home.install_cli(app)
         shutil.copytree(source, home.bundle, symlinks=True)
         write(home.path / '.config/agent-sync/config.json',
-              json.dumps({'machine': name, 'remotes': {'hub': str(hub)}}))
+              json.dumps({'machine': name, 'remotes': {'hub': hub.as_uri()}}))
         pi = home.path / '.local/bin/pi'
         pi.write_text('#!/bin/sh\nexit 0\n')
         pi.chmod(0o755)
@@ -294,59 +299,15 @@ def recovery(hub, alpha):
     check('E3', 'the next run delivers what waited offline', 'Write twice.' in shown, shown)
 
 
-ELEVATE_DOUBLE = '''#!/usr/bin/env python3
-import json, os, sys
-with open(os.environ["ELEVATE_LOG"], "a") as log:
-    print(" ".join(sys.argv[1:]), file=log)
-if sys.argv[1:] != ["mcp"]:
-    sys.exit(0)
-for line in sys.stdin:
-    item = json.loads(line)
-    if item.get("method") == "notifications/cancelled":
-        with open(os.environ["ELEVATE_LOG"], "a") as log:
-            print("cancelled", item["params"]["requestId"], file=log)
-    if "id" not in item:
-        continue
-    if item["method"] == "initialize":
-        result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "elevate-double", "version": "0"}}
-    elif item["method"] == "tools/call":
-        verdict = item["params"]["arguments"].get("answer", "denied")
-        result = {"content": [{"type": "text", "text": "the user " + verdict + " the request"}],
-                  "isError": verdict != "allowed"}
-    else:
-        result = {}
-    print(json.dumps({"jsonrpc": "2.0", "id": item["id"], "result": result}), flush=True)
-'''
-
-
-def elevate(home):
-    """E4: the broker stays separate. P3 Code only starts its MCP endpoint."""
-    missing = home.tool('elevate', 'mcp')
-    check('E4', 'without the broker P3 Code says so and starts nothing',
-          missing.returncode == 2 and b'elevate is unavailable on this device' in missing.stderr, missing.stderr)
-    doubles = home.root / 'elevate-double'
-    doubles.mkdir()
-    (doubles / 'elevate').write_text(ELEVATE_DOUBLE)
-    (doubles / 'elevate').chmod(0o700)
-    log = home.root / 'elevate.log'
-    env = dict(home.env, PATH=f"{doubles}:{home.env['PATH']}", ELEVATE_LOG=str(log))
-    for mode in ('doctor', 'help'):
-        home.tool('elevate', mode, env=env)
-    refused = [m for m in (['run', 'true'], ['setup'], ['policy', 'mode'], ['revoke'], ['audit'], ['doctor', 'x'])
-               if home.tool('elevate', *m, env=env).returncode == 0]
-    calls = [request(2, 'tools/call', {'name': 'sudo_run', 'arguments': {'answer': answer}})
-             for answer in ('allowed',)]
-    calls += [request(3, 'tools/call', {'name': 'sudo_run', 'arguments': {'answer': 'denied'}}),
-              {'jsonrpc': '2.0', 'method': 'notifications/cancelled', 'params': {'requestId': 4}},
-              request(5, 'tools/call', {'name': 'sudo_run', 'arguments': {'answer': 'cancelled'}})]
-    replies = mcp(home, ['elevate'], [INITIALIZE, *calls], env=env)
-    verdicts = [replies.get(n, {}).get('result', {}).get('isError') for n in (2, 3, 5)]
-    lines = log.read_text().splitlines()
-    check('E4', 'only mcp, doctor and help reach the broker',
-          not refused and lines[:3] == ['doctor', 'help', 'mcp'], (refused, lines))
-    check('E4', 'allowed, denied and cancelled answers pass through unchanged',
-          verdicts == [False, True, True] and 'cancelled 4' in lines, (replies, lines))
+def sudo_entry(home):
+    """E4 uses the built-in broker. No privileged operation runs here."""
+    help_text = home.tool('sudo', 'help')
+    check('E4', 'the built-in sudo entry point lists its MCP and audit commands',
+          help_text.returncode == 0 and b'cozycode sudo mcp' in help_text.stdout
+          and b'cozycode sudo audit' in help_text.stdout, help_text.stderr)
+    old = home.tool('elevate', 'help')
+    check('E4', 'the standalone broker is never used as a fallback',
+          old.returncode != 0 and b'cozycode sudo' in old.stderr, old.stderr)
 
 
 CHAT_DOUBLE = '''#!/usr/bin/env python3
@@ -361,7 +322,7 @@ print(json.dumps({"chat": name, "text": "Answer to " + body, "failed": body == "
 
 
 def chat(home):
-    """E5: the signed-in session stays with the adapter; P3 Code owns the turn."""
+    """E5: the signed-in session stays with the adapter; CozyCode owns the turn."""
     missing = home.tool('chat', 'ask', data=b'hello')
     check('E5', 'without the adapter a turn fails with an instruction',
           missing.returncode != 0 and missing.stdout == b''
@@ -409,14 +370,17 @@ def browser(home):
         'name': 'shared_tab', 'arguments': {'action': 'evaluate'}})])
     check('E6', 'actions outside the grant are refused',
           bad.get(2, {}).get('result', {}).get('isError') is True, bad)
+    # The host creates another home inside TMPDIR. Nesting it under this
+    # checkout can exceed the Unix socket path limit.
+    temp = os.environ.get('COZYCODE_SCRATCH') or os.environ.get('BOOCODE_SCRATCH') or tempfile.gettempdir()
     done = subprocess.run([sys.executable, '-B', str(REPO / 'integrations/browser/tests/host.py'),
-                           str(home.bundle)], capture_output=True, text=True, env=home.env,
+                           str(home.bundle)], capture_output=True, text=True, env=dict(home.env, TMPDIR=temp),
                           timeout=240, cwd=home.path)
     check('E6', 'simulated browser drives the installed host', done.returncode == 0, done.stderr[-800:])
 
 
 def shared(home):
-    """E8: layouts, bindings, settings and rollback through P3 Code."""
+    """E8: layouts, bindings, settings and rollback through CozyCode."""
     hypr = home.path / '.config/hypr'
     lua = hypr / 'hyprland.lua'
     settings = home.path / '.config/shared-workspaces/config.lua'
@@ -610,7 +574,7 @@ def main():
         entry_points(home)
         lazy(home)
         sync(root, app, home.bundle)
-        elevate(home)
+        sudo_entry(home)
         chat(home)
         browser(home)
         shared(home)

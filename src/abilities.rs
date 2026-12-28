@@ -7,6 +7,8 @@ mod disk;
 mod probe;
 mod servers;
 mod speak;
+mod stamp;
+pub use stamp::Stamp;
 #[cfg(test)]
 mod tests;
 
@@ -15,6 +17,7 @@ pub(crate) use speak::speak;
 use crate::Profile;
 use std::{
     collections::BTreeMap,
+    io::Read,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -49,6 +52,8 @@ impl Origin {
 pub struct Skill {
     /// What a person types after `$`.
     pub name: String,
+    /// What it is called where people read it, when that is not its name.
+    pub title: Option<String>,
     pub detail: String,
     pub origin: Origin,
     pub path: Option<PathBuf>,
@@ -82,14 +87,80 @@ pub struct Abilities {
 
 /// The skills each agent last listed. Plugins put theirs where a folder scan
 /// does not look, and a prompt can name one right after it was offered.
-static LISTED: Mutex<BTreeMap<String, Vec<Skill>>> = Mutex::new(BTreeMap::new());
+type ListKey = (String, String, Option<PathBuf>, PathBuf);
+static LISTED: Mutex<BTreeMap<ListKey, Vec<Skill>>> = Mutex::new(BTreeMap::new());
 
-fn listed(profile: &Profile) -> Vec<Skill> {
+fn list_key(profile: &Profile, folder: &Path) -> ListKey {
+    (
+        profile.command.clone(),
+        profile.name.clone(),
+        profile.home.clone(),
+        folder.to_owned(),
+    )
+}
+
+fn listed(profile: &Profile, folder: &Path) -> Vec<Skill> {
     LISTED
         .lock()
         .ok()
-        .and_then(|all| all.get(&profile.command).cloned())
+        .and_then(|all| all.get(&list_key(profile, folder)).cloned())
         .unwrap_or_default()
+}
+
+/// The largest skill file that is put into a prompt.
+const INSTRUCTIONS: u64 = 1024 * 1024;
+
+impl Skill {
+    /// The name a person reads.
+    #[must_use]
+    pub fn shown(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.name)
+    }
+
+    /// How well it answers what follows `$`: the lower, the better.
+    #[must_use]
+    pub fn answers(&self, query: &str) -> Option<u32> {
+        let own = crate::suggest::skill(&self.name, &self.detail, self.origin.label(), query);
+        let title = self.title.as_deref();
+        let title = title.and_then(|title| crate::suggest::title(title, query));
+        own.into_iter().chain(title).min()
+    }
+
+    /// What the skill tells an agent, without the header that names it.
+    /// # Errors
+    /// Rejects a skill without a file, and one that is empty or too long.
+    pub fn instructions(&self) -> crate::Result<String> {
+        let missing =
+            || crate::Error::Invalid("Choose a complete, readable local skill file.".into());
+        let path = self.path.as_ref().ok_or_else(missing)?;
+        let mut text = String::new();
+        let read = std::fs::File::open(path)?
+            .take(INSTRUCTIONS.saturating_add(1))
+            .read_to_string(&mut text)?;
+        let whole = u64::try_from(read).is_ok_and(|size| size <= INSTRUCTIONS);
+        let body = without_header(&text).trim();
+        crate::check(
+            whole && !body.is_empty(),
+            "Choose a complete, readable local skill file.",
+        )?;
+        Ok(body.to_owned())
+    }
+}
+
+/// The text after the block between two `---` lines that a file opens with.
+fn without_header(text: &str) -> &str {
+    let whole = text.trim_start_matches('\u{feff}');
+    let mut from = 0_usize;
+    for (at, line) in whole.split_inclusive('\n').enumerate().take(65_536) {
+        from = from.saturating_add(line.len());
+        match (at, line.trim_end()) {
+            (0, "---") => (),
+            (0, _) => return whole,
+            (_, "---" | "...") => return whole.get(from..).unwrap_or_default(),
+            _ => (),
+        }
+    }
+    whole
 }
 
 impl Profile {
@@ -122,10 +193,20 @@ impl Profile {
                 found.note = other.and_then(Result::err).map(|e| e.to_string());
             }
         }
+        found
+            .servers
+            .retain(|server| !crate::tools::CREDENTIAL_TOOLS.contains(&server.name.as_str()));
+        found
+            .skills
+            .retain(|skill| !crate::tools::CREDENTIAL_TOOLS.contains(&skill.name.as_str()));
         found.skills.truncate(MAX);
         found.commands.truncate(MAX);
         if let Ok(mut all) = LISTED.lock() {
-            all.insert(self.command.clone(), found.skills.clone());
+            let key = list_key(self, folder);
+            if all.len() >= 32 && !all.contains_key(&key) {
+                all.pop_first();
+            }
+            all.insert(key, found.skills.clone());
         }
         found
     }

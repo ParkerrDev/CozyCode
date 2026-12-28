@@ -334,10 +334,10 @@ pub fn desktop(title: &str, body: &str) -> Result<()> {
     let shown =
         quiet(Command::new("omarchy-notification-send").args([
             "--app-name",
-            "BooCode",
+            "CozyCode",
             &title,
             &body,
-        ])) || quiet(Command::new("notify-send").args(["-a", "BooCode", "--", &title, &body]));
+        ])) || quiet(Command::new("notify-send").args(["-a", "CozyCode", "--", &title, &body]));
     crate::check(shown, "No desktop notification command is available")
 }
 

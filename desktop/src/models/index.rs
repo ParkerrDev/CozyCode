@@ -246,7 +246,7 @@ impl Studio {
 
     /// Runs this pane on the model a bar stands for.
     fn use_measured(&mut self, id: &str) {
-        if self.panel != Some(Panel::Models) || self.busy() {
+        if self.panel != Some(Panel::Models) || self.pick_busy() {
             return;
         }
         let list = self.selector.scores.list();
@@ -256,12 +256,8 @@ impl Studio {
             self.note = Some(format!("None of your accounts runs {}.", row.model()));
             return;
         };
-        self.write(crate::Change::Pick(
-            self.active.target,
-            provider,
-            Some(model),
-            level,
-        ));
+        self.leave_auto();
+        self.pick_model(provider, Some(model), level);
     }
 
     fn chart_picture(tx: &mut Tx) {

@@ -13,10 +13,10 @@ const NUMBER: TextStyle = TextStyle::new(12., 560.);
 fn told(mode: Mode) -> &'static str {
     match mode {
         Mode::Automatic => {
-            "When an account runs out of usage, BooCode continues on another account of the same provider. When they are all out, it goes to the best provider left, by model intelligence and usage left. It never switches while an agent works."
+            "When an account runs out of usage, CozyCode continues on another account of the same provider. When they are all out, it goes to the best provider left, by model intelligence and usage left. It never switches while an agent works."
         }
         Mode::Manual => {
-            "When an account runs out of usage, BooCode continues on another account of the same provider. When they are all out, it goes to the next provider in your order."
+            "When an account runs out of usage, CozyCode continues on another account of the same provider. When they are all out, it goes to the next provider in your order."
         }
         Mode::Off => "When an account runs out of usage, the message waits for you.",
     }

@@ -87,6 +87,7 @@ pub fn update(output: Output<'_>) -> Option<Update> {
             let line = note.lines().next().unwrap_or_default();
             Update::Note(line.chars().filter(|c| !c.is_control()).take(256).collect())
         }
+        Output::NextMessage => Update::NextMessage,
         Output::Tool(tool) => Update::Tool(tool.clone()),
         Output::Permission(ask) => Update::Ask(ask.cloned()),
         Output::Confirmed(_)

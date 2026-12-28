@@ -717,7 +717,7 @@ copy of the imported store to exercise them.
 | Command after `store DIR` | Effect |
 | --- | --- |
 | `capture-crash PID EXE SIGNAL` | Record a crash notification. Give the executable name or path as one argument |
-| `suggest-incident DESTINATION COMPONENT` | Record a local suspected bug for `omarchy` or `boocode`. The latter also accepts `p3code`, `tasto`, `pbraincode` and `omarchycode` |
+| `suggest-incident DESTINATION COMPONENT` | Record a local suspected bug for `omarchy` or `cozycode`. The latter also accepts `cozycode`, `cozycode`, `tasto`, `pbraincode` and `omarchycode` |
 | `dismiss-incident ID COUNT` | Close only the reviewed occurrence count of an open or unconfirmed report |
 
 Each success returns one Slop table row under `id occurrences`. For
@@ -735,7 +735,7 @@ The CLI bounds numeric signals at 512 bytes including any leading zeroes
 and a plus sign. PID text fits 1024 bytes. Executable and component
 arguments fit 131072 bytes subject to the host argument limit.
 The path is never opened. Classification checks the exact final filename
-against Rust's `boocode`, `boocode-desktop`, `boocode-remote` and earlier
+against Rust's `cozycode`, `cozycode-desktop`, `cozycode-remote` and earlier
 executable names before checking the original Omarchy path prefixes.
 Only the first 64 Unicode scalars of the basename or suggested component
 are considered. Letters, numbers, periods, underscores and hyphens survive,
@@ -745,8 +745,8 @@ arguments, core data or credentials, no automatic watcher and no publishing.
 
 Capture computes the same lowercase BLAKE3 fingerprint as Rust, including
 the legacy `pBrainCode` source key. New and refreshed rows use Rust's
-`BooCode` source label. An existing report with the same fingerprint
-keeps its ID even when its old source reads `P3 Code` or `Tasto`.
+`CozyCode` source label. An existing report with the same fingerprint
+keeps its ID even when its old source reads `CozyCode` or `Tasto`.
 Only the in-memory hash input uses Rust's tuple spelling. PID is outside the fingerprint. An open match
 keeps its ID and first timestamp, refreshes source, PID and last timestamp,
 and increments the count up to 2147483647. Once saturated, that count
@@ -1044,7 +1044,7 @@ their original formats.
 | `first-request THREAD MESSAGE [VERSION]` | One saved assistant or error reply, even outside the batch |
 | `harness COMMAND MODE EXPECTED THREAD MESSAGE VERSION` | Switch from a measured reply and return both choices |
 
-`MODE` and `EXPECTED` are `default` (Harness default, 0) or `lean` (P3 Code
+`MODE` and `EXPECTED` are `default` (Harness default, 0) or `lean` (CozyCode
 lean, 1). Rust keys the setting by the exact executable name `claude` or
 `codex`. Display names, paths, case variants and other aliases are invalid
 settings keys. A caller with an already resolved profile can supply its
@@ -1094,7 +1094,7 @@ and launching providers remain outside the store.
 #### Writable desktop
 
 In a writable workspace, open Settings, Providers or the pane provider
-control, or press Ctrl+H. Choose Harness default or P3 Code lean for
+control, or press Ctrl+H. Choose Harness default or CozyCode lean for
 Codex or Claude Code. The filled choice is current. On this page Ctrl+1
 switches Codex, Ctrl+2 switches Claude Code, Ctrl+R refreshes the choices
 and Escape goes back. A successful save returns to the conversation.

@@ -26,7 +26,7 @@ impl Studio {
             )
             .child(
                 text(format!(
-                    "{} is not the folder BooCode used before. Check what is in it first.",
+                    "{} is not the folder CozyCode used before. Check what is in it first.",
                     self.library.root
                 ))
                 .font(LABEL)

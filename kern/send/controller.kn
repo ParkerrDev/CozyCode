@@ -45,6 +45,7 @@ task {
   buf body[12582960];
   var desktop_ui;
   var panel_mode;
+  var panel_retry;
   # The desktop clears its editor only after this immutable token is issued.
   words held_owner[5];
   buf panel_data[5096];
@@ -641,7 +642,7 @@ task {
     end=number_field(end,count[p]);
     end=number_field(end,selected[p]);
     end=number_field(end,stopping[p]);
-    if panel_mode==1 && terminal==0 { end=number_field(end,held_owner[p]); }
+    if panel_mode==1 && terminal==0 && panel_retry==0 { end=number_field(end,held_owner[p]); }
     else { end=number_field(end,retry[p]); }
     end=number_field(end,draft_version[p]);
     end=number_field(end,gate[p]);

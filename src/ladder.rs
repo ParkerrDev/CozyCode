@@ -2,11 +2,13 @@
 //! give the most for what they take. Intelligence and the cost and time of a
 //! task are measured. What a task takes from an account also counts how far
 //! its session, weekly, monthly and per-model limits are along.
+mod rate;
 use crate::{
     Standing,
     fallback::{NEARLY_OUT, Window},
     interface::Preset,
 };
+pub use rate::Rate;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -95,6 +97,7 @@ pub struct Rung {
     pub pool: String,
     pub standing: Option<Standing>,
     pub billing: Billing,
+    pub rate: Rate,
     /// The limits that apply to this model, none when nothing was read.
     pub windows: Vec<Window>,
 }
@@ -114,8 +117,8 @@ const STOPS: usize = 6;
 const INCLUDED: f64 = 0.1;
 /// Dollars per point after which Saver stops.
 const DEAR: f64 = 1.;
-/// The most rungs looked at.
-const MOST: usize = 4096;
+/// 64 profiles, each with up to 256 models and 12 levels.
+const MOST: usize = 196_608;
 
 /// Words in the name of a limit that say how long it runs, not what it is for.
 const PLAIN: [&str; 18] = [
@@ -169,17 +172,23 @@ impl Rung {
     /// What a task takes: its price, less inside a subscription, more the
     /// further the account is ahead of its limits. A model with no known
     /// price is as dear as its account is full.
-    fn spend(&self, now: i64) -> f64 {
+    #[must_use]
+    pub fn spend(&self, now: i64) -> f64 {
         let room = tightest(&self.windows, now).map_or(0., |w| w.room(now));
         let pressure = 2_f64.powf(-room.clamp(-100., 100.) / 50.);
-        let share = match self.billing {
-            Billing::Included => INCLUDED,
-            Billing::Metered => 1.,
-            Billing::Free => 0.001,
-            Billing::Local => 0.000_1,
-        };
-        let price = self.standing.as_ref().and_then(|s| s.cost).unwrap_or(1.);
-        price.max(0.000_1) * share * pressure
+        let price = self.price().unwrap_or(1.);
+        price.max(0.000_1) * self.rate.weight(self.billing) * pressure
+    }
+
+    fn price(&self) -> Option<f64> {
+        self.standing.as_ref()?.cost
+    }
+
+    fn tie(&self) -> (bool, (std::cmp::Reverse<u8>, u32)) {
+        (
+            self.standing.as_ref().is_some_and(|s| s.from.is_some()),
+            self.rate.tie(self.billing),
+        )
     }
 
     fn time(&self) -> f64 {
@@ -216,7 +225,10 @@ fn one_account_each(rungs: Vec<Rung>, now: i64) -> Vec<Rung> {
         let rank = |r: &Rung| (r.nearly_out(now), r.spend(now));
         let better = best.get(&key).is_none_or(|old| {
             let ((a, x), (b, y)) = (rank(&rung), rank(old));
-            a.cmp(&b).then(x.total_cmp(&y)).is_lt()
+            a.cmp(&b)
+                .then(x.total_cmp(&y))
+                .then(rung.tie().cmp(&old.tie()))
+                .is_lt()
         });
         if better {
             best.insert(key, rung);
@@ -231,6 +243,7 @@ fn frontier(mut rungs: Vec<Rung>, take: impl Fn(&Rung) -> f64) -> Vec<Rung> {
         take(a)
             .total_cmp(&take(b))
             .then(b.score().total_cmp(&a.score()))
+            .then(a.tie().cmp(&b.tie()))
     });
     let mut kept: Vec<Rung> = Vec::new();
     for rung in rungs {
@@ -267,7 +280,12 @@ fn thin(mut rungs: Vec<Rung>, take: impl Fn(&Rung) -> f64) -> Vec<Rung> {
 
 /// Drop the strong end while a point more costs more than it should.
 fn affordable(mut rungs: Vec<Rung>) -> Vec<Rung> {
-    let price = |r: &Rung| r.standing.as_ref().and_then(|s| s.cost).unwrap_or(0.);
+    let price = |r: &Rung| {
+        r.rate
+            .allocated(r.billing, r.price())
+            .or_else(|| r.price())
+            .unwrap_or(0.)
+    };
     for _ in 0..MOST {
         let Some([.., before, last]) = rungs.get(..) else {
             break;

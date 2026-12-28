@@ -10,7 +10,7 @@ use crate::item::Item;
 use crate::paths;
 use crate::person::{Offer, Person};
 use crate::store::{self, Keyring};
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

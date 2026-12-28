@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 h, w, pkg, kind = sys.argv[1:5]
-app = f'{pkg}/boocode'
+app = f'{pkg}/cozycode'
 engine = str(Path.home() / '.local/bin/pbraincode-engine')
 pristine = f'{h}/pristine'
 
@@ -23,7 +23,7 @@ def step(name, secs, argv, cwd=None, env=()):
     return '\t'.join(fields)
 
 def norust():
-    """A nested sandbox with no Rust toolchain, no Rust BooCode and no
+    """A nested sandbox with no Rust toolchain, no Rust CozyCode and no
     prebuilt Metal programs from the scratch tree."""
     argv = ['/usr/bin/bwrap', '--dev-bind', '/', '/']
     for tool in ('cargo', 'rustc', 'rustup', 'rustdoc', 'rust-gdb', 'rust-lldb'):
@@ -34,9 +34,9 @@ def norust():
             argv += ['--ro-bind', f'{h}/deny', f'{home}/.local/bin/{name}']
     hidden = [f'{home}/.cargo', f'{home}/.rustup', f'{h}/rust',
               f'{home}/.local/share/omarchycode/backups',
-              f'{home}/.local/share/boocode-metal',
+              f'{home}/.local/share/cozycode-metal',
               f'{home}/.t3/projects/omarchycode/target',
-              f'{home}/.t3/projects/omarchycode-boocode-release/target',
+              f'{home}/.t3/projects/omarchycode-cozycode-release/target',
               f'{w}/target']
     for d in hidden:
         if Path(d).is_dir():
@@ -55,7 +55,7 @@ if kind in ('agent-step', 'gate-step'):
             '--tmpfs', '/tmp', '--tmpfs', '/var/tmp']
     if kind == 'agent-step':
         # Each round runs harness/lanes: several agents in parallel, each in
-        # its own git worktree and BooCode project (visible live in the app),
+        # its own git worktree and CozyCode project (visible live in the app),
         # on the providers lanes.json lists in order, falling back down the
         # list. Only the worktrees, the agents' own state folders and the
         # harness state are writable.
@@ -102,13 +102,13 @@ if kind == 'gate':
              ['/usr/bin/sha256sum', '--quiet', '-c', f'{h}/self.sha256'], h),
         sh('source: no prebuilt programs are committed', 600,
            f'git ls-files -z | {h}/harness noelf', w),
-        sh('metal build: kern/package builds BooCode with no Rust toolchain', 14400,
+        sh('metal build: kern/package builds CozyCode with no Rust toolchain', 14400,
            f'rm -rf {pkg} && test -x kern/package && kern/package {pkg}', w, wrap=True),
-        sh('package: boocode, boocode-desktop and boocode-remote exist', 60,
-           f'for f in boocode boocode-desktop boocode-remote; do test -f {pkg}/$f -a -x {pkg}/$f || {{ echo "missing $f"; exit 1; }}; done'),
+        sh('package: cozycode, cozycode-desktop and cozycode-remote exist', 60,
+           f'for f in cozycode cozycode-desktop cozycode-remote; do test -f {pkg}/$f -a -x {pkg}/$f || {{ echo "missing $f"; exit 1; }}; done'),
         sh('purity: every packaged program is a Metal ELF, no scripts, no Rust', 900,
            f'find {pkg} -type f -print0 | {h}/harness purity'),
-        sh('parity: boocode help equals the Rust help byte for byte', 120,
+        sh('parity: cozycode help equals the Rust help byte for byte', 120,
            f'diff <({app} help 2>&1) {h}/reference/help.txt'),
         sh('parity: no preview or unavailable markers in the CLI', 120,
            # The Rust help itself says "Preview a local match", so only
@@ -148,7 +148,7 @@ tests = [
     ('shell', ['bash', 'tests/shell.sh', app]),
     ('watchers', ['python3', '-B', 'tests/watchers.py', 'bin/refresh-watchers', app]),
     ('accounts plugin', ['node', 'omarchy/check-accounts.mjs', app]),
-    ('desktop check-ui', [f'{pkg}/boocode-desktop', '--check-ui']),
+    ('desktop check-ui', [f'{pkg}/cozycode-desktop', '--check-ui']),
 ]
 for label, argv in tests:
     prefix = norust() if kind == 'gate' else []

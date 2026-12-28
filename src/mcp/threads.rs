@@ -2,6 +2,7 @@
 use super::Server;
 use crate::{
     Result, Target, check,
+    identity::{Change, Identities, Subject},
     organize::Proposal,
     threads::{Facts, Mark, Moved},
 };
@@ -94,6 +95,9 @@ pub(super) struct Read {
 pub(super) struct Edit {
     thread: Option<i64>,
     title: Option<String>,
+    title_from: Option<String>,
+    icon: Option<String>,
+    detach: bool,
     project: Option<i64>,
     /// An empty name takes the thread out of its group.
     group: Option<String>,
@@ -121,12 +125,17 @@ pub(super) struct Delete {
     title: String,
 }
 
-fn row(thread: &crate::Thread, facts: &Facts, now: i64) -> Value {
+fn row(thread: &crate::Thread, facts: &Facts, now: i64, links: &Identities) -> Value {
     let mut out = json!({
         "thread": thread.id, "title": thread.title, "project": thread.project,
         "provider": thread.provider, "status": thread.status,
     });
     let extra = [
+        ("pending_project", json!(facts.pending_project)),
+        (
+            "identity",
+            json!(links.entries.get(&Subject::Thread(thread.id))),
+        ),
         ("model", json!(thread.model)),
         ("effort", json!(thread.effort)),
         ("side_thread_of", json!(thread.parent)),
@@ -182,12 +191,14 @@ impl Server<'_> {
     }
 
     pub(super) fn status(&self) -> Result<Value> {
+        let access = self.reach()?;
+        let links = self.store.identities().unwrap_or_default();
         let (snapshot, facts, now) = (self.store.snapshot()?, self.store.sidebar()?, now());
         let none = Facts::default();
         let fact = |id: i64| facts.threads.get(&id).unwrap_or(&none);
         let mut running = Vec::new();
         for t in snapshot.threads.iter().filter(|t| t.status == "running") {
-            let mut line = row(t, fact(t.id), now);
+            let mut line = row(t, fact(t.id), now, &links);
             if let (Some(map), Value::Object(doing)) =
                 (line.as_object_mut(), self.doing(t.id, fact(t.id), now)?)
             {
@@ -204,8 +215,10 @@ impl Server<'_> {
             .and_then(|id| snapshot.threads.iter().find(|t| t.id == id));
         let project = here.and_then(|t| snapshot.projects.iter().find(|p| p.id == t.project));
         Ok(json!({
-            "this_thread": here.map(|t| row(t, fact(t.id), now)),
+            "this_thread": here.map(|t| row(t, fact(t.id), now, &links)),
             "this_project": project,
+            "project_identity": project.and_then(|p| links.entries.get(&Subject::Project(p.id))),
+            "detached": project.is_some_and(|p| self.store.is_scratch(p)),
             "running": running,
             "open_in_window": self.store.layout()?,
             "counts": {
@@ -213,15 +226,18 @@ impl Server<'_> {
                 "waiting": count(State::Waiting), "unread": count(State::Unread),
                 "projects": snapshot.projects.len(),
             },
-            "agents_may_do": match self.reach()? {
+            "access": access,
+            "other_permissions": "Questions, sign-ins, device policies and saved passwords are separate. A tool error alone does not prove the person denied it.",
+            "agents_may_do": match access {
                 crate::Reach::Project => "project only",
-                crate::Reach::Computer => "everything, and root commands once the person says yes",
-                crate::Reach::Sudo => "everything, root included",
+                crate::Reach::Computer => "local commands, with approval for each sudo command",
+                crate::Reach::Sudo => "commands including sudo and turn-bound provider tools without asking again",
             },
         }))
     }
 
     pub(super) fn list_threads(&self, args: &List) -> Result<Value> {
+        let links = self.store.identities().unwrap_or_default();
         let (snapshot, facts, now) = (self.store.snapshot()?, self.store.sidebar()?, now());
         let groups = self.store.groups()?;
         let query = args
@@ -246,7 +262,7 @@ impl Server<'_> {
                 left = left.saturating_add(1);
                 continue;
             }
-            let mut line = row(t, fact, now);
+            let mut line = row(t, fact, now, &links);
             if let Some(map) = line.as_object_mut() {
                 if let Some(group) = groups.get(&t.id) {
                     map.insert("group".into(), json!(group));
@@ -260,14 +276,25 @@ impl Server<'_> {
         let projects: Vec<Value> = snapshot
             .projects
             .iter()
-            .map(|p| json!({"project": p.id, "name": p.name, "folders": p.roots}))
+            .map(|p| {
+                let mut item = json!({"project": p.id, "name": p.name, "folders": p.roots});
+                if let Some(map) = item.as_object_mut() {
+                    if let Some(info) = links.entries.get(&Subject::Project(p.id)) {
+                        map.insert("identity".into(), json!(info));
+                    }
+                    if self.store.is_scratch(p) {
+                        map.insert("detached".into(), json!(true));
+                    }
+                }
+                item
+            })
             .collect();
         Ok(json!({"threads": rows, "not_shown": left, "projects": projects}))
     }
 
     fn began(&self, thread: i64) -> Result<Option<String>> {
         let text: Option<String> = self.store.db()?.query_row(
-            "SELECT (SELECT substr(body,1,240) FROM messages WHERE thread=? AND role='user'
+            "SELECT (SELECT substr(body,1,240) FROM current_messages WHERE thread=? AND role='user'
               ORDER BY id LIMIT 1)",
             [thread],
             |r| r.get(0),
@@ -278,6 +305,7 @@ impl Server<'_> {
     pub(super) fn read_thread(&self, args: &Read) -> Result<Value> {
         let id = self.thread(args.thread)?;
         let thread = self.store.thread_by_id(id)?;
+        let links = self.store.identities().unwrap_or_default();
         let longest = args.longest.unwrap_or(4_000).clamp(100, 60_000);
         let messages = self.store.messages_before(id, args.before)?;
         let rows: Vec<Value> = messages
@@ -293,6 +321,7 @@ impl Server<'_> {
         Ok(json!({
             "thread": id, "title": thread.title, "status": thread.status,
             "project": self.names()?.get(&thread.project), "messages": rows,
+            "project_id": thread.project, "identity": links.entries.get(&Subject::Thread(id)),
             "side_threads": side, "earlier": messages.first().map(|m| m.id),
         }))
     }
@@ -302,6 +331,16 @@ impl Server<'_> {
     pub(super) fn update_threads(&self, edits: Edits) -> Result<Value> {
         let count = edits.changes.len();
         check((1..=MAX_CHANGES).contains(&count), "Give 1 to 200 changes")?;
+        for edit in &edits.changes {
+            check(
+                !edit.detach || edit.project.is_none(),
+                "Choose detach or a project",
+            )?;
+            check(
+                edit.title.is_none() || edit.title_from.is_none(),
+                "Choose title or title_from",
+            )?;
+        }
         let groups = self.store.groups()?;
         let mut plan = Vec::new();
         let mut rows = Vec::new();
@@ -314,8 +353,16 @@ impl Server<'_> {
             let labels = title != thread.title || group != before;
             let one =
                 thread.status != "running" && !group.is_empty() && title.chars().count() <= 80;
-            if labels && one && edit.project.is_none_or(|p| p == thread.project) {
+            if labels
+                && one
+                && !edit.detach
+                && edit.project.is_none()
+                && edit.title_from.is_none()
+                && edit.icon.is_none()
+            {
                 plan.push(Proposal {
+                    placement: None,
+                    context: crate::organize::Context::default(),
                     id,
                     project: thread.project,
                     before: thread.title.clone(),
@@ -325,7 +372,7 @@ impl Server<'_> {
                 });
                 rows.push(self.place(&thread, &edit, (None, None))?);
             } else {
-                let title = edit.title.as_deref().filter(|t| *t != thread.title);
+                let title = edit.title.as_deref();
                 let group = edit.group.as_deref();
                 rows.push(self.place(&thread, &edit, (title, group))?);
             }
@@ -334,6 +381,7 @@ impl Server<'_> {
         if undo {
             self.store.organize_apply(&plan)?;
         }
+        self.store.refresh_identities()?;
         Ok(json!({"changed": rows, "titles_and_groups_can_be_undone": undo}))
     }
 
@@ -345,11 +393,15 @@ impl Server<'_> {
     ) -> Result<Value> {
         let id = thread.id;
         let mut out = json!({"thread": id});
-        if let Some(title) = title {
-            self.store.rename_thread(id, title)?;
-        }
-        if let Some(project) = edit.project.filter(|p| *p != thread.project) {
-            let moved = self.store.move_thread(id, project)?;
+        let change = Change {
+            name: title,
+            from: edit.title_from.as_deref(),
+            icon: edit.icon.as_deref(),
+        };
+        let linked = edit.title_from.is_some() || edit.icon.is_some();
+        let details = if edit.detach || edit.project.is_some() {
+            let change = (linked || title.is_some()).then_some(&change);
+            let (moved, details) = self.store.place_thread(id, edit.project, change)?;
             let when = match moved {
                 Moved::Now => "now",
                 Moved::WhenDone => "when its agent finishes this turn",
@@ -357,12 +409,23 @@ impl Server<'_> {
             if let Some(map) = out.as_object_mut() {
                 map.insert("moves".into(), json!(when));
             }
+            details
+        } else if linked || title == Some(&thread.title) {
+            Some(self.store.set_identity(Subject::Thread(id), &change)?)
+        } else {
+            if let Some(title) = title {
+                self.store.rename_thread(id, title)?;
+            }
+            None
+        };
+        if let (Some(map), Some(details)) = (out.as_object_mut(), details) {
+            map.insert("identity".into(), json!(details));
         }
         if let Some(group) = group {
             let group = Some(group.trim()).filter(|g| !g.is_empty());
             self.store.group_thread(id, group)?;
         }
-        self.model(thread, edit)?;
+        self.model(&self.store.thread_by_id(id)?, edit)?;
         self.marks(id, edit)?;
         Ok(out)
     }
@@ -386,8 +449,26 @@ impl Server<'_> {
             } else {
                 kept(&edit.effort, &thread.effort)
             };
-            self.store
-                .configure_model(target, provider, model.as_deref(), effort.as_deref())?;
+            if thread.status == "failed" && provider != thread.provider {
+                self.free()?;
+                let turn = self.store.refused_switch(thread, provider)?;
+                self.store.fall_back_after(
+                    (target, &thread.provider),
+                    (provider, model.as_deref(), effort.as_deref()),
+                    &format!(
+                        "Continued here with {provider} after {} failed.",
+                        thread.provider
+                    ),
+                    Some(&turn),
+                )?;
+            } else {
+                self.store.configure_model(
+                    target,
+                    provider,
+                    model.as_deref(),
+                    effort.as_deref(),
+                )?;
+            }
         }
         if let Some(fast) = edit.fast {
             self.store.set_speed(target, provider, fast)?;

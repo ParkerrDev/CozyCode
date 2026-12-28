@@ -34,6 +34,10 @@ impl Studio {
     }
 
     pub fn show(&mut self, panel: Panel, tx: &mut Tx) {
+        self.show_from(panel, crate::projects::Source::Clone, tx);
+    }
+
+    pub fn show_from(&mut self, panel: Panel, source: crate::projects::Source, tx: &mut Tx) {
         if self.form_open() || self.belongs_there(panel, tx) {
             return;
         }
@@ -56,7 +60,7 @@ impl Studio {
         }
         self.close_menus();
         self.accounts.reset();
-        self.source = crate::projects::Source::Local;
+        self.source = source;
         self.remote_url.clear();
         self.field.clear();
         self.name.clear();
@@ -98,6 +102,10 @@ impl Studio {
         }
         if panel == Panel::Fallback {
             self.load_scores();
+            if self.selector.available.is_empty() {
+                self.read_catalog();
+            }
+            self.ensure_native_models();
         }
         if panel == Panel::Presets {
             self.open_presets();
@@ -120,6 +128,10 @@ impl Studio {
             Panel::Help => "palette-filter",
             Panel::Presets => "preset-track",
             Panel::AddProfile => "name",
+            Panel::NewThread => {
+                self.repos.reset_choice();
+                "project-search"
+            }
             Panel::Project => self.project_focus(),
             Panel::Tasks => "tasks-find",
             Panel::Talk => "talk-field",
@@ -207,6 +219,9 @@ impl Studio {
         {
             self.note = Some(format!("Could not save setup. {error}"));
         }
+        if self.panel == Some(Panel::Changes) {
+            self.clear_card_review();
+        }
         self.panel = if matches!(
             self.panel,
             Some(Panel::Quit | Panel::Discard | Panel::Update | Panel::Fresh)
@@ -249,7 +264,7 @@ impl Studio {
             Some(Panel::Changes) => self.write(Change::Worktree(
                 self.active.target.project,
                 value,
-                self.folder().map(str::to_owned),
+                self.review_folder().map(str::to_owned),
             )),
             Some(Panel::Project) => self.submit_project(&value),
             Some(Panel::Folder) => self.write(Change::Folder(self.active.target.project, value)),
@@ -263,7 +278,10 @@ impl Studio {
         }
     }
 
-    fn send(&mut self) {
+    pub fn send(&mut self) {
+        if self.send_aside() {
+            return;
+        }
         let mut prompt = match self.active.composed() {
             Ok(prompt) => prompt,
             Err(e) => {
@@ -336,10 +354,11 @@ impl Studio {
             Panel::Providers => ("Providers", self.providers()),
             Panel::AddProfile => (self.profile_title(), self.provider_form()),
             Panel::Folder => ("Project folders", self.form(panel)),
+            Panel::NewThread => ("Choose a project", self.thread_chooser()),
             Panel::Project => ("New project", self.project_form()),
             Panel::Models => return self.scores_panel(frame),
             Panel::Help => return self.palette_view(),
-            Panel::Quit => ("Close BooCode?", self.quit_view()),
+            Panel::Quit => ("Close CozyCode?", self.quit_view()),
             Panel::Update => ("Update ready to install", self.update_question()),
             Panel::Discard => ("Close without saving?", self.quit_view()),
             Panel::Fresh => ("Factory reset?", self.fresh_view()),
@@ -600,7 +619,7 @@ impl Studio {
         {
             match worker.review(
                 self.active.target.project,
-                self.folder().map(str::to_owned),
+                self.review_folder().map(str::to_owned),
                 self.options.now.hide_whitespace,
             ) {
                 Ok(()) => self.pending.review = Some(self.active.target.project),
@@ -676,7 +695,7 @@ impl Studio {
             )
             .child(self.patch())
             .child(
-                text(self.working_folder().map_or_else(||"Choose a working folder in Project folders to open a terminal or create a worktree.".into(),
+                text(self.review_folder().or_else(||self.working_folder()).map_or_else(||"Choose a working folder in Project folders to open a terminal or create a worktree.".into(),
                 |path|format!("Create a worktree from HEAD in {path}")))
                     .color(c.muted)
                     .font(LABEL)
@@ -693,9 +712,9 @@ impl Studio {
 
     fn quit_view(&self) -> El {
         let warning = if self.panel == Some(Panel::Discard) {
-            "Your drafts and layout could not be saved. Closing now loses the latest changes and stops agents in this window."
+            "Your drafts and layout could not be saved. Closing now loses the latest changes. Active agents keep working."
         } else {
-            "Closing stops agents in this window and discards open form edits. Prompt drafts are saved locally."
+            "Active agents keep working and reconnect when you reopen CozyCode. Drafts are saved. Open form edits are discarded."
         };
         let c = self.data.colors;
         col()

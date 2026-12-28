@@ -36,7 +36,7 @@ def fixture(program, root, mode):
 
 
 def view(args, focus, provider):
-    rows = decode(next(args[3].glob('*.ktb')).read_bytes()).rows
+    rows = decode(next(args[3].glob('*.desktop.1.ktb')).read_bytes()).rows
     assert rows[0][5] == focus, ('focus', rows[0][5])
     raw = bytes.fromhex(rows[0][-1].split('~')[0])
     panes = [(p,t,b,s,name[:n]) for p,t,b,n,s,name in struct.iter_unpack('<QQQII48s',raw[16:])]

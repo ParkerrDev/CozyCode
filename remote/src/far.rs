@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use omarchycode::{
     DeliveryTarget, Store,
     away::{FILES, Line, Look, MOST, Origin},
+    mentions,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
@@ -80,6 +81,8 @@ pub enum Heard<'a> {
     /// known, and is empty until then.
     Began(&'a str),
     Text(&'a str),
+    /// What is written next is another message.
+    NextMessage,
     /// Which tool call this is, its name, and whether it is done.
     Tool(u32, &'a str, bool),
     Ask(Option<&'a Review>),
@@ -185,7 +188,7 @@ fn refused(path: &str, status: StatusCode) -> Miss {
         StatusCode::UNAUTHORIZED => {
             "It does not let this computer use its threads. Allow it there in Settings, Access, or pair again."
         }
-        StatusCode::FORBIDDEN => "It only allows syncing. Open BooCode there to change that.",
+        StatusCode::FORBIDDEN => "It only allows syncing. Open CozyCode there to change that.",
         StatusCode::CONFLICT if path.starts_with("v1/run") => {
             "The thread is busy or changed there. Look at it again before you send."
         }
@@ -230,6 +233,18 @@ impl Far {
         let all: Workspace = self.get("v1/workspace")?;
         ensure!(all.control, refused("v1/workspace", StatusCode::FORBIDDEN));
         Ok(all)
+    }
+
+    /// Read only the limits published by this computer. Older gateways
+    /// already include them in the daily usage response.
+    /// # Errors
+    /// Fails when the computer is unreachable or declines access.
+    pub fn limits(&self) -> Result<Vec<crate::Limits>> {
+        #[derive(Deserialize)]
+        struct Reading {
+            limits: Vec<crate::Limits>,
+        }
+        Ok(self.get::<Reading>("v1/usage/day")?.limits)
     }
 
     /// Projects and providers there.
@@ -407,10 +422,12 @@ impl Far {
     ) -> Result<()> {
         let start = Instant::now();
         let mut answers: Option<Instant> = None;
+        // A file gets another reference on the other side, but keeps its name.
+        let asked = mentions::plain(&errand.prompt);
         while start.elapsed() < DOUBT {
             if let Ok(now) = self.page(thread, 0) {
                 let mut newer = now.messages.iter().filter(|m| m.id > after);
-                if newer.any(|m| m.role == "user" && m.body == errand.prompt) {
+                if newer.any(|m| m.role == "user" && mentions::plain(&m.body) == asked) {
                     return Ok(());
                 }
                 if answers.get_or_insert_with(Instant::now).elapsed() > MISSING {
@@ -530,20 +547,29 @@ impl Told {
             self.turn = Some(turn.clone());
         }
         let Some(now) = &page.activity else { return };
-        let new = words.next(&now.preview);
+        let (another, new) = words.next(&now.preview, now.clipped, now.tools > self.tools);
+        if another {
+            // The calls it made in between come before its words.
+            self.calls(now, hear);
+            hear(Heard::NextMessage);
+        }
         if !new.is_empty() {
             hear(Heard::Text(&new));
         }
+        self.calls(now, hear);
+        let ticket = now.review.as_ref().map(|r| r.ticket.clone());
+        if ticket != self.ticket {
+            hear(Heard::Ask(now.review.as_ref()));
+            self.ticket = ticket;
+        }
+    }
+
+    fn calls(&mut self, now: &crate::live::Activity, hear: &mut impl FnMut(Heard<'_>)) {
         if now.tools > self.tools || now.completed > self.completed {
             let done = now.completed >= now.tools;
             hear(Heard::Tool(now.tools, &now.last_tool, done));
             self.tools = now.tools;
             self.completed = now.completed;
-        }
-        let ticket = now.review.as_ref().map(|r| r.ticket.clone());
-        if ticket != self.ticket {
-            hear(Heard::Ask(now.review.as_ref()));
-            self.ticket = ticket;
         }
     }
 }

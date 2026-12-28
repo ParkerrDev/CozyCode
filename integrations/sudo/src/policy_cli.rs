@@ -1,4 +1,4 @@
-//! `boocode sudo policy`: looking at and changing what the agent may run.
+//! `cozycode sudo policy`: looking at and changing what the agent may run.
 //!
 //! Everything that makes the agent's reach wider is gated on a person being at
 //! a terminal; everything that narrows it is not, because nothing is gained by
@@ -43,13 +43,13 @@ pub enum Error {
     Person(#[from] person::Error),
 }
 
-/// `boocode sudo policy ...`. `present` is whether a person is at a terminal, as
+/// `cozycode sudo policy ...`. `present` is whether a person is at a terminal, as
 /// [`person::at_a_terminal`] says.
 ///
 /// # Errors
 ///
 /// Fails when no password is saved, when the words are not ones
-/// `boocode sudo policy` knows, when a change that weakens the protections is asked for and
+/// `cozycode sudo policy` knows, when a change that weakens the protections is asked for and
 /// no person is at a terminal, when an interpreter is added to the programs,
 /// and when the configuration cannot be written.
 pub fn run(args: &[String], present: bool, out: &mut impl Say) -> Result<(), Error> {
@@ -75,7 +75,7 @@ fn mode(cfg: &mut Config, args: &[String], present: bool, out: &mut impl Say) ->
         Some("strict") => Mode::Strict,
         _ => {
             return Err(Error::Usage(
-                "usage: boocode sudo policy mode <permissive|guarded|strict>",
+                "usage: cozycode sudo policy mode <permissive|guarded|strict>",
             ))
         }
     };
@@ -97,7 +97,7 @@ fn confirm(
     let on = match args.get(1).map(String::as_str) {
         Some("on") => true,
         Some("off") => false,
-        _ => return Err(Error::Usage("usage: boocode sudo policy confirm <on|off>")),
+        _ => return Err(Error::Usage("usage: cozycode sudo policy confirm <on|off>")),
     };
     if !on && cfg.policy.confirm_each_call {
         person::require_human("confirm off", present)?;
@@ -117,7 +117,7 @@ fn confirm(
 
 /// The programs the password may be typed into, beyond the built-in ones.
 ///
-/// Adding a program here decides what BooCode will type the password into. An
+/// Adding a program here decides what CozyCode will type the password into. An
 /// agent that could add `sh` would hand itself the credential, so this is the
 /// most sensitive switch there is.
 fn program(
@@ -206,7 +206,7 @@ mod tests {
         words.iter().map(|w| (*w).to_string()).collect()
     }
 
-    /// What `boocode sudo policy <words>` said and whether it went through.
+    /// What `cozycode sudo policy <words>` said and whether it went through.
     fn policy(words: &[&str], present: bool) -> (Result<(), Error>, String) {
         let mut said = Report::new();
         let result = run(&args(words), present, &mut said);
@@ -219,7 +219,7 @@ mod tests {
             let (result, _) = policy(&["show"], true);
             assert_eq!(
                 result.unwrap_err().to_string(),
-                "BooCode has no saved sudo password yet. Run: boocode sudo setup"
+                "CozyCode has no saved sudo password yet. Run: cozycode sudo setup"
             );
         });
     }
@@ -246,9 +246,9 @@ mod tests {
             let (result, _) = policy(&["mode", "permissive"], false);
             assert_eq!(
                 result.unwrap_err().to_string(),
-                "mode permissive weakens BooCode's protections, so it has to be run by a person \
+                "mode permissive weakens CozyCode's protections, so it has to be run by a person \
                  at a terminal. There is no controlling terminal here.\n\nIf you meant to do \
-                 this, run it yourself in your shell:\n  boocode sudo policy mode permissive"
+                 this, run it yourself in your shell:\n  cozycode sudo policy mode permissive"
             );
             assert_eq!(Config::load().unwrap().policy.mode, Mode::Guarded);
             let log = std::fs::read_to_string(config::audit_file()).unwrap();
@@ -292,7 +292,7 @@ mod tests {
                     .0
                     .unwrap_err()
                     .to_string(),
-                "usage: boocode sudo policy confirm <on|off>"
+                "usage: cozycode sudo policy confirm <on|off>"
             );
         });
     }
@@ -372,7 +372,7 @@ mod tests {
                     .0
                     .unwrap_err()
                     .to_string(),
-                "usage: boocode sudo policy mode <permissive|guarded|strict>"
+                "usage: cozycode sudo policy mode <permissive|guarded|strict>"
             );
         });
     }

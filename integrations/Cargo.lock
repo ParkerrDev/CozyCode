@@ -115,7 +115,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "boocode-sudo"
+name = "cozycode-sudo"
 version = "0.3.0"
 dependencies = [
  "argon2",
@@ -386,10 +386,9 @@ name = "keep"
 version = "0.1.0"
 dependencies = [
  "aes",
- "anyhow",
  "argon2",
  "base64",
- "boocode-sudo",
+ "cozycode-sudo",
  "cbc",
  "csv-core",
  "flate2",

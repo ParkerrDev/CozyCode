@@ -35,7 +35,7 @@ pub(super) fn dot(color: Color) -> El {
 
 pub(super) fn sharing_line(on: bool) -> &'static str {
     if on {
-        "Phones can connect."
+        "Phone access is on."
     } else {
         "Phone access is off."
     }

@@ -95,7 +95,10 @@ impl Studio {
         let state = &self.accounts.statistics;
         let metrics = Metric::ALL.map(|m| (m, m.label()));
         let (label, refresh) = if state.metric == Metric::Limits {
-            ("Refresh limits", Action::Refresh)
+            (
+                "Refresh limits",
+                Action::Limits(crate::limits::Input::Refresh),
+            )
         } else {
             ("Refresh usage", act(Input::Refresh))
         };
@@ -346,7 +349,7 @@ impl Studio {
         let c = self.data.colors;
         let t = s.tokens();
         // T3 prices cache savings from its own model price list. Providers
-        // report no such figure and P3 Code keeps no prices, so it says so.
+        // report no such figure and CozyCode keeps no prices, so it says so.
         let figures = [
             ("Processed tokens", Some(tokens(t.processed()))),
             ("Cached input", Some(tokens(t.cached))),
@@ -355,7 +358,7 @@ impl Studio {
             ("Cache savings", None),
         ];
         let unknown =
-            "No provider reports what its cache saved, and BooCode does not estimate prices";
+            "No provider reports what its cache saved, and CozyCode does not estimate prices";
         let mut grid = if narrow {
             col().gap(12.)
         } else {
@@ -432,7 +435,7 @@ fn first_requests(c: Colors, s: &Statistics) -> Option<El> {
         .iter()
         .map(|f| {
             let launch = if f.lean {
-                "BooCode's lean launch"
+                "CozyCode's lean launch"
             } else {
                 "the harness's own launch"
             };

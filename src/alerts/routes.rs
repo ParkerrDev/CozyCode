@@ -186,7 +186,8 @@ fn provenance(line: &str) -> Option<(&str, &str)> {
     let (commit, body) = line.split_once('\0')?;
     let (action, subject) = body.split_once('\0')?;
     let (tag, message) = action
-        .strip_prefix("p3code/")
+        .strip_prefix("cozycode/")
+        .or_else(|| action.strip_prefix("p3code/"))
         .or_else(|| action.strip_prefix("tasto/"))
         .or_else(|| action.strip_prefix("pbraincode/"))?
         .split_once(": ")?;
@@ -198,7 +199,7 @@ fn provenance(line: &str) -> Option<(&str, &str)> {
 fn reflog_ownership_survives_the_rename() {
     let commit = "a".repeat(40);
     let tag = "b".repeat(32);
-    for prefix in ["p3code", "tasto", "pbraincode"] {
+    for prefix in ["cozycode", "p3code", "tasto", "pbraincode"] {
         let line = format!("{commit}\0{prefix}/{tag}: change\0change");
         assert_eq!(provenance(&line), Some((commit.as_str(), tag.as_str())));
     }

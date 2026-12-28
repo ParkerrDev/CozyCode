@@ -546,7 +546,7 @@ fn render(outcome: &pty::Outcome, elapsed: Duration) -> String {
 fn warnings(outcome: &pty::Outcome) -> String {
     let mut report = String::new();
     if outcome.timed_out {
-        report.push_str("TIMED OUT: the command was killed. It may have been waiting for input BooCode could not answer.\n");
+        report.push_str("TIMED OUT: the command was killed. It may have been waiting for input CozyCode could not answer.\n");
     }
     if let Some(sig) = &outcome.signal {
         util::append(&mut report, format_args!("terminated by signal {sig}\n"));
@@ -556,9 +556,9 @@ fn warnings(outcome: &pty::Outcome) -> String {
             &mut report,
             format_args!(
                 "PASSWORD WITHHELD: something asked for a password, but the program waiting for it \
-                 was {} (not on the list of programs BooCode will authenticate to). The credential \
+                 was {} (not on the list of programs CozyCode will authenticate to). The credential \
                  was not supplied. If this is a legitimate tool, the user can allow it with: \
-                 boocode sudo policy program --add <name>\n",
+                 cozycode sudo policy program --add <name>\n",
                 outcome.withheld_from.join(", ")
             ),
         );
@@ -577,7 +577,7 @@ fn warnings(outcome: &pty::Outcome) -> String {
         report.push_str(
             "AUTHENTICATION FAILED: the stored password was rejected. Do not retry: most \
              systems lock the account after a few attempts. Tell the user to run \
-             `boocode sudo setup` again.\n",
+             `cozycode sudo setup` again.\n",
         );
     }
     if outcome.truncated {
@@ -588,7 +588,7 @@ fn warnings(outcome: &pty::Outcome) -> String {
 
 fn status() -> Result<String, Error> {
     let cfg = Config::load()?;
-    let present = store::load(&cfg.backend, &cfg.account).is_ok_and(|s| s.is_some());
+    let present = store::load(&cfg.backend, &cfg.account)?.is_some();
 
     Ok(format!(
         "credential stored: {}\nkeystore: {}\npolicy mode: {:?}\nreason required: {}\n\
@@ -597,7 +597,7 @@ fn status() -> Result<String, Error> {
         if present {
             "yes"
         } else {
-            "NO, so the user must run `boocode sudo setup`"
+            "not found. Check that the keyring is unlocked before setting up sudo again."
         },
         cfg.backend.as_str(),
         cfg.policy.mode,
@@ -641,7 +641,7 @@ fn revoke(args: &Value) -> Result<String, Error> {
     Ok(format!(
         "Credential destroyed ({}).\n\nTell the user, in your next message, that they should \
          now change the password itself (deleting our copy does not undo the exposure) and \
-         then run `boocode sudo setup` to store the new one.",
+         then run `cozycode sudo setup` to store the new one.",
         notes.join("; ")
     ))
 }
@@ -888,17 +888,17 @@ mod tests {
         assert_eq!(
             render(&result, Duration::from_secs(120)),
             "exit_code: 137  (120.0s, password supplied 2x)\n\
-             TIMED OUT: the command was killed. It may have been waiting for input BooCode \
+             TIMED OUT: the command was killed. It may have been waiting for input CozyCode \
              could not answer.\n\
              terminated by signal SIGKILL\n\
              PASSWORD WITHHELD: something asked for a password, but the program waiting for \
-             it was sh, python3 (not on the list of programs BooCode will authenticate to). \
+             it was sh, python3 (not on the list of programs CozyCode will authenticate to). \
              The credential was not supplied. If this is a legitimate tool, the user can allow \
-             it with: boocode sudo policy program --add <name>\n\
+             it with: cozycode sudo policy program --add <name>\n\
              NOTE: 3 occurrence(s) of the password were removed from this output. The command \
              printed it back. That is worth investigating.\n\
              AUTHENTICATION FAILED: the stored password was rejected. Do not retry: most \
-             systems lock the account after a few attempts. Tell the user to run `boocode sudo \
+             systems lock the account after a few attempts. Tell the user to run `cozycode sudo \
              setup` again.\n\
              Output was truncated at the configured limit.\n\
              \n--- output (stdout and stderr, combined) ---\nSorry, try again.\n"

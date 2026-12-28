@@ -16,7 +16,7 @@ fn an_extension_runs_only_when_it_is_on() -> anyhow::Result<()> {
         &store,
         "shout",
         r#"{"name":"Shout","before-send":"tr a-z A-Z","tell":"Be loud",
-         "on":{"app-started":"printf %s \"$BOOCODE_EVENT $SETTING_WORD\" > heard"},
+         "on":{"app-started":"printf %s \"$COZYCODE_EVENT $SETTING_WORD\" > heard"},
          "settings":[{"key":"word","title":"Word","start":"hey"}],
          "routines":[{"title":"Beat","when":"every minute","run":"true"}],
          "servers":{"loud":{"command":"x","env":{"A":"$word","B":"$none"}}}}"#,
@@ -127,7 +127,7 @@ fn a_panel_is_text_or_rows() -> Result<()> {
 /// What the skill shows agents is what the app reads.
 #[test]
 fn the_skill_teaches_the_real_format() -> Result<()> {
-    let skill = include_str!("../../integrations/boocode/skill/boocode-extensions/SKILL.md");
+    let skill = include_str!("../../integrations/cozycode/skill/cozycode-extensions/SKILL.md");
     let mut examples = skill
         .split("```json\n")
         .skip(1)
@@ -142,10 +142,57 @@ fn the_skill_teaches_the_real_format() -> Result<()> {
         View::read(examples.next().unwrap_or_default())?.rows.len(),
         8
     );
-    let make = include_str!("../../integrations/boocode/skill/boocode-make/SKILL.md");
+    let make = include_str!("../../integrations/cozycode/skill/cozycode-make/SKILL.md");
     let part = make.split("```json\n").nth(1);
     let server = part.and_then(|p| p.split("```").next()).unwrap_or_default();
     std::fs::write(folder.path().join(FILE), server)?;
     assert_eq!(Manifest::read(folder.path())?.servers.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn missing_scripts_are_reported_and_restored_without_disabling_sibling_servers() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let store = Store::at(home.path())?;
+    let script = home.path().join("server.py");
+    std::fs::write(&script, "")?;
+    let manifest = serde_json::json!({"name":"Two servers","servers":{
+        "local":{"command":"uv","args":["run",script]},
+        "other":{"command":"python3","args":["-m","module"]}
+    }});
+    write(&store, "two", &manifest.to_string())?;
+    store.set_extension("two", true)?;
+    std::fs::remove_file(&script)?;
+    let ext = store.extension("two")?;
+    assert!(ext.active && ext.problem.is_some_and(|why| why.contains("server.py")));
+    assert_eq!(store.extension_servers(&store.db()?)?.len(), 1);
+    assert!(store.extension_server("two", "local").is_err());
+    std::fs::write(&script, "")?;
+    assert!(store.extension("two")?.problem.is_none());
+    assert_eq!(store.extension_servers(&store.db()?)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn missing_server_reports_the_path_and_recovers_without_losing_siblings() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let script = dir.path().join("server.py");
+    std::fs::write(&script, "")?;
+    let data = serde_json::json!({"name":"Example","servers":{
+        "lost":{"command":"uv","args":["run",script]},
+        "working":{"command":"python3","args":["-m","example"]}
+    }});
+    write(&store, "example", &data.to_string())?;
+    store.set_extension("example", true)?;
+    std::fs::remove_file(&script)?;
+    let found = store.extension("example")?;
+    assert!(found.problem.is_some_and(|m| m.contains("server.py")));
+    assert!(found.active && found.manifest.servers.contains_key("working"));
+    assert!(!found.manifest.servers.contains_key("lost"));
+    std::fs::write(&script, "")?;
+    let found = store.extension("example")?;
+    assert!(found.problem.is_none());
+    assert_eq!(found.manifest.servers.len(), 2);
     Ok(())
 }

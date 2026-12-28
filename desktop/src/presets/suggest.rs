@@ -4,8 +4,8 @@
 use super::{Preset, stop_for};
 use crate::{Studio, picker::Choice};
 use omarchycode::{
-    AccountStatus, Provider, Standing,
-    fallback::Window,
+    Provider, Standing,
+    fallback::{Block, Window},
     ladder::{Pick, Rung, Strategy, billing, ladder},
 };
 use rune::Tx;
@@ -28,12 +28,10 @@ impl Studio {
     pub(crate) fn suggested_account(&self, name: &str) -> Option<&Provider> {
         let providers = &self.data.overview.providers;
         let account = providers.iter().take(64).find(|a| a.name == name)?;
-        let out = matches!(account.usage_status.as_str(), "Offline" | "Not connected")
-            || matches!(
-                self.accounts.known.get(name),
-                Some(Ok(AccountStatus::SignedOut))
-            );
-        (self.can_pick(name) && !out && !self.spent_for(name, "")).then_some(account)
+        let profile = self.data.profiles.iter().find(|p| p.name == name)?;
+        let blocked = self.standing(profile).block(crate::limits::now());
+        let reachable = self.can_pick(name) || self.can_transfer_to(name);
+        (reachable && matches!(blocked, None | Some(Block::Unchecked))).then_some(account)
     }
 
     /// The limits of an account that count for a model, still running.
@@ -59,6 +57,7 @@ impl Studio {
 
     fn rungs_of(&self, account: &str, command: &str, pool: &str) -> Vec<Rung> {
         let scores = &self.selector.scores;
+        let rate = self.account_rate(account);
         let mut rungs = Vec::new();
         for model in self.lineup(account).iter().take(256) {
             if self.folded(model) {
@@ -70,6 +69,7 @@ impl Studio {
                 pool: pool.to_owned(),
                 standing,
                 billing: billing(command, &model.id),
+                rate,
                 windows: windows.clone(),
             };
             let before = rungs.len();
@@ -105,7 +105,9 @@ impl Studio {
         } else {
             vec![]
         };
-        if measured.len() >= super::FEWEST {
+        // A single dominant choice still wins. Replacing it with defaults
+        // would lose its effort, account and subsidy precisely when they matter.
+        if !measured.is_empty() {
             return measured;
         }
         self.plain_presets()
@@ -119,6 +121,7 @@ impl Studio {
             self.prefs.strategy = strategy;
         }
         if before != (self.prefs.automatic, self.prefs.strategy) {
+            self.auto.invalidate();
             self.presets.suggested = self.suggested_presets();
             self.change_interface();
         }
@@ -128,6 +131,9 @@ impl Studio {
     /// soon as they are here.
     pub(crate) fn refresh_order(&mut self, tx: &mut Tx) {
         self.read_scores(true);
+        self.request_plans(None);
+        self.selector.failed.clear();
+        self.read_catalog();
         self.accounts.next_usage = None;
         self.refresh_limits(tx);
         self.refresh_presets();
@@ -135,18 +141,61 @@ impl Studio {
 
     /// Whether what the order is worked out from is being read.
     pub(crate) fn ordering(&self) -> bool {
-        self.selector.scores.loading() || self.accounts.usage_pending
+        self.selector.scores.loading()
+            || self.accounts.usage_pending
+            || self.selector.plans.busy()
+            || self.selector.loading()
+    }
+
+    pub(crate) fn task_price(
+        &self,
+        provider: &str,
+        model: &str,
+        cost: Option<f64>,
+    ) -> Option<String> {
+        use omarchycode::ladder::Billing;
+        let profile = self.data.profiles.iter().find(|v| v.name == provider)?;
+        let rate = self.account_rate(provider);
+        let base = rate.billing(billing(&profile.command, model));
+        let money = |usd: f64| {
+            if usd > 0. && usd < 0.01 {
+                "<$0.01".to_owned()
+            } else {
+                format!("${usd:.2}")
+            }
+        };
+        match base {
+            Billing::Free => Some("Free model".into()),
+            Billing::Local => Some("Local".into()),
+            Billing::Metered => Some(format!("{} API estimate", money(cost?))),
+            Billing::Included => {
+                if let Some(net) = rate.allocated(base, cost) {
+                    Some(format!("{} est. per task", money(net)))
+                } else if let Some(cents) =
+                    self.current_plan(provider).and_then(|v| v.monthly_cents)
+                {
+                    Some(format!("{} net per month", money(f64::from(cents) / 100.)))
+                } else {
+                    Some(format!("{} API equivalent", money(cost?)))
+                }
+            }
+        }
     }
 
     /// Why a stop is where it is: index, cost and the limit that is nearest.
     pub(crate) fn stop_facts(&self, p: &Preset) -> Vec<String> {
-        let mut facts = Vec::new();
-        if let Some(s) = self.stop_standing(p) {
+        let mut facts = vec![self.account_label(&p.provider)];
+        if let Some(tier) = self.plan_tier(&p.provider) {
+            facts.push(tier.to_owned());
+        }
+        let standing = self.stop_standing(p);
+        if let Some(s) = &standing {
             let about = if s.from.is_some() { "about " } else { "" };
             facts.push(format!("Index {about}{:.1}", s.intelligence));
-            if let Some(cost) = s.cost {
-                facts.push(format!("${cost:.2} a task"));
-            }
+        }
+        let price = standing.and_then(|s| s.cost);
+        if let Some(price) = self.task_price(&p.provider, self.parts(p).0, price) {
+            facts.push(price);
         }
         let now = crate::limits::now();
         let windows = self.windows_for(&p.provider, self.parts(p).0);

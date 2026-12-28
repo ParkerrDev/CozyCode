@@ -6,6 +6,7 @@ Use Rune 6310d14246e7dc3955f74990ef5604388c18e086 with its svg feature.
 The controls probe reads the same size prefix followed by an SVG body.
 It writes rune_text::OwnedIcon::from_parts("control", 24.0, body).coverage(side).
 """
+import json
 from pathlib import Path
 import re
 from struct import iter_unpack, pack
@@ -20,13 +21,18 @@ SIZES = (13, 14, 16, 17, 18, 24, 30, 60, 120)
 SIDES = (12, 13, 14, 15, 16, 17, 18, 19, 24, 26, 28, 30, 32, 34, 36, 38, 48, 60, 96)
 
 
-def controls(probe):
-    result = bytearray()
-    source = (HERE.parents[1] / "desktop/src/controls.rs").read_text()
-    paths = re.findall(r'^    \w+, "[^"]+", "([^"]+)";', source, re.M)
+def control_paths():
+    # Same bank and order as the Rune masks, from desktop/src/controls.rs
+    # at 1518f07d. The current desktop has a different set of controls.
+    paths = json.loads((HERE / "reference/controls.json").read_text())
     if len(paths) != 63:
         raise ValueError("unexpected number of controls")
-    for path in paths:
+    return paths
+
+
+def controls(probe):
+    result = bytearray()
+    for path in control_paths().values():
         body = (f'<path d="{path}" fill="none" stroke="currentColor" stroke-width="1.65" '
                 'stroke-linecap="round" stroke-linejoin="round"/>')
         for side in SIDES:

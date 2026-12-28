@@ -46,7 +46,30 @@ pub(super) fn inspect(db: &Connection, version: i64) -> Result<bool> {
     let mut complete = true;
     for _ in 0..=OBJECTS.len() {
         let Some(row) = rows.next()? else {
-            return Ok(complete && seen.iter().all(|&present| present));
+            if !complete || seen.iter().all(|&present| present) {
+                return Ok(complete);
+            }
+            // An older worker rejects unknown declarations when committing its
+            // reply. Only accept the exact previous layout on a connection
+            // with the read-only compatibility views.
+            return Ok(version == SCHEMA_VERSION
+                && OBJECTS.iter().zip(seen).all(|(&(name, _), present)| {
+                    present
+                        != matches!(
+                            name,
+                            "prompt_versions"
+                                | "siblings"
+                                | "parked_messages"
+                                | "parked_branch"
+                                | "current_messages"
+                        )
+                })
+                && db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM temp.sqlite_schema
+                    WHERE name='current_messages' AND type='view')",
+                    [],
+                    |r| r.get(0),
+                )?);
         };
         let name = row.get_ref(0)?.as_str().map_err(|_| Error::Incompatible)?;
         let sql = row.get_ref(1)?.as_str().map_err(|_| Error::Incompatible)?;

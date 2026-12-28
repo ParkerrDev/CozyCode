@@ -77,7 +77,7 @@ refused until one finishes.
 
 ## Install
 
-It comes with BooCode: `bin/install` links `~/.local/bin/chatgpt-agent` to it
+It comes with CozyCode: `bin/install` links `~/.local/bin/chatgpt-agent` to it
 and links the [chatgpt-web-subagent skill](skill/chatgpt-web-subagent/SKILL.md)
 where it is missing. It works through agent-browser with Brave connected.
 

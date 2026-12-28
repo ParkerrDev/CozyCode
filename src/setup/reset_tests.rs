@@ -218,7 +218,7 @@ fn nothing_moves_while_a_window_or_an_agent_is_at_work() -> Result<()> {
     let (_dir, app) = lived_in()?;
     let store = Store::at(&app)?;
     let window = Session::reserve(&store, Client::Desktop)?;
-    assert!(why(put_aside(&app))?.contains("Close BooCode"));
+    assert!(why(put_aside(&app))?.contains("Close CozyCode"));
     drop(window);
     let terminal = store.sit(Place::Thread(1))?.context("a free seat")?;
     assert!(why(put_aside(&app))?.contains("open in a terminal"));

@@ -1,24 +1,136 @@
-use rune::{Color, El, Pixels, TextStyle, el, row, text};
-use std::sync::OnceLock;
+use rune::{AnimationControl, Color, El, Image, ImageCache, Pixels, el, row};
+use std::sync::{Arc, OnceLock};
 
-/// The same mark appears in the sidebar and on the phone. The wordmark follows
-/// the active theme and uses the interface font on both platforms.
-pub fn brand(height: f32, name: Option<Color>) -> El {
-    static BOO: OnceLock<Pixels> = OnceLock::new();
+fn porcelain(height: f32) -> El {
+    static CUP: OnceLock<Pixels> = OnceLock::new();
     let pixels =
-        BOO.get_or_init(|| Pixels::from_rgba(192, 192, include_bytes!("boo.rgba").to_vec()));
-    let mark = el().w(height).h(height).pixels(pixels);
-    let Some(color) = name else {
-        return mark.label_static("BooCode");
+        CUP.get_or_init(|| Pixels::from_rgba(192, 192, include_bytes!("icon.rgba").to_vec()));
+    el().w(height).h(height).pixels(pixels)
+}
+
+pub fn cup(height: f32) -> El {
+    porcelain(height).label_static("CozyCode")
+}
+
+// Rune notifies every view using these pixels on decode. Playback runs on
+// the image clock, without polling or rebuilding the conversation.
+fn steam() -> &'static Image {
+    static STEAM: OnceLock<Image> = OnceLock::new();
+    STEAM.get_or_init(|| {
+        ImageCache::new(Arc::new(|| {})).load(include_bytes!("steam.png").as_slice())
+    })
+}
+
+fn vapor(dark: bool, animate: bool) -> El {
+    static STILL: OnceLock<Pixels> = OnceLock::new();
+    let pixels = if animate {
+        steam().pixels()
+    } else {
+        STILL.get_or_init(|| {
+            let control = AnimationControl::new();
+            control.pause();
+            steam().controlled(&control)
+        })
     };
+    let tint = if dark {
+        Color::srgb(0x00ff_f4e8).alpha(0.65)
+    } else {
+        Color::srgb(0x005d_514b).alpha(0.72)
+    };
+    // The coffee is centered at x=107 in icon.svg's 256-unit view box.
+    // The handle sits to its right. Let the mist fade out above the foam.
+    el().key("cup-steam")
+        .w(24.)
+        .h(16.)
+        .pin(Some(0.5), Some(-7.), None, None)
+        .pixels(pixels)
+        .pixels_tint(tint)
+}
+
+/// The desktop sidebar and phone thread list share this header.
+pub fn brand(color: Color, dark: bool, animate: bool) -> El {
+    const HEIGHT: f32 = 30.;
+    static NAME: OnceLock<Pixels> = OnceLock::new();
+    let lettering =
+        NAME.get_or_init(|| Pixels::from_rgba(336, 96, include_bytes!("wordmark.rgba").to_vec()));
     row()
         .center_y()
-        .gap(6.)
-        .label_static("BooCode")
-        .child(mark)
+        .gap(HEIGHT * 0.08)
+        .label_static("CozyCode")
+        .child(porcelain(HEIGHT).child(vapor(dark, animate)))
         .child(
-            text("BooCode")
-                .font(TextStyle::new(height / 2., 600.))
-                .color(color),
+            el().h(HEIGHT * 0.8)
+                .w(HEIGHT * 2.8)
+                .pixels(lettering)
+                .pixels_tint(color),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Color, Cx, El, Env, Runtime, row};
+    use std::cell::Cell;
+
+    #[test]
+    fn only_the_steam_needs_an_image_clock() {
+        fn header(views: &Cell<u32>, cx: &mut Cx<Cell<u32>>) -> El {
+            views.set(views.get().saturating_add(1));
+            row().center().w_full().h_full().child(super::brand(
+                Color::WHITE,
+                true,
+                !cx.is_reduced_motion(),
+            ))
+        }
+
+        let steam = super::steam();
+        assert_eq!(steam.wait(), Ok([72, 48]));
+        assert!(steam.is_animated());
+        assert!(steam.decoded_bytes() < 3 * 1024 * 1024);
+        let mut rt = Runtime::new(Cell::new(0), header, (144., 44.), Env::new(true, 1.));
+        rt.frame(0.);
+        let position = rt.find("cup-steam");
+        assert!(position.is_some());
+        let views = rt.state.get();
+        for _ in 0..20 {
+            assert!(rt.wake_deadline().is_some());
+            rt.frame(0.05);
+        }
+        assert_eq!(rt.state.get(), views);
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.);
+        assert_eq!(rt.find("cup-steam"), position);
+        assert!(rt.wake_deadline().is_none());
+        rt.set_system_reduced_motion(false);
+        rt.frame(0.);
+        assert!(rt.wake_deadline().is_some());
+    }
+
+    #[test]
+    fn standalone_cup_is_still() {
+        let mut rt = Runtime::new((), |(), _| super::cup(48.), (48., 48.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(rt.find("cup-steam").is_none());
+        assert!(rt.wake_deadline().is_none());
+    }
+
+    #[test]
+    fn cup_and_wordmark_have_clear_margins() {
+        for (pixels, width, height) in [
+            (include_bytes!("icon.rgba").as_slice(), 192, 192),
+            (include_bytes!("wordmark.rgba").as_slice(), 336, 96),
+        ] {
+            assert_eq!(pixels.len(), width * height * 4);
+            let mut solid = 0;
+            for (i, [_, _, _, alpha]) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (i % width, i / width);
+                if x == 0 || y == 0 || x + 1 == width || y + 1 == height {
+                    assert_eq!(*alpha, 0);
+                }
+                if *alpha == 255 {
+                    solid += 1;
+                }
+            }
+            assert!(solid > width * height / 10);
+        }
+    }
 }

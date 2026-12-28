@@ -1,6 +1,6 @@
 //! Freedesktop Secret Service backend, via `secret-tool`.
 //!
-//! `secret-tool` is used rather than the libsecret C API so that BooCode has
+//! `secret-tool` is used rather than the libsecret C API so that CozyCode has
 //! no C build dependency and works identically against `gnome-keyring`,
 //! `KWallet` and `KeePassXC`'s Secret Service. The credential moves over an anonymous pipe
 //! in both directions and never appears in argv.
@@ -66,7 +66,7 @@ fn probe() -> &'static (bool, String) {
                 "secret-tool is not installed (package: libsecret)".into(),
             );
         };
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        if crate::util::session_bus().is_none() {
             return (
                 false,
                 "no D-Bus session bus, so there is no Secret Service to talk to".into(),

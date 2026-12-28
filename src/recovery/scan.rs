@@ -103,13 +103,20 @@ fn paths(root: &Path, ignored: bool) -> Result<Vec<String>> {
         .collect())
 }
 
+/// A stray empty .git directory can sit above unrelated projects. Leave
+/// worktree files, symlinks and unreadable markers to Git.
+fn git_marker(dir: &Path) -> bool {
+    let path = dir.join(".git");
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => !path.read_dir().is_ok_and(|mut iter| iter.next().is_none()),
+        Ok(_) => true,
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 fn inventory(root: &Path, dir: &File, total: &mut usize, count: &mut usize) -> Result<Files> {
     let mut files = Files::default();
-    if root
-        .ancestors()
-        .take(128)
-        .any(|dir| dir.join(".git").symlink_metadata().is_ok())
-    {
+    if root.ancestors().take(128).any(git_marker) {
         let ignored = paths(root, true)?;
         let candidates = paths(root, false)?;
         *count = count

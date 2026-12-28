@@ -1,7 +1,7 @@
 //! Tool calls: folded into one line, open as a list, and each with what it
 //! wrote.
 use super::{
-    clean, code,
+    blocks, clean, code,
     doc::{Doc, Kind, Piece, Press, Show, Style, columns, glyphs},
     lines, plain,
     wrap::{Margin, wrap},
@@ -119,7 +119,7 @@ fn verb(step: &Step) -> &'static str {
         (StepKind::Search, false) => "Searched",
         (StepKind::Search, true) => "Searching",
         (StepKind::Agent, _) => "Agent",
-        (StepKind::Other, _) => "",
+        (StepKind::Note | StepKind::Other, _) => "",
     }
 }
 
@@ -130,7 +130,7 @@ fn icon(kind: StepKind) -> char {
         StepKind::Change => Icon::Edit,
         StepKind::Search => Icon::Search,
         StepKind::Agent => Icon::Agent,
-        StepKind::Other => return '·',
+        StepKind::Note | StepKind::Other => return '·',
     };
     icon.words().chars().next().unwrap_or('·')
 }
@@ -151,20 +151,31 @@ pub fn steps(steps: &[Step], open: bool, width: u16, more: &dyn Fn(usize) -> boo
         width,
         more,
     };
-    if steps.len() == 1 {
+    if matches!(steps, [only] if only.kind != StepKind::Note) {
         list.step(0);
         return list.doc;
     }
-    let done = steps.iter().filter(|s| !s.running);
+    let calls = steps.iter().filter(|s| s.kind != StepKind::Note);
+    let done = calls.clone().filter(|s| !s.running);
     if open {
-        list.head(&steps.iter(), true);
+        list.head(&calls, true);
         list.rule();
-        for at in 0..steps.len() {
-            list.step(at);
+        let mut said = false;
+        for (at, step) in steps.iter().enumerate() {
+            let note = step.kind == StepKind::Note;
+            if at > 0 && (note || said) {
+                list.doc.row(&[], Kind::Text, false);
+            }
+            if note {
+                list.said(step);
+            } else {
+                list.step(at);
+            }
+            said = note;
         }
         return list.doc;
     }
-    if done.clone().next().is_some() {
+    if done.clone().next().is_some() || calls.clone().next().is_none() {
         list.head(&done, false);
     }
     let running = steps.iter().enumerate().filter(|(_, s)| s.running);
@@ -201,7 +212,11 @@ impl List<'_> {
         }
         let end = self.ends(&tail);
         let room = self.width.saturating_sub(end).saturating_sub(2);
-        let title = self.doc.say(&summary(steps, room), Style::MUTED);
+        let title = match steps.clone().next() {
+            Some(_) => summary(steps, room),
+            None => counted(self.steps.len(), "message", "messages"),
+        };
+        let title = self.doc.say(&title, Style::MUTED);
         self.doc
             .presses
             .push((self.doc.rows.len(), Press::Fold(None)));
@@ -264,6 +279,14 @@ impl List<'_> {
             row.push(*piece);
         }
         self.doc.row(&row, Kind::Text, false);
+    }
+
+    /// A message between the calls, as it was read while it was written.
+    fn said(&mut self, step: &Step) {
+        let words = clean::clean(step.output.trim()).into_owned();
+        let mut doc = Doc::new(words);
+        blocks::read(&mut doc, &mut blocks::Save::default(), self.width, false);
+        self.doc.put(doc);
     }
 
     fn step(&mut self, at: usize) {

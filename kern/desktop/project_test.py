@@ -286,8 +286,8 @@ def incompatible_workspace(root):
     host = Path(__file__).with_name("window.py")
     modes = (["--store", folder], ["--workspace", folder, "--recovery", private, "--slot", "1"],
              ["--workspace", folder, "--diagnose-report", "1"])
-    newer = b"This workspace uses a newer format. Update P3 Code before opening it."
-    incompatible = b"Incompatible workspace format. Check your P3 Code version before opening it."
+    newer = b"This workspace uses a newer format. Update CozyCode before opening it."
+    incompatible = b"Incompatible workspace format. Check your CozyCode version before opening it."
     sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
     from schema_cases import future_files
     changes = list(future_files(folder))

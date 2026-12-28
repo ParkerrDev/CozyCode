@@ -32,7 +32,7 @@ pub const FONTS: &[&[u8]] = &[];
 pub const SMOOTHING: FontSmoothing = if cfg!(target_os = "macos") {
     FontSmoothing::On
 } else {
-    // Chromium's text on Linux, so BooCode's type matches the web app's.
+    // Chromium's text on Linux, so CozyCode's type matches the web app's.
     FontSmoothing::WindfoilChromium
 };
 

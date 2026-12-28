@@ -95,7 +95,7 @@ pub struct Listing {
     pub origin: Vec<String>,
     /// The date the source gives its own data, or empty when it gives none.
     pub published: String,
-    /// When P3 Code read the source, in RFC 3339.
+    /// When CozyCode read the source, in RFC 3339.
     pub retrieved: String,
     pub metrics: Vec<Metric>,
     pub entries: Vec<Entry>,

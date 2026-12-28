@@ -352,7 +352,7 @@ fn found(store: &Store, over: &Over, provider: &str, root: &Path) -> Result<Vec<
             .collect());
     }
     let own = [
-        ("brain", "What BooCode knows about this project"),
+        ("brain", "What CozyCode knows about this project"),
         ("github", "Issues and pull requests of this project"),
     ];
     let own = own.map(|(name, about)| (name.to_owned(), about.to_owned()));

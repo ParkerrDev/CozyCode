@@ -25,7 +25,7 @@ def resolve(root, expected, **options):
     p = subprocess.run([which("bash"), "-c", SCRIPT, "test", PORT], cwd=root, env=env,
                        capture_output=True, timeout=10, text=True)
     if not expected:
-        assert p.returncode and "Set SLOP or KERN" in p.stderr, p
+        assert p.returncode and "Set METAL_TREE" in p.stderr, p
         return
     assert not p.returncode and not p.stderr, p
     assert p.stdout.splitlines() == [str(root/expected), str(root)], p
@@ -66,6 +66,10 @@ def check(root):
     resolve(root, "kern", KERN="./kern")
     resolve(root, "slop", KERN="./slop")
     resolve(root, None, SLOP="./missing")
+    (root/"metal").symlink_to(COMPILER)
+    build(root, resolve(root, "metal", METAL_TREE="."))
+    resolve(root, "metal", METAL="./metal", SLOP="./missing")
+    (root/"metal").unlink()
     (root/"slop").unlink()
     resolve(root, "kern", SLOP_TREE=".")
     build(root, resolve(root, "kern", KERN_TREE="."))

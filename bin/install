@@ -2,10 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-root="$HOME/.local"
-data="$root/share/omarchycode"
+source bin/update-common
 # Keep a single executable and desktop identity for current and previous names.
-for prefix in boocode p3code tasto pbraincode; do
+for prefix in cozycode boocode p3code tasto pbraincode; do
   for suffix in '' -remote -desktop -terminal; do
     path="$root/bin/$prefix$suffix"
     if [[ -e "$path" || -L "$path" ]]; then
@@ -18,49 +17,102 @@ for prefix in boocode p3code tasto pbraincode; do
 done
 install -d -m700 "$data"
 build=$(bin/source-id)
-install -Dm644 skills/artificial-analysis/SKILL.md "$data/skills/artificial-analysis/SKILL.md"
-install -Dm644 skills/organize-threads/SKILL.md "$data/skills/organize-threads/SKILL.md"
-install -Dm644 skills/task-list/SKILL.md "$data/skills/task-list/SKILL.md"
+: "${COZYCODE_BUILD:=$(bin/desktop-channel number)}"
+[[ $COZYCODE_BUILD =~ ^[1-9][0-9]*$ ]] || exit 2
+export COZYCODE_BUILD
+share=${COZYCODE_SHARE_BUILDS:-auto}
+if [[ $share == 1 || ( $share == auto && -f "$HOME/.config/cozycode/desktop-ed25519" ) ]]; then
+  COZYCODE_SIGNER=$(bin/desktop-channel enable)
+  export COZYCODE_SIGNER
+  share=1
+else
+  unset COZYCODE_SIGNER
+fi
+bundle="$data/integrations"
+if [[ -L $bundle || ( -e $bundle && ! -f $bundle/.omarchycode-integrations ) ]]; then
+  echo "Refusing to replace an unrelated directory at $bundle" >&2
+  exit 1
+fi
 cargo build --release --locked --workspace --exclude omarchycode-phone
-bin/build-pbrain "$root/bin/pbraincode-engine"
-if [[ ! -e "$root/bin/pbrain" && ! -L "$root/bin/pbrain" ]]; then
-  ln -s pbraincode-engine "$root/bin/pbrain"
-fi
-for name in omarchycode omarchycode-remote omarchycode-desktop omarchycode-terminal; do
-  install -Dm755 "target/release/$name" "$root/bin/.$name.new"
-  mv "$root/bin/.$name.new" "$root/bin/$name"
-  for prefix in boocode p3code tasto pbraincode; do
-    link="$root/bin/$prefix${name#omarchycode}"
-    if [[ ! -L "$link" ]]; then ln -s "$name" "$link"; fi
-  done
-done
-integrations/build "$data/integrations"
-# keep, agent-browser, the MCP sync and the rest on PATH, from this copy.
-"$data/integrations/enable"
-install -Dm644 assets/icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
-install -Dm644 assets/brain/icon.png "$root/share/icons/hicolor/512x512/apps/omarchycode-brain.png"
-install -Dm644 assets/omarchycode.desktop "$root/share/applications/omarchycode.desktop"
+bin/build-pbrain "$scratch/pbraincode-engine"
+integrations/build "$scratch/integrations"
+unit=pbraincode-alerts.service
 if [[ $(uname -s) == Linux ]]; then
-  unit=pbraincode-alerts.service
-  install -Dm644 "omarchy/$unit" "$root/share/systemd/user/$unit"
-  install -Dm755 bin/refresh-watchers "$data/refresh-watchers"
-  # A maintainer may have added the upstream unit with bin/upstream-service.
-  if command -v systemctl >/dev/null && systemctl --user is-active --quiet "$unit" pbraincode-upstream.service; then
-    systemctl --user daemon-reload
-    "$data/refresh-watchers"
-  fi
+  stage_file "omarchy/$unit" "$root/share/systemd/user/$unit" 644
+  stage_file bin/refresh-watchers "$data/refresh-watchers" 755
 fi
+openair/package "$scratch/openair"
+for item in SKILL.md openair-plugin.json activity; do
+  stage_file "$scratch/openair/$item" "$data/openair/$item" "$(stat -c %a "$scratch/openair/$item")"
+done
 if command -v omarchy >/dev/null; then
-  omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"
-  install -Dm755 omarchy/crash/omarchy-notification-send "$data/crash/omarchy-notification-send"
-  install -Dm644 omarchy/key.lua "$data/key.lua"
-  install -Dm755 omarchy/theme-icon "$HOME/.config/omarchy/hooks/theme-set.d/60-omarchycode"
-  omarchy/theme-icon
+  stage_file omarchy/crash/omarchy-notification-send "$data/crash/omarchy-notification-send" 755
+  stage_file omarchy/key.lua "$data/key.lua" 644
+  stage_file omarchy/theme-icon "$HOME/.config/omarchy/hooks/theme-set.d/60-omarchycode" 755
   dest="$HOME/.config/omarchy/plugins/parkerrdev.omarchycode"
   for item in i18n/en.json LICENSE.omarchy Usage.js BarWidget.qml manifest.json; do
-    install -Dm644 "omarchy/parkerrdev.omarchycode/$item" "$dest/$item"
+    stage_file "omarchy/parkerrdev.omarchycode/$item" "$dest/$item" 644
   done
+  omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"
 fi
-openair/package "$data/openair"
-# The app offers a rebuild once this checkout no longer matches.
-printf '{"path":"%s","build":"%s"}\n' "$PWD" "${build%% *}" > "$data/install.json"
+for skill in artificial-analysis organize-threads task-list; do
+  stage_file "skills/$skill/SKILL.md" "$data/skills/$skill/SKILL.md" 644
+done
+stage_file assets/icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg" 644
+stage_file assets/brain/icon.png "$root/share/icons/hicolor/512x512/apps/omarchycode-brain.png" 644
+stage_file assets/omarchycode.desktop "$root/share/applications/omarchycode.desktop" 644
+stage_file "$scratch/pbraincode-engine" "$bin/pbraincode-engine" 755
+bin/build-metal "$scratch/metal"
+stage_metal "$scratch/metal"
+stage_programs target/release
+if [[ $share == 1 ]]; then
+  (
+    export CARGO_TARGET_DIR="$PWD/target/mac-build"
+    if [[ -z ${SDKROOT:-} ]]; then
+      sdks=("$HOME"/.cache/xtool/darwin-*/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
+      export SDKROOT="${sdks[0]}"
+    fi
+    test -d "$SDKROOT" || { echo 'Set SDKROOT to the macOS SDK or use COZYCODE_SHARE_BUILDS=0 for Linux only.' >&2; exit 1; }
+    bin/mac-build
+    bin/package-update macos-aarch64
+  )
+  COZYCODE_METAL_BUNDLE="$scratch/metal" bin/package-update linux-x86_64
+  bin/desktop-channel sign > "$scratch/index.json"
+  channel="$data/desktop-builds"
+  [[ ! -L "$channel" ]] || exit 1
+  install -d -m700 "$channel"
+  for target in linux-x86_64 macos-aarch64; do
+    stage_file "target/p3code-$target.tar.gz" "$channel/$target.tar.gz" 600
+  done
+  stage_file "$scratch/index.json" "$channel/index.json" 600
+fi
+current=$(bin/source-id)
+if [[ ${current%% *} != "${build%% *}" ]]; then
+  echo 'CozyCode source changed during the build. Retry after edits finish.' >&2
+  exit 1
+fi
+python3 -c 'import json,sys; print(json.dumps(dict(path=sys.argv[1], build=sys.argv[2])))' "$PWD" "${build%% *}" >"$scratch/record"
+stage_file "$scratch/record" "$data/install.json" 600
+
+restore_bundle() {
+  if [[ ! -e "$scratch/integrations" ]]; then mv -T "$bundle" "$scratch/integrations"; fi
+  if [[ -d "$scratch/previous" ]]; then mv -T "$scratch/previous" "$bundle"; fi
+}
+publish_files
+if [[ -d "$bundle" ]]; then mv -T "$bundle" "$scratch/previous"; fi
+mv -T "$scratch/integrations" "$bundle"
+if [[ ! -e "$bin/pbrain" ]]; then add_alias pbraincode-engine "$bin/pbrain"; fi
+for name in "${names[@]}"; do
+  for prefix in cozycode boocode p3code tasto pbraincode; do
+    add_alias "$name" "$bin/$prefix${name#omarchycode}"
+  done
+done
+"$bundle/enable" 9<&-
+if command -v omarchy >/dev/null; then omarchy/theme-icon 9<&-; fi
+publishing=
+# Refresh services only after the new files are committed.
+if [[ $(uname -s) == Linux ]] && command -v systemctl >/dev/null &&
+    systemctl --user is-active --quiet "$unit" pbraincode-upstream.service; then
+  systemctl --user daemon-reload
+  "$data/refresh-watchers"
+fi

@@ -14,4 +14,4 @@ for line in sys.stdin:
 timeout 60 docker run --rm --network=none --user 0 --entrypoint bash \
   -v "$tests:/app/tests:ro" -v "$PWD/target/debug/omarchycode:/app/omarchycode:ro" "$image" -c '
     useradd -m t; echo "t:testpw123" | chpasswd; echo "t ALL=(ALL) ALL" > /etc/sudoers.d/t
-    su t -c "BOOCODE_SUDO_CONTAINER=1 /app/tests --ignored --exact access::tests::an_agent_gets_root_as_far_as_its_thread_may --nocapture"'
+    su t -c "COZYCODE_SUDO_CONTAINER=1 /app/tests --ignored --exact access::tests::an_agent_gets_root_as_far_as_its_thread_may --nocapture"'

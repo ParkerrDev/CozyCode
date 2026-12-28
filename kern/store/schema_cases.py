@@ -48,7 +48,7 @@ VALUES = {"INTEGER": 1, "TEXT": "x", "BLOB": b"x", "REAL": 0.5}
 def declarations():
     # Use the actual Rust schema independently of the Slop signatures.
     with closing(sqlite3.connect(":memory:")) as conn:
-        conn.executescript((Path(__file__).resolve().parents[2] / "src/schema.sql").read_text())
+        conn.executescript((Path(__file__).resolve().parent / "reference/sqlite/schema.sql").read_text())
         names = [name for name, in conn.execute("SELECT name FROM sqlite_schema WHERE type='table'")
                  if name != "sqlite_sequence"]
         assert len(names) == 87
@@ -95,7 +95,7 @@ def future_files(db):
 def changes():
     # Derive keys independently from SQLite's WITHOUT ROWID declarations.
     with closing(sqlite3.connect(":memory:")) as conn:
-        conn.executescript((Path(__file__).resolve().parents[2] / "src/schema.sql").read_text())
+        conn.executescript((Path(__file__).resolve().parent / "reference/sqlite/schema.sql").read_text())
         keys = {name: conn.execute("SELECT count(*) FROM pragma_table_info(?) WHERE pk>0",
                                   (name,)).fetchone()[0]
                 for name, in conn.execute("SELECT name FROM pragma_table_list WHERE wr=1")}

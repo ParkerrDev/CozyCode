@@ -1,22 +1,60 @@
 //! What a tool was asked and what it answered, shortened. It stays in this
 //! computer's store: phone views and activity exports read only the labels.
-use super::{Log, Tool, valid_turn};
-use crate::{Result, Store, check};
+use super::{Log, Tool};
+use crate::{Result, Store};
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 const INPUT: usize = 4_096;
 const OUTPUT: usize = 12_288;
-/// Calls whose text is kept, the newest of a turn.
-pub(super) const KEPT: usize = 64;
+/// A message of the agent, which is read whole.
+const WORDS: usize = 64 * 1024;
+/// Calls whose whole text is kept, the newest of a turn.
+const KEPT: usize = 256;
+/// What stays of an older call, so that its line still says what it was.
+const BRIEF: usize = 240;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Body {
     pub input: String,
     pub output: String,
+    /// Private scratch file names only. Earlier workers omit this field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub captures: Vec<String>,
     /// Lines added and removed, when the provider sent the change itself.
     pub lines: Option<(u32, u32)>,
+}
+
+// An ordinary tool cannot supply the record separator. shorten() strips
+// controls. Only bodies carrying captures need an envelope in the old column.
+impl Body {
+    fn stored_output(&self) -> std::borrow::Cow<'_, str> {
+        if self.captures.is_empty() {
+            return std::borrow::Cow::Borrowed(&self.output);
+        }
+        std::borrow::Cow::Owned(format!(
+            "\u{1e}{}\n{}",
+            self.captures.join(" "),
+            self.output
+        ))
+    }
+
+    fn restore(mut self) -> Self {
+        if let Some((names, text)) = self
+            .output
+            .strip_prefix('\u{1e}')
+            .and_then(|s| s.split_once('\n'))
+        {
+            self.captures = names
+                .split_whitespace()
+                .take(4)
+                .map(str::to_owned)
+                .collect();
+            self.output = text.to_owned();
+        }
+        self
+    }
 }
 
 /// File edits of one turn, as far as providers reported their lines.
@@ -153,7 +191,7 @@ pub(crate) fn keep(db: &Connection, activity: i64, body: &Body) -> Result<()> {
     .execute(params![
         activity,
         body.input,
-        body.output,
+        body.stored_output(),
         body.lines.map(|l| l.0),
         body.lines.map(|l| l.1)
     ])?;
@@ -178,6 +216,26 @@ impl Tool {
         self
     }
 
+    /// A message on the way to the answer, as a line between the calls.
+    pub(super) fn note(text: &str) -> Self {
+        let mut line = Self::new(super::NOTE, crate::ToolState::Completed);
+        line = line.describe(first_line(text));
+        line.body.output = shorten(text, WORDS);
+        line
+    }
+
+    /// Keep of a call only what its line needs.
+    pub fn brief(&mut self) {
+        let body = &mut self.body;
+        let line = first_line(&body.input);
+        body.input = line
+            .get(..line.floor_char_boundary(BRIEF))
+            .unwrap_or_default()
+            .to_owned();
+        body.output.clear();
+        body.captures.clear();
+    }
+
     pub(super) fn merge(&mut self, next: &Body) {
         if !next.input.is_empty() {
             self.body.input.clone_from(&next.input);
@@ -185,12 +243,15 @@ impl Tool {
         if !next.output.is_empty() {
             self.body.output.clone_from(&next.output);
         }
+        if !next.captures.is_empty() {
+            self.body.captures.clone_from(&next.captures);
+        }
         self.body.lines = next.lines.or(self.body.lines);
     }
 }
 
 impl Log {
-    /// Drop the text of calls no view shows any more.
+    /// Shorten the text of calls that are long past.
     pub(super) fn trim(&mut self) {
         let old = self
             .tools
@@ -198,7 +259,7 @@ impl Log {
             .checked_sub(KEPT.saturating_add(1))
             .and_then(|index| self.tools.get_mut(index));
         if let Some(entry) = old {
-            entry.tool.body = Body::default();
+            entry.tool.brief();
         }
     }
 
@@ -207,7 +268,7 @@ impl Log {
             "INSERT INTO tool_bodies(activity,input,output,added,removed)
              SELECT id,?3,?4,?5,?6 FROM activity WHERE thread=?1 AND source=?2",
         )?;
-        for entry in self.tools.iter().rev().take(KEPT) {
+        for entry in self.tools.iter().take(1024) {
             let (number, body) = (entry.tool.number, &entry.tool.body);
             if *body == Body::default() {
                 continue;
@@ -216,7 +277,7 @@ impl Log {
                 thread,
                 format!("local:{turn}:{}", number.saturating_sub(1)),
                 body.input,
-                body.output,
+                body.stored_output(),
                 body.lines.map(|l| l.0),
                 body.lines.map(|l| l.1)
             ])?;
@@ -231,33 +292,45 @@ impl Store {
     /// # Errors
     /// Returns database errors or an invalid turn reference.
     pub fn reply_calls(&self, thread: i64, turn: &str) -> Result<Vec<Tool>> {
-        check(valid_turn(turn), "Invalid activity reference")?;
-        let mut tools = self.reply_tools(thread, turn)?;
-        let db = self.db()?;
+        Self::lines_with_words(&self.db()?, (thread, turn), true)
+    }
+
+    /// The lines of a turn with its messages, and with what its calls were
+    /// asked and answered when `calls` says so.
+    pub(super) fn lines_with_words(
+        db: &Connection,
+        (thread, turn): (i64, &str),
+        calls: bool,
+    ) -> Result<Vec<Tool>> {
+        let tools = Self::turn_lines(db, thread, turn)?;
         let mut stmt = db.prepare(
-            "SELECT coalesce(d.number,0),b.input,b.output,b.added,b.removed
+            "SELECT a.id,b.input,b.output,b.added,b.removed
              FROM activity a JOIN tool_bodies b ON b.activity=a.id
-             JOIN tool_details d ON d.activity=a.id
-             WHERE a.thread=? AND a.source GLOB ? ORDER BY a.id DESC LIMIT ?",
+             WHERE a.thread=? AND a.source GLOB ? AND (? OR a.title=?)
+             ORDER BY a.id DESC LIMIT ?",
         )?;
-        let calls = format!("local:{turn}:*");
+        let source = format!("local:{turn}:*");
+        let which = params![thread, source, calls, super::NOTE, super::LINES];
         let mut bodies = stmt
-            .query_map(params![thread, calls, super::LINES], |r| {
+            .query_map(which, |r| {
                 let lines: (Option<u32>, Option<u32>) = (r.get(3)?, r.get(4)?);
                 Ok((
-                    r.get::<_, u32>(0)?,
+                    r.get::<_, i64>(0)?,
                     Body {
                         input: r.get(1)?,
                         output: r.get(2)?,
                         lines: lines.0.zip(lines.1),
-                    },
+                        ..Body::default()
+                    }
+                    .restore(),
                 ))
             })?
             .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
-        for tool in &mut tools {
-            tool.body = bodies.remove(&tool.number).unwrap_or_default();
-        }
-        Ok(tools)
+        let whole = tools.into_iter().map(|(id, mut tool)| {
+            tool.body = bodies.remove(&id).unwrap_or_default();
+            tool
+        });
+        Ok(whole.collect())
     }
 
     /// Lines each turn of a thread added and removed, by turn.
@@ -290,7 +363,7 @@ impl Store {
     pub fn message_times(&self, thread: i64) -> Result<BTreeMap<i64, i64>> {
         let db = self.db()?;
         let mut stmt = db.prepare(
-            "SELECT m.id,t.at FROM messages m JOIN message_times t ON t.message=m.id
+            "SELECT m.id,t.at FROM current_messages m JOIN message_times t ON t.message=m.id
              WHERE m.thread=? ORDER BY m.id DESC LIMIT 4096",
         )?;
         let rows = stmt.query_map([thread], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -303,6 +376,22 @@ mod tests {
     use super::*;
     use crate::ToolState;
     use serde_json::json;
+
+    #[test]
+    fn captures_survive_storage_without_turning_tool_text_into_a_path() {
+        let body = Body {
+            output: "result".into(),
+            captures: vec!["capture-a.png".into(), "capture-b.png".into()],
+            ..Body::default()
+        };
+        let saved = Body {
+            output: body.stored_output().into_owned(),
+            ..Body::default()
+        };
+        assert_eq!(saved.restore(), body);
+        let text = Tool::new("Shell", ToolState::Completed).carry("", &body.stored_output());
+        assert_eq!(text.body.restore().captures, Vec::<String>::new());
+    }
 
     #[test]
     fn arguments_and_changes_read_like_a_person_would_write_them() {
@@ -372,12 +461,14 @@ mod tests {
                 Body {
                     input: "cargo test".into(),
                     output: "ok".into(),
-                    lines: None
+                    lines: None,
+                    ..Body::default()
                 },
                 Body {
                     input: String::new(),
                     output: "-a\n+b\n+c".into(),
-                    lines: Some((2, 1))
+                    lines: Some((2, 1)),
+                    ..Body::default()
                 },
             ]
         );

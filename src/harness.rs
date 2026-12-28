@@ -1,4 +1,4 @@
-//! Each agent harness runs either as installed (its own default) or with P3 Code's
+//! Each agent harness runs either as installed (its own default) or with CozyCode's
 //! lean launch, which keeps the user's instructions and the built-in tools but
 //! leaves out MCP servers, plugins, apps and skills that inflate the first request.
 use crate::{Result, Store, check};
@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-/// Harnesses whose launch P3 Code knows how to slim.
+/// Harnesses whose launch CozyCode knows how to slim.
 pub const LEAN_HARNESSES: [&str; 2] = ["codex", "claude"];
 
 /// What the first model request of a reply carried, as the provider reported it.
@@ -17,7 +17,7 @@ pub struct FirstRequest {
     pub lean: bool,
 }
 
-/// How far an agent may go without asking, which it has no way to do here.
+/// How far an agent may go without asking the person.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Reach {
@@ -26,7 +26,7 @@ pub enum Reach {
     Computer,
     /// The project's own files. What needs a question is refused.
     Project,
-    /// Everything, with `sudo` and no questions.
+    /// Commands, sudo and provider tool approvals for the active turn.
     Sudo,
 }
 
@@ -61,7 +61,7 @@ pub fn codex_overrides() -> Value {
 pub const CLAUDE_FLAGS: [&str; 2] = ["--strict-mcp-config", "--disable-slash-commands"];
 
 impl Store {
-    /// Whether a harness runs with P3 Code's lean launch. Defaults to the harness's own.
+    /// Whether a harness runs with CozyCode's lean launch. Defaults to the harness's own.
     /// # Errors
     /// Returns storage errors.
     pub fn harness_lean(&self, command: &str) -> Result<bool> {
@@ -82,11 +82,11 @@ impl Store {
             .unwrap_or(false))
     }
 
-    /// Choose between a harness's own default and P3 Code's lean launch.
+    /// Choose between a harness's own default and CozyCode's lean launch.
     /// # Errors
     /// Rejects harnesses without a lean launch.
     pub fn set_harness_lean(&self, command: &str, lean: bool) -> Result<()> {
-        check(supports(command), "This harness has no BooCode launch")?;
+        check(supports(command), "This harness has no CozyCode launch")?;
         self.write(|db| {
             db.execute(
                 "INSERT INTO harness_modes(command,lean) VALUES(?,?)
@@ -170,7 +170,7 @@ impl Store {
         let db = self.db()?;
         let mut stmt = db.prepare(
             "SELECT c.message,c.tokens,c.lean FROM reply_context c
-             JOIN messages m ON m.id=c.message WHERE m.thread=? ORDER BY c.message DESC LIMIT 4096",
+             JOIN current_messages m ON m.id=c.message WHERE m.thread=? ORDER BY c.message DESC LIMIT 4096",
         )?;
         let rows = stmt.query_map([thread], |r| {
             Ok((

@@ -1,6 +1,6 @@
 {
-  "schemaVersion":1, "id":"parkerrdev.omarchycode", "name":"BooCode",
-  "version":"0.2.1", "author":"ParkerrDev", "description":"View usage and resets for enabled agents.",
+  "schemaVersion":1, "id":"parkerrdev.omarchycode", "name":"CozyCode",
+  "version":"0.3.0", "author":"ParkerrDev", "description":"View usage and resets for enabled agents.",
   "kinds":["bar-widget"], "entryPoints":{"barWidget":"BarWidget.qml"},
-  "barWidget":{"displayName":"BooCode","description":"View agent usage and open BooCode.","category":"AI","allowMultiple":false,"defaultSection":"right"}
+  "barWidget":{"displayName":"CozyCode","description":"View agent usage and open CozyCode.","category":"AI","allowMultiple":false,"defaultSection":"right"}
 }

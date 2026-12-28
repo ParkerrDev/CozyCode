@@ -28,7 +28,7 @@ fn it_shows_every_state_in_its_project() {
     for theme in ["dark", "black", "light"] {
         let text = picture(&screen, (38, 70), theme, "70");
         for words in [
-            "BooCode",
+            "CozyCode",
             "Search",
             "Projects",
             "Recent",

@@ -11,7 +11,7 @@ def chunk(label, data):
 contents = bytearray()
 for kind, size in (("icp4", 16), ("icp5", 32), ("icp6", 64), ("ic07", 128),
                    ("ic08", 256), ("ic09", 512), ("ic10", 1024)):
-    png = subprocess.check_output(["magick", "-background", "none", "-size", "1200x1200",
-                                   "assets/icon.svg", "-resize", f"{size}x{size}", "png:-"])
+    png = subprocess.check_output(["magick", "-background", "none",
+                                   "assets/icon.png", "-resize", f"{size}x{size}", "png:-"])
     contents.extend(chunk(kind, png))
 Path(sys.argv[1]).write_bytes(chunk("icns", contents))

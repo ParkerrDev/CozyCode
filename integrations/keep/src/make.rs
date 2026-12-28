@@ -1,7 +1,7 @@
 //! New values: generated passwords, and values taken over from a file
 //! another tool wrote (T3 Code's `request_secret` with `delivery: "file"`).
 
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroize as _;
@@ -20,7 +20,7 @@ pub enum Error {
     #[error("cannot read {0}: {1}")]
     Read(PathBuf, std::io::Error),
     #[error(transparent)]
-    Secret(#[from] boocode_sudo::secret::Error),
+    Secret(#[from] cozycode_sudo::secret::Error),
 }
 
 const LETTERS: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";

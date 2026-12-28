@@ -2,9 +2,9 @@
 //! pull request, or else its link, and Copy link always copies the link. A
 //! pasted link to a thread here becomes a chip that names it.
 
-use crate::{Studio, Target, controls::Icon, theme::Colors};
+use crate::{Studio, Target};
 use omarchycode::thread_link::{self, Reference, ThreadLink};
-use rune::{ClipboardContent, El, Mark, MarkRange, TextEdit, Tx};
+use rune::{ClipboardContent, TextEdit, Tx};
 use std::ops::Range;
 
 /// Chips one paste or one restored draft can hold.
@@ -23,39 +23,14 @@ pub struct State {
     pub menu: Option<i64>,
 }
 
-/// The draft as it is sent and saved: each thread or pull request chip becomes a Markdown link.
+/// The draft as it is sent and saved, with the words that stand for its chips.
 pub fn markdown(edit: &TextEdit) -> String {
     markdown_in(edit, 0..edit.text.len())
 }
 
-/// The same for a part of it.
-pub fn markdown_in(edit: &TextEdit, part: std::ops::Range<usize>) -> String {
-    let text = &edit.text;
-    let mut out = String::with_capacity(part.len());
-    let mut at = part.start;
-    let links = edit
-        .pills()
-        .filter(|(_, id)| !crate::inline::styled(id))
-        .filter(|(range, _)| range.start >= part.start && range.end <= part.end);
-    for (range, id) in links.take(MAX_CHIPS) {
-        let (Some(before), Some(label)) = (text.get(at..range.start), text.get(range.clone()))
-        else {
-            continue;
-        };
-        let link = match ThreadLink::parse(id) {
-            Some(link) => link.markdown(label),
-            None if id.starts_with("https://") => format!("[{label}]({id})"),
-            None => continue,
-        };
-        out.push_str(before);
-        out.push_str(&link);
-        at = range.end;
-    }
-    out.push_str(text.get(at..part.end).unwrap_or_default());
-    out
-}
+pub use crate::chips::{markdown_in, restore};
 
-/// Writes text over the selection, with its links to threads as chips.
+/// Writes text over the selection, with what it points to as chips.
 pub fn insert(edit: &mut TextEdit, text: &str, workspace: Option<u128>) {
     let new = restore(text, workspace);
     let mut at = 0;
@@ -71,64 +46,6 @@ pub fn insert(edit: &mut TextEdit, text: &str, workspace: Option<u128>) {
         }
     }
     edit.insert(new.text.get(at..).unwrap_or_default());
-}
-
-/// A saved draft back in the editor: Markdown links to threads in this workspace become chips.
-pub fn restore(text: &str, workspace: Option<u128>) -> TextEdit {
-    let mut plain = String::with_capacity(text.len());
-    let mut marks = Vec::new();
-    let mut at = 0;
-    for found in thread_link::find(text).into_iter().take(MAX_CHIPS) {
-        let (Some(before), Some(label)) = (text.get(at..found.range.start), found.label) else {
-            continue;
-        };
-        if Some(found.link.workspace) != workspace {
-            continue;
-        }
-        plain.push_str(before);
-        let start = plain.len();
-        plain.push_str(&chip_label(&label));
-        marks.push(MarkRange {
-            start,
-            end: plain.len(),
-            mark: Mark::Pill(found.link.url()),
-        });
-        at = found.range.end;
-    }
-    plain.push_str(text.get(at..).unwrap_or_default());
-    let mut edit = TextEdit::new(plain);
-    if !marks.is_empty() {
-        edit.set_marks(marks);
-    }
-    edit
-}
-
-/// The composer's thread chips: a pasted link to a thread here becomes one, a click opens
-/// the thread, and copying a chip copies its link.
-pub fn thread_chips(field: El, n: u8, c: Colors) -> El {
-    field
-        .pill_style(move |id| crate::inline::chip(id, c))
-        .pill_icon(|id| match ThreadLink::parse(id) {
-            Some(_) => Some(Icon::Prompt.symbol()),
-            None if id.starts_with("https://") => Some(Icon::Pull.symbol()),
-            None => crate::inline::icon(id).map(Icon::symbol),
-        })
-        .pill_copy_text(|id| match ThreadLink::parse(id) {
-            Some(link) => Some(link.url()),
-            None => id.starts_with("https://").then(|| id.to_owned()),
-        })
-        .on_input_paste(move |s: &mut Studio, content, tx| s.paste_threads(n, content, tx))
-        .on_pill_press(|s: &mut Studio, id, _, tx| {
-            if crate::inline::styled(id) {
-                return false;
-            }
-            if id.starts_with("https://") {
-                s.browse_to(id, tx);
-            } else {
-                s.open_link(id, tx);
-            }
-            true
-        })
 }
 
 fn chip_label(title: &str) -> String {
@@ -172,7 +89,7 @@ impl Studio {
         };
         self.close_thread_menus();
         let Some((value, done)) = copy else {
-            self.note = Some("This workspace has no thread links. Reload BooCode.".into());
+            self.note = Some("This workspace has no thread links. Reload CozyCode.".into());
             return;
         };
         tx.copy(value);
@@ -199,7 +116,7 @@ impl Studio {
         }
     }
 
-    /// Opens the thread `p3code open LINK` asked for.
+    /// Opens the thread `cozycode open LINK` asked for.
     pub fn open_requested(&mut self, tx: &mut Tx) {
         if let Some(id) = self.pending.open.take()
             && let Some(link) = self.thread_link(id)

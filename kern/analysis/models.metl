@@ -210,7 +210,7 @@ task(1) {
     aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"2025-06-18"); aa_quote();
     aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"clientInfo"); aa_quote();
     aa_line_n=put(aa_line,aa_line_n,":{"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"name"); aa_quote();
-    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"boocode"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"cozycode"); aa_quote();
     aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"version"); aa_quote();
     aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"1"); aa_quote();
     aa_line_n=put(aa_line,aa_line_n,"},"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"capabilities"); aa_quote();

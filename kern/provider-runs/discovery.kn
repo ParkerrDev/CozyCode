@@ -1512,7 +1512,7 @@ task {
   proc ask_init() {
     let a = put(strs, 0, "initialize");
     let b = put(strs, a, "tasto");
-    let c = put(strs, b, "P3 Code");
+    let c = put(strs, b, "CozyCode");
     let d = put(strs, c, "0.1.0");
     q_req[0].params.clientInfo.name.start = a;
     q_req[0].params.clientInfo.name.length = b - a;

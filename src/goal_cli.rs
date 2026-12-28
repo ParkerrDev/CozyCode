@@ -1,4 +1,4 @@
-//! `boocode goal`: a thread's goal from the command line.
+//! `cozycode goal`: a thread's goal from the command line.
 use anyhow::{Context, Result, bail, ensure};
 use omarchycode::{
     Store,
@@ -14,7 +14,18 @@ pub fn change(store: &Store, args: &[String]) -> Result<Option<Value>> {
     let thread: i64 = words.first().context("Give a thread")?.parse()?;
     let rest = words.get(1..).unwrap_or_default();
     if !rest.is_empty() {
-        let own = std::env::var("OMARCHYCODE_THREAD").is_ok_and(|id| id == thread.to_string());
+        let agent = std::env::var("OMARCHYCODE_THREAD").ok();
+        let own = agent.as_ref().is_some_and(|id| *id == thread.to_string());
+        if matches!(rest, ["allow" | "forbid", "editing"]) {
+            ensure!(
+                agent.is_none(),
+                "Only the person can change editing permission"
+            );
+        }
+        if let ["--edit", words @ ..] = rest {
+            store.edit_own_goal(thread, &words.join(" "))?;
+            return Ok(Some(json!(store.goal(thread)?)));
+        }
         ensure!(
             !own || store.goal(thread)?.is_none(),
             "The agent that works toward a goal cannot change it"
@@ -26,6 +37,11 @@ pub fn change(store: &Store, args: &[String]) -> Result<Option<Value>> {
         ["resume"] => store.resume_goal(thread)?,
         ["end"] => store.end_goal(thread)?,
         [verb @ ("allow" | "forbid"), what] => {
+            if *what == "editing" {
+                let goal = store.goal(thread)?.context("Set a goal first")?;
+                store.allow_goal_edits(thread, goal.begun, *verb == "allow")?;
+                return Ok(Some(json!(store.goal(thread)?)));
+            }
             let mut rules: Rules = match store.goal(thread)? {
                 Some(goal) => goal.rules,
                 None => store.goal_rules()?,
@@ -34,7 +50,7 @@ pub fn change(store: &Store, args: &[String]) -> Result<Option<Value>> {
             match *what {
                 "pausing" => rules.can_pause = on,
                 "giving-up" => rules.can_give_up = on,
-                _ => bail!("Choose pausing or giving-up"),
+                _ => bail!("Choose pausing, giving-up or editing"),
             }
             store.set_goal_rules(Some(thread), rules)?;
         }

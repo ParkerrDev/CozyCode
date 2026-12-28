@@ -1287,11 +1287,11 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def activate(app):
         nonlocal reviews
-        title = "P3 Code (read-only snapshot)" if isinstance(scene, Workspace) else "P3 Code (offline)"
+        title = "CozyCode (read-only snapshot)" if isinstance(scene, Workspace) else "CozyCode (offline)"
         if editable:
-            title = "P3 Code (local workspace)"
+            title = "CozyCode (local workspace)"
         if recovery:
-            title = f"P3 Code (local workspace, private session {recovery.slot})"
+            title = f"CozyCode (local workspace, private session {recovery.slot})"
         shell = Gtk.ApplicationWindow(application=app, title=title)
         shell.connect("close-request", close_request)
         shell.connect("notify::is-active", input_focus)
@@ -1461,5 +1461,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main(sys.argv[1:]))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f"P3 Code: {error}", file=sys.stderr)
+        print(f"CozyCode: {error}", file=sys.stderr)
         raise SystemExit(2)

@@ -73,8 +73,13 @@ impl Studio {
     pub fn permission_changed(&mut self, id: i64, request: Option<omarchycode::Permission>) {
         match &request {
             Some(asked) => {
-                let title = format!("{} needs approval", self.thread_title(id));
-                let what = asked.what.clone();
+                let need = if asked.question().is_some() {
+                    "an answer"
+                } else {
+                    "approval"
+                };
+                let title = format!("{} needs {need}", self.thread_title(id));
+                let what = asked.summary();
                 self.announce(Kind::Approval, id);
                 self.post_thread(Kind::Approval, id, title, what);
             }
@@ -83,6 +88,7 @@ impl Studio {
         if let Some(job) = self.jobs.get_mut(&id) {
             job.permission = request;
         }
+        self.clear_questions();
     }
 
     /// Marks the open thread's notices read when it comes on screen.
@@ -114,7 +120,7 @@ impl Studio {
             events.push((
                 format!("update:{tag}"),
                 Kind::Update,
-                format!("BooCode {tag} is available"),
+                format!("CozyCode {tag} is available"),
                 "Download it from About in Settings.".into(),
                 Place::Updates,
             ));
@@ -144,6 +150,7 @@ impl Studio {
 
     fn account_events(&self) -> Vec<Once> {
         let mut events = Vec::new();
+        let now = crate::limits::now();
         for account in self
             .usage_groups()
             .iter()
@@ -152,14 +159,15 @@ impl Studio {
         {
             let name = &account.name;
             let credits = account.credits.unwrap_or_default();
-            if credits > 0 {
+            if account.enabled && self.reset_available(account, now) {
+                let label = self.account_label(name);
                 events.push((
                     format!(
                         "reset:{name}:{credits}:{}",
                         account.credit_expires.as_deref().unwrap_or("")
                     ),
                     Kind::Reset,
-                    format!("Usage reset available on {name}"),
+                    format!("Usage reset available on {label}"),
                     if credits == 1 {
                         "1 reset credit is ready to use.".into()
                     } else {
@@ -167,7 +175,7 @@ impl Studio {
                     },
                     Place::Usage,
                 ));
-                events.extend(expiring(account));
+                events.extend(expiring(account, &label, now));
             }
             let told = self.data.fallback.limits.get(name);
             if told.is_some_and(|l| l.holds(crate::limits::now())) {
@@ -182,7 +190,7 @@ impl Studio {
                         window.resets_at.as_deref().unwrap_or("")
                     ),
                     Kind::Limit,
-                    format!("{name} is out of usage"),
+                    format!("{} is out of usage", self.account_label(name)),
                     format!("{} limit reached.", window.label),
                     Place::Usage,
                 ));
@@ -249,15 +257,15 @@ impl Studio {
 }
 
 /// The last day of a reset, told on its own.
-fn expiring(account: &omarchycode::UsageAccount) -> Option<Once> {
+fn expiring(account: &omarchycode::UsageAccount, label: &str, now: i64) -> Option<Once> {
     let raw = account.credit_expires.as_deref()?;
-    let time = crate::limits::time_until(raw, crate::limits::now()).filter(|s| *s < 86_400)?;
-    let hours = time.checked_div(3_600)?.max(1);
+    crate::limits::time_until(raw, now).filter(|s| *s < 86_400)?;
+    let left = omarchycode::quota::expires_in(account, now)?;
     Some((
         format!("reset-soon:{}:{raw}", account.name),
         Kind::Reset,
-        format!("Usage reset on {} expires soon", account.name),
-        format!("Use it within {hours} h."),
+        format!("Usage reset on {label} expires soon"),
+        format!("Expires in {left}."),
         Place::Usage,
     ))
 }
@@ -280,4 +288,30 @@ pub(super) fn sightings(
             leads: at == 0 && title != "OpenCode",
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, Place, expiring};
+    use omarchycode::UsageAccount;
+
+    #[test]
+    fn expiry_notice_names_the_provider_and_account_and_respects_the_deadline() {
+        let account = UsageAccount {
+            name: "Work".into(),
+            credit_expires: Some("1970-01-02T00:30:00Z".into()),
+            ..Default::default()
+        };
+        let notice = |at| expiring(&account, "Claude (Work)", at);
+        assert!(notice(0).is_none());
+        assert!(
+            notice(86_400).is_some_and(|(_, kind, title, body, target)| {
+                kind == Kind::Reset
+                    && title.contains("Claude (Work)")
+                    && body.contains("30m")
+                    && target == Place::Usage
+            })
+        );
+        assert!(notice(88_200).is_none());
+    }
 }

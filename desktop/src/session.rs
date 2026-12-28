@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 
 #[derive(Serialize, Deserialize)]
 struct Workspace {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    selections: BTreeMap<i64, omarchycode::QueuedSelection>,
     open: Vec<SavedPane>,
     parked: Vec<SavedPane>,
     focus: u8,
@@ -51,25 +53,31 @@ struct SavedPane {
     organizer: bool,
     #[serde(default, skip_serializing_if = "crate::outbox::Queue::is_empty")]
     queue: crate::outbox::Queue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue_after: Option<String>,
 }
 
-impl From<&Pane> for SavedPane {
-    fn from(pane: &Pane) -> Self {
+impl SavedPane {
+    fn capture(app: &Studio, pane: &Pane) -> Self {
         Self {
             number: pane.number,
             target: pane.target,
             provider: pane.provider.clone(),
-            draft: crate::references::markdown(&pane.draft),
+            draft: if pane.draft.text.trim().is_empty() {
+                String::new()
+            } else {
+                crate::references::markdown(&pane.draft)
+            },
             files: pane.files.clone(),
             quotes: pane.citations(),
             organizer: pane.organizer,
             queue: pane.queue.clone(),
+            queue_after: app.queue_after(pane),
         }
     }
-}
 
-impl SavedPane {
-    fn restore(self, app: &Studio) -> Pane {
+    fn restore(mut self, app: &Studio) -> Pane {
+        self.queue.resume_after = self.queue_after;
         let provider = self
             .target
             .thread
@@ -85,9 +93,24 @@ impl SavedPane {
             files: self.files,
             organizer: self.organizer,
             queue: self.queue,
+            incoming: Vec::new(),
+            after_files: None,
+            fresh: false,
             quotes: self.quotes.into_iter().map(Into::into).collect(),
         }
     }
+}
+
+/// Check the saved layout with the replacement build before the old one exits.
+pub(crate) fn check_saved(file: &std::path::Path) -> Result<()> {
+    use std::io::Read;
+    let meta = file.symlink_metadata()?;
+    ensure!(
+        meta.is_file() && meta.len() <= 16 << 20,
+        "Invalid window session"
+    );
+    let saved: Workspace = serde_json::from_reader(std::fs::File::open(file)?.take(16 << 20))?;
+    saved.validate()
 }
 
 impl Workspace {
@@ -135,6 +158,7 @@ impl Workspace {
     }
 
     fn apply(self, app: &mut Studio, shared: Vec<i64>, primary: bool) {
+        app.selector.queued = self.selections;
         app.sidebar = self.sidebar;
         app.display = self.display;
         app.accounts.statistics.metric = self.usage_metric;
@@ -143,11 +167,18 @@ impl Workspace {
         app.citing.shortcut = self.cite_key;
         app.speech.dictation.prefs = self.dictation;
         app.prefs = self.models.values;
-        app.collapsed = self.collapsed.into_iter().take(256).collect();
+        app.collapsed = self
+            .collapsed
+            .into_iter()
+            .take(crate::sidebar::FOLDS)
+            .collect();
         app.splits = self.splits;
         app.reading = self.reading;
         for saved in self.parked.into_iter().take(DRAFT_LIMIT) {
-            app.drafts.push(saved.restore(app));
+            let pane = saved.restore(app);
+            if pane.has_draft() {
+                app.drafts.push(pane);
+            }
         }
         let shared_changed = !self
             .open
@@ -158,7 +189,7 @@ impl Workspace {
             && shared_changed
             && self.open.iter().all(|pane| {
                 pane.queue.is_empty()
-                    && pane.draft.is_empty()
+                    && pane.draft.trim().is_empty()
                     && pane.files.is_empty()
                     && pane.quotes.is_empty()
             })
@@ -195,7 +226,15 @@ impl Studio {
         let Some(store) = self.store.clone() else {
             return Ok(());
         };
-        let session = Session::reserve(&store, Client::Desktop)?;
+        let mut args = std::env::args_os().skip(1).peekable();
+        if args.peek().is_some_and(|v| v == "--check-ui") {
+            args.next();
+        }
+        let preferred = args
+            .next()
+            .filter(|v| v == "--resume-window")
+            .and_then(|_| args.next()?.to_str()?.parse().ok());
+        let session = Session::reserve_preferred(&store, Client::Desktop, preferred)?;
         let shared = store.layout()?;
         if let Some(saved) = session.load::<Workspace>()? {
             saved.validate()?;
@@ -246,8 +285,13 @@ impl Studio {
     }
 
     pub fn draft_changed(&mut self, tx: &mut rune::Tx) {
+        self.recall.reset();
         self.style_drafts();
         self.sync_suggest();
+        self.schedule_session_save(tx);
+    }
+
+    pub(crate) fn schedule_session_save(&mut self, tx: &mut rune::Tx) {
         if self.session.is_some() {
             self.pending.draft_save.edited();
             if let Some(wait) = self.pending.draft_save.wait() {
@@ -289,8 +333,14 @@ impl Studio {
 
     pub fn save_workspace(&self) -> Result<()> {
         let workspace = Workspace {
-            open: self.panes().map(SavedPane::from).collect(),
-            parked: self.drafts.iter().map(SavedPane::from).collect(),
+            selections: self.selector.queued.clone(),
+            open: self.panes().map(|p| SavedPane::capture(self, p)).collect(),
+            parked: self
+                .drafts
+                .iter()
+                .filter(|p| p.has_draft())
+                .map(|p| SavedPane::capture(self, p))
+                .collect(),
             focus: self.active.number,
             zoom: self.expanded,
             sidebar: self.sidebar,

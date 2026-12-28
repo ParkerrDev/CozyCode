@@ -53,9 +53,9 @@ impl Studio {
         let active = nav.active().and_then(|k| turns.binary_search(&k).ok());
         let mut box_el = el()
             .key(format!("turn-map-{id}"))
-            .absolute(strip.left, strip.top - 5.)
+            .absolute(strip.left, strip.top - 4.)
             .w(strip.width)
-            .h(strip.height + 10.);
+            .h(strip.height + 8.);
         let mut track = Self::track(id, turns.clone(), strip);
         let index = active.or_else(|| nav.current(turns)).unwrap_or_default();
         let prompt = turns
@@ -72,13 +72,12 @@ impl Studio {
             && let Some(current) = nav.current(turns)
         {
             if let Some(prev) = current.checked_sub(1).and_then(|i| turns.get(i)) {
-                box_el = box_el.child(self.turn_arrow(id, *prev, -27., true));
+                box_el = box_el.child(self.turn_arrow(id, *prev, -24., true));
             }
             if let Some(next) = turns.get(current.saturating_add(1))
-                && (h.before.is_some()
-                    || !nav.visible.contains(&h.messages.last().map_or(0, |m| m.id)))
+                && (h.before.is_some() || nav.away)
             {
-                box_el = box_el.child(self.turn_arrow(id, *next, strip.height + 13., false));
+                box_el = box_el.child(self.turn_arrow(id, *next, strip.height + 10., false));
             }
         }
         if let Some(index) = active
@@ -88,7 +87,8 @@ impl Studio {
             let [w, height] = nav.size;
             let y = strip.y(index, turns.len());
             let half = if content.1.is_some() { 54. } else { 22. };
-            let top = (strip.top + y - half).clamp(2., (height - 120.).max(2.));
+            let top =
+                (strip.top + y - half).clamp(2., (height - strip.dock - 2. * half - 4.).max(2.));
             let width = (w - strip.left - 42.).min(320.);
             let mut preview = self.preview_bubble(content, width);
             if h.before.is_none()
@@ -97,7 +97,7 @@ impl Studio {
             {
                 preview = self.preview_bubble((content.0, Some(job.live_text())), width);
             }
-            box_el = box_el.child(preview.absolute(32., top - strip.top + 5.));
+            box_el = box_el.child(preview.absolute(32., top - strip.top + 4.));
         }
         box_el
     }
@@ -122,7 +122,7 @@ impl Studio {
             .last()
             .and_then(|a| turns.partition_point(|k| k <= a).checked_sub(1))
             .map(mark);
-        let mut layer = el().absolute(0., 5.).w(24.).h(strip.height).a11y_hidden();
+        let mut layer = el().absolute(0., 4.).w(24.).h(strip.height).a11y_hidden();
         for n in 0..strip.marks {
             let distance = selected.map(|i| n.abs_diff(i));
             let width = match distance {
@@ -133,11 +133,11 @@ impl Studio {
             };
             let visible = first.zip(last).is_some_and(|(a, b)| n >= a && n <= b);
             let color = if visible {
-                c.text.alpha(0.64)
+                c.text.alpha(0.55)
             } else if distance == Some(0) {
-                c.muted.alpha(0.65)
+                c.muted.alpha(0.6)
             } else {
-                c.muted.alpha(0.28)
+                c.muted.alpha(0.25)
             };
             let mut line = el()
                 .key(format!("tick-{n}"))
@@ -158,7 +158,7 @@ impl Studio {
 
     fn preview_bubble(&self, (question, reply): (&str, Option<&str>), width: f32) -> El {
         let c = self.data.colors;
-        let question = prose(question);
+        let question = prose(&crate::references::restore(question, self.data.workspace).text);
         let mut bubble = col()
             .key("turn-preview")
             .w(width)
@@ -324,7 +324,7 @@ impl Studio {
             .role("slider")
             .focusable(true)
             .w(strip.width)
-            .h(strip.height + 10.)
+            .h(strip.height + 8.)
             .hit()
             .cursor(Cursor::Pointer)
             .wheel_passes_below()
@@ -338,7 +338,7 @@ impl Studio {
                     tx.live_only();
                     return;
                 }
-                let target = turns.get(strip.index(p.y - 5., turns.len())).copied();
+                let target = turns.get(strip.index(p.y - 4., turns.len())).copied();
                 let nav = &mut s.reading.entry(id).or_default().map;
                 if nav.hover == target {
                     tx.live_only();
@@ -349,13 +349,14 @@ impl Studio {
                 s.request_preview(id);
             })
             .on_drag(move |s: &mut Self, d: &mut Drag, tx| {
-                let Some(&target) = drag.get(strip.index(d.y - 5., drag.len())) else {
+                let Some(&target) = drag.get(strip.index(d.y - 4., drag.len())) else {
                     return;
                 };
                 let nav = &mut s.reading.entry(id).or_default().map;
                 nav.focus = None;
-                nav.hover = (!d.cancelled()).then_some(target);
-                if d.phase == Phase::Up && !d.cancelled() {
+                let inside = (0. ..=d.w).contains(&d.x) && (0. ..=d.h).contains(&d.y);
+                nav.hover = (inside && !d.cancelled()).then_some(target);
+                if d.phase == Phase::Up && nav.hover.is_some() {
                     s.select_turn(id, target, tx);
                 } else {
                     s.request_preview(id);

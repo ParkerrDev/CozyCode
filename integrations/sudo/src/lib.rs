@@ -1,14 +1,14 @@
 //! Root commands for coding agents on Omarchy and macOS, with a password the
 //! agents never see.
 //!
-//! `skill/` says how an agent uses it, and `boocode sudo help` how a person
+//! `skill/` says how an agent uses it, and `cozycode sudo help` how a person
 //! does. What this does not protect against: a command that an agent runs as
 //! root can do anything root can.
 //!
 //! Everything that knows about the credential, the pty, the policy and the
 //! protocols is here, and none of it prints: it says what it has to say to a
 //! [`report::Say`] and answers its callers in values and in errors. The
-//! command line over it is `src/sudo_cli.rs` of `BooCode`.
+//! command line over it is `src/sudo_cli.rs` of `CozyCode`.
 
 pub mod audit;
 pub mod claude;

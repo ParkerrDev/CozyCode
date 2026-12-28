@@ -36,7 +36,7 @@ const TASKS: [(&str, &str, &str); 8] = [
     ("Codex", "Add release notes", "GPT-5.4"),
 ];
 
-fn fixture(dir: &TempDir, theme: &str) -> Result<(Store, Vec<i64>)> {
+pub(crate) fn fixture(dir: &TempDir, theme: &str) -> Result<(Store, Vec<i64>)> {
     let store = Store::at(dir.path())?;
     let mut ids = Vec::new();
     for (i, (provider, title, _)) in TASKS.iter().enumerate().rev() {
@@ -65,7 +65,7 @@ pub(crate) fn dialogue() -> Vec<omarchycode::Message> {
     ].into_iter().map(|(id,role,body)| omarchycode::Message{id,work:None,organization:false,citations:Vec::new(),attachments:Vec::new(),role:role.into(),body:body.into(),edited:false,can_redo:false,version:0}).collect()
 }
 
-fn conversation(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
+pub(crate) fn conversation(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
     let mut rt = open(dir, size)?;
     let active = rt
         .state
@@ -230,6 +230,7 @@ fn chat_samples(
     click(rt, "find-close")?;
     compose_samples(rt, capture)?;
     voice_samples(capture)?;
+    crate::check::check_order(|live| capture(live, "live-order", 1420, 900))?;
     crate::check::check_stream(|live| capture(live, "live-selection", 1420, 900))?;
     activity_sample(capture)?;
     handoff::handoff_samples(capture)?;
@@ -305,12 +306,14 @@ fn activity_sample(
                 turn: "a".repeat(32),
                 elapsed_ms: 12_700,
                 tools: 4,
+                notes: false,
             });
             s.work.sample(reply.id);
         }
         tx.settle();
     });
     rt.frame(0.);
+    click(&mut rt, "calls-4-0-group")?;
     anyhow::ensure!(rt.find("calls-4-3").is_some(), "Missing tool call");
     capture(&mut rt, "tool-calls", 1420, 900)
 }
@@ -393,6 +396,8 @@ fn review_sample(rt: &mut Runtime<Studio>) -> Result<()> {
             .zip(targets)
             .skip(1)
             .map(|(t, (group, title))| omarchycode::organize::Proposal {
+                placement: None,
+                context: omarchycode::organize::Context::default(),
                 project: t.project,
                 id: t.id,
                 before: t.title.clone(),
@@ -449,7 +454,6 @@ fn limits_samples(
     capture(rt, "usage", 1420, 900)?;
     click(rt, "limit-Weekly-Hydronautica")?;
     capture(rt, "usage-account", 1420, 900)?;
-    click(rt, "limits-use-reset")?;
     rt.update(|s, tx| {
         s.accounts.limits.sample_review("Hydronautica");
         tx.settle();
@@ -803,8 +807,6 @@ fn pages(
     click(rt, "category-appearance")?;
     capture(rt, "settings", 1420, 900)?;
     click(rt, "close-panel")?;
-    click(rt, "new")?;
-    capture(rt, "new", 1420, 900)?;
     project_sample(rt, capture)?;
     preset_samples(rt, capture)?;
     plans_sample(capture)?;
@@ -813,7 +815,7 @@ fn pages(
         tx.settle();
     });
     rt.frame(0.);
-    click(rt, "pick-Codex-gpt-6.3-astra")?;
+    click(rt, "options-pick-Codex-gpt-6.3-astra")?;
     click(rt, "effort-3")?;
     capture(rt, "chooser", 1420, 900)?;
 
@@ -1083,6 +1085,13 @@ fn project_sample(
     rt: &mut Runtime<Studio>,
     capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
 ) -> Result<()> {
+    click(rt, "new")?;
+    capture(rt, "new-thread", 1420, 900)?;
+    click(
+        rt,
+        &format!("project-pick-{}", rt.state.active.target.project),
+    )?;
+    capture(rt, "new", 1420, 900)?;
     rt.update(|s, tx| {
         s.show(Panel::Project, tx);
         s.project_mode(crate::projects::Source::Create, tx);
@@ -1161,4 +1170,45 @@ fn plans_sample(
     rt.update(|_, tx| tx.settle());
     rt.frame(1.);
     capture(&mut rt, "plans", 1420, 900)
+}
+
+#[cfg(test)]
+#[test]
+fn history_track_previews_and_jumps_with_a_pointer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let _fixture = fixture(&dir, "black")?;
+    let mut rt = conversation(&dir, (1420., 900.))?;
+    timeline_sample(&mut rt)?;
+    let [x, y, w, _] = rt
+        .elements()
+        .into_iter()
+        .find(|el| el.key.as_deref() == Some("turns"))
+        .context("track")?
+        .rect;
+    let x = x + w * 0.5;
+    rt.pointer_move(x, y + 4.);
+    rt.frame(0.05);
+    rt.pointer_down(x, y + 4.);
+    rt.pointer_up(x, y + 4.);
+    rt.pointer_move(x + w, y + 4.);
+    for _ in 0..18 {
+        rt.frame(0.05);
+    }
+    let id = rt.state.active.target.thread.context("thread")?;
+    let first = rt
+        .state
+        .data
+        .histories
+        .get(&id)
+        .and_then(|h| h.messages.iter().find(|m| m.role == "user"))
+        .context("first prompt")?;
+    anyhow::ensure!(
+        rt.state
+            .reading
+            .get(&id)
+            .is_some_and(|r| r.map.visible.contains(&first.id)),
+        "jump missed first prompt"
+    );
+    anyhow::ensure!(rt.find("turn-preview").is_none());
+    Ok(())
 }

@@ -122,6 +122,35 @@ async fn turning_access_off_closes_the_port_and_another_process_can_take_it() ->
 }
 
 #[test]
+fn opening_the_firewall_keeps_the_listener_and_allows_repair() -> Result<()> {
+    let (_dir, store) = store()?;
+    let before = read(&store)?.context("no identity")?;
+    assert!(request_rule(&store, |_| anyhow::bail!("cancelled")).is_err());
+    assert!(read(&store)?.as_ref() == Some(&before));
+    for _ in 0..2 {
+        let mut requested = None;
+        request_rule(&store, |port| {
+            requested = Some(port);
+            Ok(())
+        })?;
+        assert_eq!(requested, Some(before.port));
+        let now = read(&store)?.context("lost identity")?;
+        assert!(now.passed && now.same_listener(&before));
+    }
+    Ok(())
+}
+
+#[test]
+fn approval_cannot_restore_phone_access_turned_off_during_the_prompt() -> Result<()> {
+    let (_dir, store) = store()?;
+    let result = request_rule(&store, |_| set_door(&store, false));
+    assert!(result.is_err());
+    assert!(!door(&store)?.on);
+    assert!(request_rule(&store, |_| Ok(())).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_code_round_trips_and_only_its_own_certificate_is_trusted() -> Result<()> {
     let identity = fresh()?;
     let home = Home {

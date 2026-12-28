@@ -3,7 +3,7 @@
 > A second port of the core rules, beside [core](../core). Merged from `t3/port-core-domain-rules`. `rust/` holds the code that
 > recorded its references. It is kept to read and is not built.
 
-The pure rules of P3 Code (no I/O): thread links, model names, citations,
+The pure rules of CozyCode (no I/O): thread links, model names, citations,
 send grace, drafts, branches and the model catalog. They live in one Kern
 program, `core.kn`, so the text helpers are shared. `core RULE` reads framed
 cases on standard input and writes framed results, so one build checks

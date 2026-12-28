@@ -1,4 +1,4 @@
-//! `BooCode`'s own MCP server: the app as a set of tools, so a person can ask
+//! `CozyCode`'s own MCP server: the app as a set of tools, so a person can ask
 //! an agent for anything they could click. It speaks JSON-RPC over the pipes
 //! it is given and works through the same checked operations as the window,
 //! which shows every change at once because both read one workspace.
@@ -9,9 +9,12 @@ mod change;
 mod extend;
 mod goals;
 mod launch;
+#[cfg(target_os = "linux")]
+mod passwords;
 mod preferences;
 mod projects;
 mod providers;
+mod reload;
 mod tasks;
 #[cfg(test)]
 mod tests;
@@ -28,19 +31,20 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 
 /// The name agents know the server by.
-pub const NAME: &str = "boocode";
+pub const NAME: &str = "cozycode";
 const PROTOCOL: &str = "2025-06-18";
 const MAX_LINE: u64 = 4 * 1024 * 1024;
 
-const ABOUT: &str = "BooCode is the app you are running in. These tools are its controls: \
+const ABOUT: &str = "CozyCode is the app you are running in. These tools are its controls: \
 threads, projects, providers and accounts, models, presets, fallback order, settings, the window \
-itself, and the state of this computer. When the person asks BooCode to do or change something, \
+itself, and the state of this computer. After changing or installing MCP tools or skills, call reload_tools and search again. Show local images and video with ![caption](<absolute path>) in replies. When you need a decision, use ask_user. For visual choices, \
+attach an absolute local media path to each option. Set multiple for a shortlist. When the person asks CozyCode to do or change something, \
 do it with these tools instead of explaining where to click. Leave out `thread` to mean the \
 thread you are in. For work with more than one step keep the task list the person sees over \
 the prompt: add_tasks first, update_tasks as you go. Other agents may work here too: settle \
-who does what with `say`, never in a thread, and without asking the person. Changes show in the open window at once. Never edit BooCode's files yourself.";
+who does what with `say`, never in a thread, and without asking the person. Changes show in the open window at once. Never edit CozyCode's files yourself.";
 
-const OFF: &str = "The person turned this off. Agents may not see or change BooCode until it is \
+const OFF: &str = "The person turned this off. Agents may not see or change CozyCode until it is \
 turned on in Settings, Agent access.";
 
 /// The tools that change nothing an open window shows.
@@ -140,17 +144,28 @@ impl<'a> Server<'a> {
             Vec::new()
         };
         if self.root().offered() {
-            all.extend(boocode_sudo::mcp::offered());
+            all.extend(cozycode_sudo::mcp::offered());
+        }
+        #[cfg(target_os = "linux")]
+        if self.passwords_allowed().unwrap_or(false)
+            && let Value::Array(tools) = keep::mcp::definitions()
+        {
+            all.extend(tools);
         }
         all
     }
 
     fn about(&self) -> String {
-        if self.root().offered() {
-            format!("{ABOUT}\n\n{}", boocode_sudo::mcp::instructions())
-        } else {
-            ABOUT.to_owned()
+        let mut about = ABOUT.to_owned();
+        #[cfg(target_os = "linux")]
+        if self.passwords_allowed().unwrap_or(false) {
+            about.push_str("\nUse CozyCode's keep_list and keep_* tools for saved passwords. Never ask for values in chat.");
         }
+        if self.root().offered() {
+            about.push_str("\n\n");
+            about.push_str(cozycode_sudo::mcp::instructions());
+        }
+        about
     }
 
     fn call(&self, name: &str, args: Value) -> Result<Value> {
@@ -168,6 +183,14 @@ impl<'a> Server<'a> {
             "status" => {
                 let catalog::Nothing {} = arguments(args)?;
                 self.status()
+            }
+            "reload_tools" => {
+                let catalog::Nothing {} = arguments(args)?;
+                self.reload_tools()
+            }
+            "ask_user" => {
+                let question = arguments(args)?;
+                self.store.ask_person(self.thread(None)?, &question)
             }
             "list_threads" => self.list_threads(&arguments(args)?),
             "read_thread" => self.read_thread(&arguments(args)?),
@@ -219,6 +242,10 @@ impl<'a> Server<'a> {
     }
 
     fn result(&self, name: &str, args: Value) -> Value {
+        #[cfg(target_os = "linux")]
+        if name.starts_with("keep_") {
+            return self.passwords(name, &args);
+        }
         let done = if crate::access::Root::knows(name) {
             match self.root().call(name, &args) {
                 Ok(result) => return result,
@@ -249,8 +276,8 @@ impl<'a> Server<'a> {
         let result = match message.get("method").and_then(Value::as_str) {
             Some("initialize") => json!({
                 "protocolVersion": given("protocolVersion").cloned().unwrap_or(json!(PROTOCOL)),
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": NAME, "title": "BooCode", "version": env!("CARGO_PKG_VERSION")},
+                "capabilities": {"tools": {"listChanged":true}},
+                "serverInfo": {"name": NAME, "title": "CozyCode", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": self.about(),
             }),
             Some("ping") => json!({}),

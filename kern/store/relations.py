@@ -8,7 +8,7 @@ from schema_cases import OPTIONAL, typed_tables
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "store.kn"
-SCHEMA = HERE.parents[1] / "src/schema.sql"
+SCHEMA = HERE / "reference/sqlite/schema.sql"
 # A write checks the references to each kind of identity it can allocate.
 ROOTS = {"projects": 1, "threads": 2, "messages": 4}
 ALL = 8

@@ -1,7 +1,7 @@
-//! Registering BooCode with Claude Code: the MCP server, the hooks, and the
+//! Registering CozyCode with Claude Code: the MCP server, the hooks, and the
 //! skill that tells the agent how to use them.
 //!
-//! `boocode sudo install-claude` does all three and `boocode sudo uninstall-claude`
+//! `cozycode sudo install-claude` does all three and `cozycode sudo uninstall-claude`
 //! undoes them. The stored credential is not part of either.
 
 use crate::platform::Platform;
@@ -11,7 +11,7 @@ use crate::util;
 use serde_json::Value;
 use std::path::PathBuf;
 
-/// The skill, as it ships for Omarchy. `{{ELEVATE_BIN}}` in it is where this
+/// The skill, as it ships for Omarchy. `{{COZYCODE_SUDO}}` in it is where this
 /// program is.
 const SKILL: &str = include_str!("../skill/SKILL.md");
 
@@ -25,10 +25,13 @@ pub fn skill(platform: Platform, bin: &str) -> String {
         Platform::Omarchy => SKILL,
         Platform::Mac => SKILL_MAC,
     };
-    text.replace("{{ELEVATE_BIN}}", bin)
+    text.replace(
+        "{{COZYCODE_SUDO}}",
+        &format!("{} sudo", shell_words::quote(bin)),
+    )
 }
 
-/// Why BooCode could not be registered with Claude Code, or taken out again.
+/// Why CozyCode could not be registered with Claude Code, or taken out again.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("cannot run claude: {0}")]
@@ -42,7 +45,7 @@ pub enum Error {
 }
 
 /// Where everything is: this program, the `claude` command, and the two places
-/// in Claude Code's own directory that BooCode writes to.
+/// in Claude Code's own directory that CozyCode writes to.
 #[derive(Debug, Clone)]
 pub struct Environment {
     /// Where this program is, as the hooks and the server will call it.
@@ -68,23 +71,24 @@ impl Environment {
     }
 }
 
-/// The program the places outside BooCode call back: `elevate`, the name they
-/// have always used, which BooCode installs beside its own and which runs
-/// `boocode sudo`.
+/// Resolve the installed CozyCode command. An uninstalled build can also
+/// register itself directly without a second executable on PATH.
 #[must_use]
 pub fn current_binary() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|dir| dir.join("elevate")))
-        .filter(|p| p.exists())
-        .or_else(|| util::which("elevate").map(PathBuf::from))
-        .map_or_else(
-            || "elevate".to_string(),
-            |p| p.to_string_lossy().into_owned(),
-        )
+    std::env::current_exe().map_or_else(
+        |_| "cozycode".to_owned(),
+        |exe| {
+            let command = exe.with_file_name("cozycode");
+            if command.canonicalize().is_ok_and(|path| path == exe) {
+                command.to_string_lossy().into_owned()
+            } else {
+                exe.to_string_lossy().into_owned()
+            }
+        },
+    )
 }
 
-/// `boocode sudo install-claude`.
+/// `cozycode sudo install-claude`.
 ///
 /// # Errors
 ///
@@ -94,7 +98,7 @@ pub fn install(out: &mut impl Say) -> Result<(), Error> {
     install_in(&Environment::detect(), out)
 }
 
-/// `boocode sudo uninstall-claude`.
+/// `cozycode sudo uninstall-claude`.
 ///
 /// # Errors
 ///
@@ -126,7 +130,11 @@ pub fn uninstall_in(env: &Environment, out: &mut impl Say) -> Result<(), Error> 
     if let Some(claude) = &env.claude {
         // Removing a server that was never registered is not a failure, and
         // the line below is said either way, as it always was.
-        let _ = util::run_capture(claude, &["mcp", "remove", "elevate", "-s", "user"], None);
+        let _ = util::run_capture(
+            claude,
+            &["mcp", "remove", "cozycode-sudo", "-s", "user"],
+            None,
+        );
         out.line("removed the MCP server");
     }
 
@@ -139,7 +147,7 @@ pub fn uninstall_in(env: &Environment, out: &mut impl Say) -> Result<(), Error> 
     // this to do about it.
     let _ = std::fs::remove_dir_all(&env.skill_dir);
     out.line("removed the skill");
-    out.line("\nThe stored credential is untouched. Run `boocode sudo revoke` to destroy it.");
+    out.line("\nThe stored credential is untouched. Run `cozycode sudo revoke` to destroy it.");
     Ok(())
 }
 
@@ -150,15 +158,31 @@ fn register_server(env: &Environment, out: &mut impl Say) -> Result<(), Error> {
     // before, so let the CLI own it rather than editing the file ourselves.
     let Some(claude) = &env.claude else {
         out.line("`claude` is not on PATH; register the server yourself:");
-        out.line(format!("  claude mcp add -s user elevate -- {bin} mcp"));
+        out.line(format!(
+            "  claude mcp add -s user cozycode-sudo -- {bin} sudo mcp"
+        ));
         return Ok(());
     };
     // Out with any earlier registration first, so that this one replaces it;
     // there may be none, and then the CLI's complaint is not ours to pass on.
-    let _ = util::run_capture(claude, &["mcp", "remove", "elevate", "-s", "user"], None);
+    let _ = util::run_capture(
+        claude,
+        &["mcp", "remove", "cozycode-sudo", "-s", "user"],
+        None,
+    );
     let added = util::run_capture(
         claude,
-        &["mcp", "add", "-s", "user", "elevate", "--", bin, "mcp"],
+        &[
+            "mcp",
+            "add",
+            "-s",
+            "user",
+            "cozycode-sudo",
+            "--",
+            bin,
+            "sudo",
+            "mcp",
+        ],
         None,
     )
     .map_err(Error::Run)?;
@@ -170,7 +194,7 @@ fn register_server(env: &Environment, out: &mut impl Say) -> Result<(), Error> {
             String::from_utf8_lossy(&added.stderr).trim()
         ));
         out.line(format!(
-            "  run this yourself:  claude mcp add -s user elevate -- {bin} mcp"
+            "  run this yourself:  claude mcp add -s user cozycode-sudo -- {bin} sudo mcp"
         ));
     }
     Ok(())
@@ -212,7 +236,8 @@ mod tests {
     /// A directory of its own, with a `claude` in it that writes down what it
     /// was asked and answers with `status`.
     fn world(tag: &str, status: i32, complaint: &str) -> (Environment, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("elevate-claude-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("cozycode-sudo-claude-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("asked");
@@ -237,10 +262,10 @@ mod tests {
         }
         let _ = std::fs::remove_file(&log);
         let env = Environment {
-            bin: "/opt/tools/elevate".into(),
+            bin: "/opt/tools/cozycode".into(),
             claude: Some(fake.to_string_lossy().into_owned()),
             settings: dir.join("home/.claude/settings.json"),
-            skill_dir: dir.join("home/.claude/skills/elevate"),
+            skill_dir: dir.join("home/.claude/skills/cozycode-sudo"),
         };
         (env, dir)
     }
@@ -264,7 +289,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(dir.join("asked")).unwrap(),
-            "mcp remove elevate -s user\nmcp add -s user elevate -- /opt/tools/elevate mcp\n"
+            "mcp remove cozycode-sudo -s user\nmcp add -s user cozycode-sudo -- /opt/tools/cozycode sudo mcp\n"
         );
         let written = settings::read(&env.settings).unwrap();
         assert_eq!(
@@ -272,15 +297,15 @@ mod tests {
             settings::HOOK_EVENTS.len()
         );
         let skill = std::fs::read_to_string(env.skill_dir.join("SKILL.md")).unwrap();
-        assert!(skill.contains("/opt/tools/elevate"));
-        assert!(!skill.contains("{{ELEVATE_BIN}}"));
+        assert!(skill.contains("/opt/tools/cozycode"));
+        assert!(!skill.contains("{{COZYCODE_SUDO}}"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn each_system_gets_its_own_skill_and_the_mac_one_names_no_omarchy_tool() {
-        let linux = skill(Platform::Omarchy, "/opt/tools/elevate");
-        let mac = skill(Platform::Mac, "/opt/tools/elevate");
+        let linux = skill(Platform::Omarchy, "/opt/tools/cozycode");
+        let mac = skill(Platform::Mac, "/opt/tools/cozycode");
         assert!(linux.contains("`omarchy_run`"));
         assert!(mac.contains("Homebrew"));
         for omarchy in [
@@ -292,9 +317,9 @@ mod tests {
             assert!(!mac.contains(omarchy), "the macOS skill mentions {omarchy}");
         }
         for text in [&linux, &mac] {
-            assert!(text.starts_with("---\nname: elevate\ndescription: "));
-            assert!(text.contains("/opt/tools/elevate setup"));
-            assert!(!text.contains("{{ELEVATE_BIN}}"));
+            assert!(text.starts_with("---\nname: cozycode-sudo\ndescription: "));
+            assert!(text.contains("/opt/tools/cozycode sudo setup"));
+            assert!(!text.contains("{{COZYCODE_SUDO}}"));
             assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'));
         }
     }
@@ -306,7 +331,7 @@ mod tests {
         install_in(&env, &mut said).unwrap();
         assert!(said.as_str().starts_with(
             "could not register the MCP server: already exists\n  run this yourself:  \
-             claude mcp add -s user elevate -- /opt/tools/elevate mcp\ninstalled 5 hooks into "
+             claude mcp add -s user cozycode-sudo -- /opt/tools/cozycode sudo mcp\ninstalled 5 hooks into "
         ));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -319,7 +344,7 @@ mod tests {
         install_in(&env, &mut said).unwrap();
         assert!(said.as_str().starts_with(
             "`claude` is not on PATH; register the server yourself:\n  claude mcp add -s user \
-             elevate -- /opt/tools/elevate mcp\ninstalled 5 hooks into "
+             cozycode-sudo -- /opt/tools/cozycode sudo mcp\ninstalled 5 hooks into "
         ));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -340,7 +365,7 @@ mod tests {
             said.as_str(),
             format!(
                 "removed the MCP server\nremoved the hooks from {}\nremoved the skill\n\
-                 \nThe stored credential is untouched. Run `boocode sudo revoke` to destroy it.\n",
+                 \nThe stored credential is untouched. Run `cozycode sudo revoke` to destroy it.\n",
                 env.settings.display()
             )
         );

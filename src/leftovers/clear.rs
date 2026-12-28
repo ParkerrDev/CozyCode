@@ -60,7 +60,7 @@ fn used(part: &Part) -> i64 {
     walk.measure(&part.path, None).used
 }
 
-fn clear(item: &Item) -> Result<Cleared> {
+fn clear(item: &Item, t3: &super::t3::Folders) -> Result<Cleared> {
     let occupied = scan::occupied();
     let mut out = Cleared {
         trash: item.kind != Kind::Build,
@@ -79,7 +79,7 @@ fn clear(item: &Item) -> Result<Cleared> {
         if !same(&part.path) || !part.path.starts_with(&item.path) {
             continue;
         }
-        if scan::busy(&part.path, used(part), &occupied) {
+        if t3.holds(&part.path) || scan::busy(&part.path, used(part), &occupied) {
             out.busy = out.busy.saturating_add(1);
             continue;
         }
@@ -106,6 +106,7 @@ impl Store {
         let (_, mut found) = self
             .leftovers()?
             .ok_or_else(|| invalid("Look for leftovers first"))?;
+        let t3 = super::t3::Folders::current();
         let mut total = Cleared::default();
         let mut failed = None;
         for (path, kind) in chosen.iter().take(4096) {
@@ -119,7 +120,7 @@ impl Store {
             let Some(item) = found.items.get(at) else {
                 continue;
             };
-            match clear(item) {
+            match clear(item, &t3) {
                 Ok(done) => {
                     total.bytes = total.bytes.saturating_add(done.bytes);
                     total.busy = total.busy.saturating_add(done.busy);
@@ -146,6 +147,7 @@ impl Store {
             return Ok(Cleared::default());
         };
         let line = now().saturating_sub(days.saturating_mul(86_400));
+        let t3 = super::t3::Folders::current();
         let mut total = Cleared::default();
         let old = found
             .items
@@ -159,7 +161,7 @@ impl Store {
                 ..item.clone()
             };
             // One that cannot go is offered again on the page.
-            let done = clear(&item).unwrap_or_default();
+            let done = clear(&item, &t3).unwrap_or_default();
             total.bytes = total.bytes.saturating_add(done.bytes);
         }
         Ok(total)

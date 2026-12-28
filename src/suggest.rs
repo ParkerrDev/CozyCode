@@ -5,7 +5,7 @@ mod rank;
 #[cfg(test)]
 mod tests;
 
-pub use rank::{command, entry, pull, skill};
+pub use rank::{ModelNames, command, entry, models, pull, skill, title};
 
 use regex::Regex;
 use std::sync::LazyLock;
@@ -49,7 +49,7 @@ pattern!(
 // `$5`, `$9.99`, `$10k`, `$5-10`, `$1,000+`, `$20/month` and `$3/1M` are money.
 pattern!(
     AMOUNT,
-    r"^\.?[0-9][0-9,._]*(?:[kK]|[mMbBtT]n?|[eE][0-9]+)?(?:[-–]\p{Sc}?(?:[0-9][0-9,._]*(?:[kK]|[mMbBtT]n?)?)?)?(?:\+[A-Za-z]*|%)?(?:/(?:[0-9]+(?:\.[0-9]+)?)?[A-Za-z]*)*[.,;:!?\p{Pe}*~]*$"
+    r#"^\.?[0-9][0-9,._]*(?:[kK]|[mMbBtT]n?|[eE][0-9]+)?(?:[-–]\p{Sc}?(?:[0-9][0-9,._]*(?:[kK]|[mMbBtT]n?|[eE][0-9]+)?)?)?(?:\+[A-Za-z]*|%)?(?:/(?:[0-9]+(?:\.[0-9]+)?)?[A-Za-z]*)*[.,;:!?\p{Pe}*~"'«“‘‹’”»›…]*$"#
 );
 // `@table.tsx:266-271` already names its lines.
 pattern!(LINES, r"[^:]:\d+(?:-\d+)?[^\w/\\]*$");

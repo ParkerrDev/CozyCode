@@ -7,7 +7,7 @@ use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const SKILL: &str = include_str!("../../skills/organize-threads/SKILL.md");
-pub const DRAFT: &str = "$organize-threads\nGroup my conversations into folders within each project. Give each thread a short, specific title. Keep good names and show me the proposed changes.";
+pub const DRAFT: &str = "$organize-threads\nOrganize my chats. Match unassigned threads to my local projects and GitHub repos, including ones I haven’t added. Use current project names. Show me which projects to add, repositories to clone and threads to move or rename. Move active threads when their turn finishes.";
 const BATCH: usize = 32;
 
 #[must_use]
@@ -16,16 +16,7 @@ pub fn triggered(prompt: &str) -> bool {
 }
 
 pub(crate) fn organizer_input(batch: &[Proposal], prompt: &str, note: &str) -> String {
-    let items: Vec<_> = batch
-        .iter()
-        .take(BATCH)
-        .map(|p| {
-            json!({
-                "id": p.id, "project": p.project,
-                "title": clean(&p.before,80), "opening": p.title, "group": clean(&p.previous,32)
-            })
-        })
-        .collect();
+    let items: Vec<_> = batch.iter().take(BATCH).map(super::input_item).collect();
     let input = json!({"request":prompt,"threads":items});
     if note.is_empty() {
         return format!("{SKILL}\n{input}");
@@ -46,14 +37,15 @@ struct Run {
 
 fn candidates(db: &Connection, thread: i64) -> Result<Vec<Proposal>> {
     let rows=db.prepare("SELECT t.project,t.id,t.title,coalesce(g.name,''),
-        (SELECT substr(body,1,240) FROM messages WHERE thread=t.id AND role='user' ORDER BY id LIMIT 1)
+        (SELECT substr(body,1,240) FROM current_messages WHERE thread=t.id AND role='user' ORDER BY id LIMIT 1)
         FROM threads t LEFT JOIN thread_groups g ON g.thread=t.id
-        WHERE t.status!='running' AND t.id!=? AND coalesce(t.source,'') NOT GLOB 'away:*' AND EXISTS(SELECT 1 FROM messages WHERE thread=t.id AND role='user')
-        AND NOT EXISTS(SELECT 1 FROM messages m JOIN organization_plans p ON p.message=m.id WHERE m.thread=t.id)
+        WHERE t.id!=? AND coalesce(t.source,'') NOT GLOB 'away:*' AND EXISTS(SELECT 1 FROM current_messages WHERE thread=t.id AND role='user')
+        AND NOT EXISTS(SELECT 1 FROM thread_moves WHERE thread=t.id)
+        AND NOT EXISTS(SELECT 1 FROM current_messages m JOIN organization_plans p ON p.message=m.id WHERE m.thread=t.id)
         ORDER BY t.project,t.id DESC LIMIT 4097")?
         .query_map([thread],|r|{
             let opening:String=r.get(4)?;
-            Ok(Proposal{project:r.get(0)?,id:r.get(1)?,before:r.get(2)?,previous:r.get(3)?,group:String::new(),title:clean(&opening,100)})
+            Ok(Proposal{placement:None,context:super::Context::default(),project:r.get(0)?,id:r.get(1)?,before:r.get(2)?,previous:r.get(3)?,group:String::new(),title:clean(&opening,100)})
         })?.collect::<rusqlite::Result<Vec<_>>>()?;
     check(rows.len() <= 4096, "More than 4096 conversations")?;
     Ok(rows)
@@ -90,7 +82,7 @@ fn begin(
     let candidates = candidates(db, thread)?;
     db.execute(
         "UPDATE threads SET status='running',title=CASE WHEN EXISTS
-            (SELECT 1 FROM messages WHERE thread=threads.id) THEN title ELSE 'Organize threads' END WHERE id=?",
+            (SELECT 1 FROM current_messages WHERE thread=threads.id) THEN title ELSE 'Organize threads' END WHERE id=?",
         [thread],
     )?;
     db.execute(
@@ -109,6 +101,52 @@ fn begin(
 }
 
 impl Run {
+    fn ask(
+        &mut self,
+        store: &Store,
+        text: &str,
+        cancel: &AtomicBool,
+        emit: &mut impl FnMut(Output<'_>),
+    ) -> Result<String> {
+        let thread = self.thread;
+        let gate = store.gate()?;
+
+        let (text, _) = gate.outgoing(text, "")?;
+        check(text.len() < 120_000, "Shorten the organizer request")?;
+        let scratch = tempfile::tempdir()?;
+        let path = scratch.path().canonicalize()?;
+        let root = path
+            .to_str()
+            .ok_or_else(|| invalid("Invalid temporary folder"))?;
+        let request = Request {
+            files: None,
+            link_pulls: false,
+            session: crate::run::Session::Resume,
+            control: None,
+            without: crate::tools::Withheld::default(),
+            lean: false,
+            reach: crate::harness::Reach::Project,
+            command: None,
+            delegated: false,
+            profile: self.profile.clone(),
+            roots: vec![root.into()],
+            watch: Some(Watch::new(store, thread, &self.turn, &text, None)?),
+            patience: None,
+            text,
+            thread,
+            gate,
+        };
+        provider::execute(&request, cancel, |event| match event {
+            Output::Tool(tool) => {
+                if let Some(row) = self.log.record(tool) {
+                    emit(Output::Tool(row));
+                }
+            }
+            Output::Permission(_) => emit(event),
+            _ => (),
+        })
+    }
+
     fn suggest(
         &mut self,
         store: &Store,
@@ -116,13 +154,22 @@ impl Run {
         cancel: &AtomicBool,
         mut emit: impl FnMut(Output<'_>),
     ) -> Result<()> {
-        let total = self.candidates.len();
-        for (index, batch) in self
-            .candidates
-            .chunks_mut(BATCH)
-            .enumerate()
-            .take(4096 / BATCH)
-        {
+        if cancel.load(Ordering::Acquire) {
+            return Err(Error::Stopped);
+        }
+        emit(Output::Progress(
+            "Checking projects and GitHub repositories",
+        ));
+        let catalog = super::catalog::Catalog::load(store, true)?;
+        catalog.enrich(&store.db()?, &mut self.candidates)?;
+        if catalog.offline {
+            emit(Output::Progress(
+                "GitHub unavailable. Using local projects and Git origins.",
+            ));
+        }
+        let mut plan = std::mem::take(&mut self.candidates);
+        let total = plan.len();
+        for (index, batch) in plan.chunks_mut(BATCH).enumerate().take(4096 / BATCH) {
             if cancel.load(Ordering::Acquire) {
                 return Err(Error::Stopped);
             }
@@ -132,48 +179,14 @@ impl Run {
                 "Reviewing conversations {} to {end} of {total}",
                 start.saturating_add(1)
             )));
-            let gate = store.gate()?;
             let text = organizer_input(batch, prompt, &self.guidance);
-            let (text, _) = gate.outgoing(&text, "")?;
-            check(text.len() < 120_000, "Shorten the organizer request")?;
-            let scratch = tempfile::tempdir()?;
-            let path = scratch.path().canonicalize()?;
-            let root = path
-                .to_str()
-                .ok_or_else(|| invalid("Invalid temporary folder"))?;
-            let request = Request {
-                files: None,
-                link_pulls: false,
-                session: crate::run::Session::Resume,
-                control: None,
-                without: crate::tools::Withheld::default(),
-                lean: false,
-                reach: crate::harness::Reach::Project,
-                command: None,
-                delegated: false,
-                profile: self.profile.clone(),
-                roots: vec![root.into()],
-                watch: Some(Watch::new(store, self.thread, &self.turn, &text, None)?),
-                patience: None,
-                text,
-                thread: self.thread,
-                gate,
-            };
-            let response = provider::execute(&request, cancel, |event| match event {
-                Output::Tool(tool) => {
-                    if let Some(row) = self.log.record(tool) {
-                        emit(Output::Tool(row));
-                    }
-                }
-                Output::Permission(_) => emit(event),
-                _ => (),
-            })?;
+            let response = self.ask(store, &text, cancel, &mut emit)?;
             decode(batch, &response).map_err(|_| {
                 invalid("The model returned an incomplete or invalid proposal. No changes applied.")
             })?;
         }
-        self.candidates
-            .retain(|p| p.title != p.before || p.group != p.previous);
+        super::catalog::finish(&mut plan);
+        self.candidates = plan;
         Ok(())
     }
 
@@ -280,7 +293,7 @@ impl Store {
     pub fn organization_plan(&self, thread: i64, message: i64) -> Result<Vec<Proposal>> {
         let db = self.db()?;
         let json: String = db.query_row(
-            "SELECT p.plan FROM organization_plans p JOIN messages m ON m.id=p.message
+            "SELECT p.plan FROM organization_plans p JOIN current_messages m ON m.id=p.message
              WHERE m.thread=? AND m.id=? AND m.role='assistant'",
             params![thread, message],
             |r| r.get(0),
@@ -296,7 +309,7 @@ impl Store {
         Ok(plan)
     }
 
-    /// Reopen only pending suggestions that still match idle conversations.
+    /// Reopen only pending suggestions that still match their conversations.
     /// # Errors
     /// Reports unavailable plans or an unreadable project.
     pub fn organization_review(&self, thread: i64, message: i64) -> Result<Vec<Proposal>> {
@@ -306,11 +319,34 @@ impl Store {
         let mut current = snapshot.prepare(
             "SELECT 1 FROM threads t LEFT JOIN thread_groups g ON g.thread=t.id
              WHERE t.id=? AND t.project=? AND t.title=? AND coalesce(g.name,'')=?
-             AND t.status!='running'",
+             AND (t.status!='running' OR ?5)
+             AND NOT EXISTS(SELECT 1 FROM thread_moves WHERE thread=t.id)",
         )?;
         let mut pending = Vec::new();
-        for p in plan {
-            if current.exists(params![p.id, p.project, p.before, p.previous])? {
+        let mut named = snapshot.prepare("SELECT 1 FROM projects WHERE id=? AND name=?")?;
+        for mut p in plan {
+            if let Some(v) = &mut p.placement
+                && let Some(id) = super::registration::existing(&snapshot, v)?
+            {
+                v.id = id;
+                v.before.clone_from(&v.name);
+            }
+            if let Some(v) = &mut p.placement
+                && v.before != v.name
+                && named.exists(params![v.id, v.name])?
+            {
+                // A selected sibling already applied the shared project rename.
+                v.before.clone_from(&v.name);
+            }
+            if super::catalog::changed(&p)
+                && current.exists(params![
+                    p.id,
+                    p.project,
+                    p.before,
+                    p.previous,
+                    p.after_turn()
+                ])?
+            {
                 pending.push(p);
             }
         }

@@ -11,46 +11,72 @@ use crate::{
     identity::monogram,
     worker::Event,
 };
-use omarchycode::Project;
+use omarchycode::{
+    Project,
+    identity::{Gallery, Subject, Updates},
+};
 use rune::{El, Image, ImageCache, Key, SurfaceFit, TextEdit, TextStyle, Tx, Waker, el, row, text};
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 const ICON: f32 = 18.;
-/// Folders one round of looking for icons reads.
-const ROUND: usize = 64;
-const HELD: usize = 512;
+const POLL: Duration = Duration::from_secs(3);
 
-/// The icons found in project folders.
 #[derive(Default)]
 pub struct Marks {
     cache: Option<ImageCache>,
-    /// Every folder asked about, with the icon it turned out to have.
-    held: BTreeMap<String, Option<Image>>,
+    held: BTreeMap<Subject, Image>,
+    gallery: Option<Gallery>,
+    checked: Option<Instant>,
 }
 
-/// A folder and the image found in it.
-pub type Found = Vec<(String, Option<Vec<u8>>)>;
+#[derive(Debug)]
+pub struct Found {
+    gallery: Gallery,
+    updates: Updates,
+}
 
 impl Marks {
     pub fn start(&mut self, wake: Waker) {
         self.cache = Some(ImageCache::new(wake));
+        self.gallery = Some(Gallery::default());
     }
 
     pub fn forget(&mut self) {
-        self.held.clear();
+        self.checked = None;
     }
 
-    pub fn keep(&mut self, found: Found) {
-        let Some(cache) = &self.cache else { return };
-        for (root, bytes) in found {
-            let image = bytes.map(|bytes| cache.load_scaled(bytes, 24., 2.));
-            self.held.insert(root, image);
+    pub fn keep(&mut self, found: Found) -> bool {
+        self.gallery = Some(found.gallery);
+        let Some(cache) = &self.cache else {
+            return false;
+        };
+        for (key, bytes) in found.updates.images {
+            if let Some(bytes) = bytes {
+                self.held.insert(key, cache.load_scaled(bytes, 24., 2.));
+            } else {
+                self.held.remove(&key);
+            }
         }
+        found.updates.refresh
     }
 
-    fn get(&self, root: &str) -> Option<&Image> {
-        let image = self.held.get(root)?.as_ref()?;
+    pub fn pixels(&self, thread: &omarchycode::Thread) -> Option<rune::Pixels> {
+        self.get(Subject::Thread(thread.id))
+            .or_else(|| self.get(Subject::Project(thread.project)))
+            .map(|image| image.pixels().clone())
+    }
+
+    fn get(&self, key: Subject) -> Option<&Image> {
+        let image = self.held.get(&key)?;
         (image.is_ready() && image.error().is_none()).then_some(image)
+    }
+
+    fn remaining(&self) -> Duration {
+        self.checked
+            .map_or(Duration::ZERO, |at| POLL.saturating_sub(at.elapsed()))
     }
 }
 
@@ -61,38 +87,62 @@ pub struct Renaming {
 }
 
 impl Studio {
-    /// Looks for the icons of folders not asked about yet.
+    pub(crate) fn poll_marks(&mut self, tx: &mut Tx) {
+        if self.worker.is_none() {
+            return;
+        }
+        self.fetch_marks();
+        tx.wake_after(
+            self.threads
+                .marks
+                .remaining()
+                .max(Duration::from_millis(250)),
+        );
+    }
+
+    /// Only one scan can own the gallery at a time. A save during a scan
+    /// schedules another pass without clearing the images on screen.
     pub fn fetch_marks(&mut self) {
-        let marks = &mut self.threads.marks;
-        if marks.cache.is_none() {
-            return;
-        }
-        let projects = &self.data.overview.projects;
-        let next: Vec<String> = projects
-            .iter()
-            .filter_map(|p| p.roots.first())
-            .filter(|root| !marks.held.contains_key(*root))
-            .take(ROUND.min(HELD.saturating_sub(marks.held.len())))
-            .cloned()
-            .collect();
-        if next.is_empty() {
-            return;
-        }
-        for root in &next {
-            marks.held.insert(root.clone(), None);
-        }
         let Some(worker) = &self.worker else { return };
-        // Without its icon a project still has its initials.
-        let _sent = worker.task(move |_| {
-            let found = next
-                .into_iter()
-                .map(|root| {
-                    let icon = omarchycode::project_icon::find(&root);
-                    (root, icon)
-                })
-                .collect();
-            Event::Thread(Reply::Marks(found))
-        });
+        let marks = &mut self.threads.marks;
+        if !marks.remaining().is_zero() {
+            return;
+        }
+        let Some(mut gallery) = marks.gallery.take() else {
+            return;
+        };
+        marks.checked = Some(Instant::now());
+        let projects = self.data.overview.projects.clone();
+        if worker
+            .task(move |store| {
+                let updates = gallery.refresh(store, &projects).unwrap_or_default();
+                Event::Thread(Reply::Marks(Box::new(Found { gallery, updates })))
+            })
+            .is_err()
+        {
+            marks.gallery = Some(Gallery::default());
+        }
+    }
+
+    fn linked_mark(&self, key: Subject, size: f32) -> Option<El> {
+        let image = self.threads.marks.get(key)?;
+        Some(
+            el().w(size)
+                .h(size)
+                .radius(self.data.colors.soft(size * 0.25))
+                .pixels_fit(image.pixels(), SurfaceFit::Fit),
+        )
+    }
+
+    pub fn thread_mark(&self, id: i64, size: f32) -> Option<El> {
+        self.linked_mark(Subject::Thread(id), size)
+    }
+
+    pub fn target_mark(&self, target: Target, size: f32) -> El {
+        target
+            .thread
+            .and_then(|id| self.thread_mark(id, size))
+            .unwrap_or_else(|| self.project_mark(target.project, size))
     }
 
     pub fn scratch(&self, project: &Project) -> bool {
@@ -113,15 +163,8 @@ impl Studio {
                 .center()
                 .child(Icon::Chat.draw(size - 2., c.muted));
         }
-        let root = project.roots.first();
-        match root.and_then(|root| self.threads.marks.get(root)) {
-            Some(image) => el()
-                .w(size)
-                .h(size)
-                .radius(c.soft(size * 0.25))
-                .pixels_fit(image.pixels(), SurfaceFit::Fit),
-            None => monogram(&project.name, size, c),
-        }
+        self.linked_mark(Subject::Project(id), size)
+            .unwrap_or_else(|| monogram(&project.name, size, c))
     }
 
     pub fn project_row(&self, project: &Project, used: bool) -> El {
@@ -333,13 +376,13 @@ impl Studio {
     }
 
     /// A blank thread outside every project.
-    pub(super) fn new_scratch(&mut self, tx: &mut Tx) {
+    pub(crate) fn new_scratch(&mut self, move_draft: bool, tx: &mut Tx) {
         let Some(store) = &self.store else { return };
         let made = store.scratch().and_then(|id| Ok((id, store.snapshot()?)));
         match made {
             Ok((id, now)) => {
                 self.data.overview.projects = now.projects;
-                self.select(Target::blank(id), tx);
+                self.start_in(id, move_draft, tx);
             }
             Err(error) => self.note = Some(error.to_string()),
         }

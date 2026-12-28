@@ -13,10 +13,10 @@ fn source(db: &Connection, thread: i64) -> Result<Option<Source>> {
     Ok(db
         .query_row(
             "SELECT a.id,q.body,a.body FROM reply_turns t
-         JOIN messages q ON q.id=t.prompt JOIN messages a ON a.id=t.reply
+         JOIN current_messages q ON q.id=t.prompt JOIN current_messages a ON a.id=t.reply
          WHERE t.thread=?1 AND q.thread=?1 AND a.thread=?1
          AND a.role='assistant' AND q.role='user' AND q.source IS NULL AND a.source IS NULL
-         AND a.id=(SELECT max(id) FROM messages WHERE thread=?1)
+         AND a.id=(SELECT max(id) FROM current_messages WHERE thread=?1)
          AND length(cast(q.body AS blob)) BETWEEN 1 AND 4096
          AND length(cast(a.body AS blob)) BETWEEN 1 AND 8192
          AND NOT EXISTS(SELECT 1 FROM turn_issues WHERE turn=t.turn)

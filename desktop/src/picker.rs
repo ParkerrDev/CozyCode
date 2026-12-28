@@ -1,17 +1,29 @@
 mod catalog;
 mod defaults;
+mod switching;
 pub use defaults::Defaults;
 mod pool;
 #[cfg(test)]
 mod pool_tests;
 mod render;
+#[cfg(test)]
+mod tests;
 use crate::{Action, Change, Event, Panel, Studio};
 pub use catalog::{Catalog, Choice, Preferences};
 use omarchycode::Profile;
 use rune::{Key, Tx};
 
+#[derive(Clone, Debug)]
+pub enum Destination {
+    Pick(String, Option<String>, Option<String>),
+    Restore(Box<omarchycode::QueuedSelection>),
+}
+
 #[derive(Default)]
 pub struct Selector {
+    pub(crate) queued: std::collections::BTreeMap<i64, omarchycode::QueuedSelection>,
+    forcing: std::collections::BTreeMap<i64, Option<omarchycode::goal::Goal>>,
+    pub keep_open: bool,
     pub available: Catalog,
     pub defaults: Defaults,
     pub plans: crate::models::plans::Plans,
@@ -21,6 +33,7 @@ pub struct Selector {
     pub slop: crate::models::slop::State,
     pub web: crate::models::web::State,
     loading: bool,
+    pub(crate) catalog_at: Option<std::time::Instant>,
     /// The user asked for the list being read, so its outcome is worth a message.
     pub(crate) asked: bool,
     /// Accounts whose list could not be read since the picker last opened.
@@ -40,12 +53,14 @@ pub struct Selector {
 enum Listing {
     #[default]
     Models,
+    All,
     Accounts,
 }
 
 #[derive(Clone)]
 pub enum Input {
     Tab(Option<String>),
+    All,
     /// Show or hide the accounts of the open provider.
     Accounts,
     /// The account to use for the open provider, or automatic.
@@ -53,6 +68,7 @@ pub enum Input {
     /// Fold or unfold an account's superseded models.
     Legacy(String),
     Highlight(String, String),
+    Select(String, String),
     Effort((String, String), String),
     Apply,
     Favorite(String, String),
@@ -111,6 +127,7 @@ impl Studio {
     ) {
         self.selector.loading = false;
         if self.data.profiles == profiles {
+            self.selector.catalog_at = Some(std::time::Instant::now());
             self.load_scores();
             self.selector.defaults = defaults;
             self.saw_lists("cache", &available);
@@ -126,6 +143,7 @@ impl Studio {
     }
 
     pub fn open_picker(&mut self, tx: &mut Tx) {
+        self.selector.keep_open = false;
         self.selector.failed.clear();
         self.load_scores();
         let favorites = self.prefs.favorites.iter().any(|(p, id)| {
@@ -182,14 +200,16 @@ impl Studio {
                     .and_then(|n| usize::try_from(n).ok())
                     .unwrap_or_default()
                     .saturating_sub(1);
-                if !self.pending.write
-                    && !self.pending.quit
+                if !self.pick_busy()
                     && let Some(choice) = self.choices().get(index)
                 {
                     self.commit_pick(choice, tx);
                 }
             }
             Key::Up | Key::Down if event.mods.cmd && event.mods.shift && !event.mods.alt => {
+                if self.pick_busy() {
+                    return true;
+                }
                 let pools: Vec<String> = self.pools();
                 let faces = pools.iter().filter_map(|p| self.pool_face(p));
                 let tabs = std::iter::once(None)
@@ -207,7 +227,7 @@ impl Studio {
                     event.key == Key::Down,
                 );
                 if let Some(tab) = tabs.get(next) {
-                    self.pick_tab(tab.clone(), tx);
+                    self.select_provider(tab.clone(), tx);
                     let key = tab
                         .as_ref()
                         .map_or_else(|| "favorites".into(), |v| format!("tab-{v}"));
@@ -223,8 +243,16 @@ impl Studio {
         self.data.overview.providers.iter().any(|p| p.name == name)
     }
     fn transfers_to(&self, provider: &str) -> bool {
-        self.panel == Some(Panel::Picker)
-            && self.active.provider != provider
+        matches!(
+            self.panel,
+            Some(Panel::Picker | Panel::Presets | Panel::Models)
+        ) && self.can_transfer_to(provider)
+    }
+
+    /// Auto and the slider must see the same destinations before any panel opens.
+    pub(crate) fn can_transfer_to(&self, provider: &str) -> bool {
+        self.active.provider != provider
+            && self.active.target.parent.is_none()
             && self.active.target.thread.is_some_and(|id| {
                 self.thread(id).is_some_and(|t| t.parent.is_none())
                     && self
@@ -248,9 +276,19 @@ impl Studio {
             .get(&last.id)
             .filter(|t| t.state == omarchycode::TransferState::Pending)
     }
-    /// Choosing the provider a pending handoff came from cancels it, as in T3 Code.
+    /// A provider tab returns to the account that is still running.
+    fn original_account(&self) -> Option<&String> {
+        let id = self.active.target.thread?;
+        self.selector
+            .queued
+            .get(&id)
+            .map(|pick| &pick.original.provider)
+            .filter(|name| !name.is_empty() && *name != &self.active.provider)
+            .or_else(|| self.pending_handoff().map(|t| &t.sender))
+    }
+
     fn returns_to(&self, provider: &str) -> bool {
-        self.pending_handoff().is_some_and(|t| t.sender == provider)
+        self.original_account().is_some_and(|name| name == provider)
     }
     pub(crate) fn can_pick(&self, p: &str) -> bool {
         (self.blank_draft(&self.active) || self.active.provider == p || self.transfers_to(p))
@@ -304,9 +342,16 @@ impl Studio {
         list
     }
 
+    fn choosing_account(&self) -> bool {
+        self.selector.listing == Listing::Accounts && self.field.text.trim().is_empty()
+    }
+
     /// The rows on show: a provider's current models, then its superseded ones
     /// when they are unfolded. A search looks through both, everywhere.
     fn choices(&self) -> Vec<Choice> {
+        if self.choosing_account() {
+            return vec![];
+        }
         let query = self.field.text.trim().to_lowercase();
         if let Some(tab) = self.selector.tab.as_ref().filter(|_| query.is_empty()) {
             let mut list = self.pooled(tab);
@@ -328,7 +373,11 @@ impl Studio {
                     continue;
                 }
                 let matched = if query.is_empty() {
-                    self.starred(&m)
+                    if self.selector.listing == Listing::All {
+                        !self.folded(&m) && self.can_pick(&m.provider)
+                    } else {
+                        self.starred(&m)
+                    }
                 } else {
                     m.matches(&query)
                 };
@@ -336,10 +385,17 @@ impl Studio {
                 if matched && (m.id.is_empty() || seen.insert((pool.clone(), m.id.clone()))) {
                     list.push(m);
                 }
-                if list.len() >= 256 {
-                    return list;
-                }
             }
+        }
+        if list.len() > 256 {
+            // Keep every provider represented even when one gateway lists hundreds.
+            let mut counts = std::collections::BTreeMap::new();
+            list.sort_by_cached_key(|m| {
+                let count = counts.entry(self.pool_of(&m.provider)).or_insert(0_usize);
+                *count = count.saturating_add(1);
+                *count
+            });
+            list.truncate(256);
         }
         list
     }
@@ -379,10 +435,9 @@ impl Studio {
                 .map_or(0, |i| i.saturating_add(1));
         }
         let (model, effort) = self.effective_selection(&self.active);
-        if self.current_choice(m)
-            && let Some(level) = self
-                .selection_parts(&m.provider, model.unwrap_or_default(), effort)
-                .1
+        if let Some(level) = self
+            .selection_parts(&self.active.provider, model.unwrap_or_default(), effort)
+            .1
             && let Some(i) = m.options().iter().position(|l| l == level)
         {
             return i.saturating_add(1);
@@ -398,10 +453,66 @@ impl Studio {
         tx.focus("picker-filter", false);
     }
 
-    fn commit_pick(&mut self, m: &Choice, tx: &mut Tx) {
-        if self.busy() || !self.can_pick(&m.provider) {
+    pub(crate) fn pick_busy(&self) -> bool {
+        self.pending.quit
+            || self.pending.write
+            || self.active.target.thread.is_some_and(|id| {
+                self.switching_account(id) || self.selector.forcing.contains_key(&id)
+            })
+    }
+
+    /// Apply the provider immediately. Keep its list open for a more specific pick.
+    fn select_provider(&mut self, tab: Option<String>, tx: &mut Tx) {
+        if self.panel == Some(Panel::Picker) && self.pick_busy() {
             return;
         }
+        self.pick_tab(tab.clone(), tx);
+        let Some(name) = tab else { return };
+        if self.panel != Some(Panel::Picker) {
+            return;
+        }
+        if !self.can_pick(&name) || self.active.provider == name {
+            return;
+        }
+        self.leave_auto();
+        let Some(id) = self.active.target.thread else {
+            self.active.provider = name;
+            self.persist();
+            return;
+        };
+        if let Some(pick) = self.selector.queued.get(&id)
+            && pick.original.provider == name
+        {
+            self.write(Change::Handoff(
+                id,
+                self.active.provider.clone(),
+                Destination::Restore(Box::new(pick.clone())),
+            ));
+            self.selector.keep_open = self.pending.write;
+            return;
+        }
+        let Some(profile) = self.data.profiles.iter().find(|p| p.name == name) else {
+            return;
+        };
+        let (current, _) = self.effective_selection(&self.active);
+        let same = self.pool_of(&self.active.provider) == Some(profile.pool());
+        let default = self.selector.defaults.get(&name).map(|d| d.0.as_str());
+        let choices = self.account_models(&name);
+        let selected = current
+            .filter(|_| same)
+            .and_then(|id| choices.iter().find(|m| m.covers(id)))
+            .or_else(|| default.and_then(|id| choices.iter().find(|m| m.covers(id))))
+            .cloned()
+            .unwrap_or_else(|| own_choice(profile));
+        self.commit_pick(&selected, tx);
+        self.selector.keep_open = self.pending.write;
+    }
+
+    fn commit_pick(&mut self, m: &Choice, tx: &mut Tx) {
+        if self.pick_busy() || !self.can_pick(&m.provider) {
+            return;
+        }
+        self.selector.keep_open = false;
         let option = self
             .effort_index(m)
             .checked_sub(1)
@@ -421,24 +532,42 @@ impl Studio {
         self.leave_auto();
         if id.is_none() && self.active.target.thread.is_none() {
             self.choose(m.provider.clone(), tx);
-        } else if self.transfers_to(&m.provider)
+        } else {
+            self.pick_model(m.provider.clone(), id, level);
+        }
+    }
+
+    pub(crate) fn pick_model(
+        &mut self,
+        provider: String,
+        id: Option<String>,
+        level: Option<String>,
+    ) {
+        if self.transfers_to(&provider)
             && let Some(origin) = self.active.target.thread
         {
             self.write(Change::Handoff(
                 origin,
                 self.active.provider.clone(),
-                m.provider.clone(),
-                id,
-                level,
+                Destination::Pick(provider, id, level),
             ));
         } else {
-            self.write(Change::Pick(
-                self.active.target,
-                m.provider.clone(),
-                id,
-                level,
-            ));
+            self.write(Change::Pick(self.active.target, provider, id, level));
         }
+    }
+
+    /// The provider's named default takes the place of the generic Default row.
+    fn effort_rows(&self, m: &Choice) -> (usize, Option<usize>) {
+        let default = m
+            .options()
+            .iter()
+            .position(|level| level == &m.default)
+            .and_then(|i| i.checked_add(1));
+        let selected = match self.effort_index(m) {
+            0 => default.unwrap_or_default(),
+            i => i,
+        };
+        (selected, default)
     }
 
     fn select_option(&mut self, m: &Choice, i: usize) {
@@ -471,7 +600,7 @@ impl Studio {
                     && let Some(m) = current
                     && !m.options().is_empty() =>
             {
-                let level = self.effort_index(m);
+                let (level, _) = self.effort_rows(m);
                 self.highlight(m, tx);
                 self.select_option(m, level);
             }
@@ -480,7 +609,12 @@ impl Studio {
                 let Some(m) = current else { return true };
                 let down = *key == Key::Down;
                 if self.selector.level.is_some() && self.selector.query == self.field.text {
-                    let next = step(self.effort_index(m), m.options().len(), down);
+                    let (level, default) = self.effort_rows(m);
+                    let count = m.options().len();
+                    let mut next = step(level, count, down);
+                    if next == 0 && default.is_some() {
+                        next = step(next, count, down);
+                    }
                     self.select_option(m, next);
                     tx.scroll_into_view(format!("effort-{next}"));
                 } else if let Some(next) = list.get(step(index, list.len().saturating_sub(1), down))
@@ -529,9 +663,15 @@ impl Studio {
             Input::Web(step) => return self.web_step(&step, tx),
             Input::Refresh => return self.refresh_models(),
             Input::Legacy(name) => return self.fold_legacy(name),
+            Input::All => {
+                self.name.clear();
+                self.pick_tab(None, tx);
+                self.selector.listing = Listing::All;
+                return;
+            }
             Input::Tab(tab) => {
                 self.name.clear();
-                self.pick_tab(tab, tx);
+                self.select_provider(tab, tx);
                 return;
             }
             e => {
@@ -559,14 +699,20 @@ impl Studio {
             Input::Highlight(p, id) => {
                 if let Some(selected) = list.iter().find(|m| m.provider == p && m.id == id) {
                     self.highlight(selected, tx);
-                    if selected.options().is_empty() {
-                        self.commit_pick(selected, tx);
-                    }
+                }
+            }
+            Input::Select(p, id) => {
+                // Match the clicked identity even when a refresh reordered the list.
+                if let Some(selected) = list.iter().find(|m| m.provider == p && m.id == id) {
+                    self.commit_pick(selected, tx);
+                } else {
+                    self.note = Some("That model is no longer available. Choose another.".into());
                 }
             }
             Input::Effort(identity, value) if m.key() == identity => {
                 self.highlight(m, tx);
                 self.selector.level = Some(value);
+                self.commit_pick(m, tx);
             }
             Input::Apply
                 if self.selector.query == self.field.text
@@ -596,26 +742,36 @@ fn step(i: usize, last: usize, down: bool) -> usize {
 
 impl Studio {
     pub(crate) fn ensure_native_models(&mut self) {
-        if self.selector.loading {
+        if self.selector.loading || !self.library_ui.interactive {
+            return;
+        }
+        let browse = matches!(
+            self.panel,
+            Some(Panel::Picker | Panel::Presets | Panel::Fallback)
+        );
+        if !browse && !self.prefs.auto {
             return;
         }
         let profile = self.data.profiles.iter().take(64).find(|p| {
-            matches!(p.command.as_str(), "opencode" | "agy" | "grok")
+            let missing = self
+                .selector
+                .available
+                .get(&p.name)
+                .is_none_or(Vec::is_empty);
+            let native = matches!(p.command.as_str(), "opencode" | "agy" | "grok" | "codex");
+            native
+                && missing
                 && p.fixed_model().is_none()
-                && !self.selector.available.contains_key(&p.name)
                 && !self.selector.failed.contains(&p.name)
                 && self.enabled(&p.name)
-                && match self.panel {
-                    Some(Panel::Picker) => {
-                        self.selector.tab.as_ref() == Some(&p.name) && self.can_pick(&p.name)
-                    }
-                    Some(Panel::Presets) => {
-                        self.presets.editing
-                            || p.name == self.active.provider
-                            || self.prefs.presets.iter().any(|v| v.provider == p.name)
-                    }
-                    _ => false,
-                }
+                && !matches!(
+                    self.standing(p).block(crate::limits::now()),
+                    Some(
+                        omarchycode::fallback::Block::SignedOut
+                            | omarchycode::fallback::Block::Offline
+                            | omarchycode::fallback::Block::Disabled
+                    )
+                )
         });
         if let Some(p) = profile.cloned() {
             self.discover_models(p);

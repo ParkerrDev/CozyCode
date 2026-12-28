@@ -143,7 +143,7 @@ fn copy_reference_and_paste_back_for_linked_and_unlinked_threads() -> Result<()>
     right_click(&mut rt, &format!("thread-{plain}"))?;
     ensure!(rt.state.references.menu == Some(plain));
     click(&mut rt, "thread-menu-reference")?;
-    let link = format!("p3code://thread/{workspace:032x}/{plain}");
+    let link = format!("cozycode://thread/{workspace:032x}/{plain}");
     ensure!(clipboard(&board) == link, "copied {:?}", clipboard(&board));
     ensure!(rt.state.note.as_deref() == Some("Thread copied"));
     paste_back(&mut rt)?;
@@ -167,8 +167,10 @@ fn a_chip_survives_a_restart_and_backspace_removes_it_whole() -> Result<()> {
         workspace,
         ..
     } = desk(&dir)?;
-    let link = format!("p3code://thread/{workspace:032x}/{plain}");
-    board.set_text(&format!("See {link} first"));
+    let link = format!("cozycode://thread/{workspace:032x}/{plain}");
+    board.set_text(&format!(
+        "See p3code://thread/{workspace:032x}/{plain} first"
+    ));
     paste_back(&mut rt)?;
     ensure!(rt.state.active.draft.text == format!("See {PLAIN} first"));
     let saved = markdown(&rt.state.active.draft);
@@ -209,7 +211,7 @@ fn copy_link_shortcut_and_links_from_elsewhere() -> Result<()> {
     } = desk(&dir)?;
     click(&mut rt, &format!("thread-more-{linked}"))?;
     click(&mut rt, "thread-menu-link")?;
-    let link = format!("p3code://thread/{workspace:032x}/{linked}");
+    let link = format!("cozycode://thread/{workspace:032x}/{linked}");
     ensure!(
         clipboard(&board) == link,
         "Copy link copies the thread, not its PR"
@@ -230,14 +232,14 @@ fn copy_link_shortcut_and_links_from_elsewhere() -> Result<()> {
     ensure!(rt.state.active.draft.text == foreign && chips(&rt).is_empty());
     rt.update(|s, tx| s.open_link(&foreign, tx));
     ensure!(
-        rt.state.note.as_deref() == Some("This thread belongs to another BooCode workspace"),
+        rt.state.note.as_deref() == Some("This thread belongs to another CozyCode workspace"),
         "{:?}",
         rt.state.note
     );
     rt.update(|s, tx| s.open_link(&format!("p3code://thread/{workspace:032x}/{plain}"), tx));
     ensure!(rt.state.active.target.thread == Some(plain));
 
-    // `p3code open LINK` starts the window with the thread it names.
+    // `cozycode open LINK` starts the window with the thread it names.
     rt.update(|s, tx| {
         s.pending.open = Some(linked);
         s.poll(0., tx);

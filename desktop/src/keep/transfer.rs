@@ -332,7 +332,7 @@ impl Studio {
         let task = worker.task(move |_| {
             crate::Event::Keep(match Keep::find() {
                 Some(keep) => work(&keep),
-                None => Reply::Done(Err("keep is not installed any more.".into())),
+                None => Reply::Done(Err("CozyCode could not open the password manager.".into())),
             })
         });
         if let Err(e) = task {

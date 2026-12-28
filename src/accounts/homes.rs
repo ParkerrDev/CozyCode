@@ -136,18 +136,6 @@ impl Profile {
         self.in_terminal(words)
     }
 
-    /// Claude Code's own reset menu in a terminal window. It lists what the
-    /// account can reset and asks before it uses anything.
-    /// # Errors
-    /// Fails for other providers, and when there is no terminal launcher.
-    pub fn reset_terminal(&self) -> Result<()> {
-        check(
-            self.command == "claude",
-            "Only Claude Code resets its usage in a terminal",
-        )?;
-        self.in_terminal(&["claude", "/limit-reset"])
-    }
-
     /// Runs a command as this account in a terminal window until it closes.
     fn in_terminal(&self, words: &[&str]) -> Result<()> {
         let mut cmd = Command::new("xdg-terminal-exec");

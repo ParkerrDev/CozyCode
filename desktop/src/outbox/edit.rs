@@ -75,16 +75,31 @@ impl Studio {
     }
 
     pub(crate) fn save_queued(&mut self, thread: i64, tag: Tag, draft: &str) -> Result<()> {
+        self.store_queued_edit(thread, tag, draft, None)
+    }
+
+    fn store_queued_edit(
+        &mut self,
+        thread: i64,
+        tag: Tag,
+        draft: &str,
+        target: Option<omarchycode::DeliveryTarget>,
+    ) -> Result<()> {
         let item = self
             .home_mut(thread)
             .and_then(|p| p.queue.item_mut(tag))
             .context(GONE)?;
-        // Its destination, quotes and files stay as they were.
+        // Save alone never changes the authorized destination.
         let new = revised(item, draft)?;
+        let previous = item.delivery.clone();
+        if let Some(target) = target {
+            item.delivery = Some(target);
+        }
         let old = std::mem::replace(&mut item.prompt, new);
         if let Err(error) = self.save_workspace() {
             if let Some(item) = self.home_mut(thread).and_then(|p| p.queue.item_mut(tag)) {
                 item.prompt = old;
+                item.delivery = previous;
             }
             return Err(error.context("Could not save. Your edit is still here."));
         }
@@ -97,5 +112,89 @@ impl Studio {
             .as_ref()
             .filter(|e| e.what == What::Queued(thread, input.tag))?;
         Some(self.bubble_editor(editor))
+    }
+}
+
+impl Studio {
+    pub(crate) fn queue_destination(&self, thread: i64) -> Result<omarchycode::DeliveryTarget> {
+        if self.origin(thread).is_some() {
+            return Ok(crate::guests::nowhere());
+        }
+        let pane = self.home(thread).context(GONE)?;
+        let store = self.store.as_ref().context("Reopen this workspace.")?;
+        Ok(store.delivery_target(thread, &pane.provider)?)
+    }
+
+    // Check before interrupting a worker. A stale item needs a new, explicit
+    // Send from the editor. A background retry must never grant that consent.
+    pub(super) fn review_before_send(&mut self, id: i64, tag: Tag, tx: &mut Tx) -> bool {
+        let Some(pane) = self.home(id) else {
+            return true;
+        };
+        let Some(item) = pane.queue.items.iter().find(|i| i.tag == tag) else {
+            return true;
+        };
+        if item.awaiting.is_some() {
+            return false;
+        }
+        let provider = pane.provider.clone();
+        match self.queue_destination(id) {
+            Ok(target) if item.delivery.as_ref() == Some(&target) => return false,
+            Err(error) => self.note = Some(error.to_string()),
+            Ok(_) => {
+                if let Some(pane) = self.home_mut(id) {
+                    pane.queue.pause();
+                }
+                self.edit_queued(id, tag, tx);
+                if self.editing_queued() == Some(tag) {
+                    self.note = Some(format!(
+                        "Conversation or settings changed. Review before sending to {provider}."
+                    ));
+                }
+                self.save_queue();
+            }
+        }
+        true
+    }
+
+    pub(crate) fn send_queued_edit(
+        &mut self,
+        id: i64,
+        tag: Tag,
+        draft: &str,
+        reviewed: Option<&omarchycode::DeliveryTarget>,
+    ) -> Result<()> {
+        let target = self.queue_destination(id)?;
+        let pane = self.home(id).context(GONE)?;
+        let at = pane.queue.at(tag).context(GONE)?;
+        let item = pane.queue.items.get(at).context(GONE)?;
+        let running = pane.queue.running;
+        ensure!(
+            item.doubt.is_none(),
+            "Check whether the message arrived first."
+        );
+        ensure!(
+            reviewed == Some(&target) || item.delivery.as_ref() == Some(&target),
+            "Conversation or settings changed. Review before sending to {}.",
+            pane.provider
+        );
+        ensure!(
+            running
+                || (!self.thread_running(id)
+                    && !self.switching_account(id)
+                    && !self.pending.write
+                    && !self.pending.quit
+                    && self.worker.is_some()
+                    && self.jobs.len() < 16),
+            "Wait for the current turn or save this edit in the queue."
+        );
+        self.store_queued_edit(id, tag, draft, Some(target))?;
+        self.note = None;
+        // An active line keeps its order. Sending one paused message does
+        // not authorize any of the other paused messages.
+        if !running {
+            self.send_at(id, at);
+        }
+        Ok(())
     }
 }

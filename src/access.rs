@@ -2,12 +2,12 @@
 //!
 //! A thread kept to its project has no `sudo` at all. With full access each
 //! command waits for the person's yes. With sudo access it just runs. Every
-//! agent gets there the same two ways: the root tools of `BooCode`'s own MCP
+//! agent gets there the same two ways: the root tools of `CozyCode`'s own MCP
 //! server, and plain `sudo` in its shell, which is a script of ours that comes
 //! first on its `PATH`. Both end here, in a process of their own, and ask
 //! through the workspace: the app that runs the turn shows the question.
 use crate::{Error, Reach, Result, Store, Target, check, rpc::invalid};
-use boocode_sudo::{mcp, secret, setup, shim};
+use cozycode_sudo::{mcp, secret, setup, shim};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
@@ -24,7 +24,7 @@ const PATIENCE: Duration = Duration::from_mins(10);
 const LOOK: Duration = Duration::from_millis(150);
 
 /// What a question in a thread is about.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Wants {
     /// A tool of the agent's own.
@@ -54,7 +54,7 @@ impl Wants {
     }
 }
 
-/// Whether the person has given `BooCode` a password to use.
+/// Whether the person has given `CozyCode` a password to use.
 #[must_use]
 pub fn password_saved() -> bool {
     setup::saved()
@@ -74,7 +74,7 @@ pub fn save_password(typed: &Zeroizing<String>) -> Result<()> {
 
 /// Destroy the saved password. The next command that needs it asks again.
 pub fn forget_password() {
-    let mut said = boocode_sudo::report::Report::default();
+    let mut said = cozycode_sudo::report::Report::default();
     setup::revoke(&["settings".into()], &mut said);
 }
 
@@ -149,9 +149,7 @@ impl Store {
 
     /// The folder with the `sudo` that agents find first.
     pub(crate) fn shims(&self) -> Result<Option<PathBuf>> {
-        let program = std::env::current_exe()?
-            .canonicalize()?
-            .with_file_name("omarchycode");
+        let program = crate::install_dir()?.join("omarchycode");
         if !program.is_file() {
             return Ok(None);
         }
@@ -170,7 +168,7 @@ impl Store {
                     [thread],
                     |r| r.get(0),
                 )?,
-                "Nobody can be asked: this thread is not running in BooCode",
+                "Nobody can be asked: this thread is not running in CozyCode",
             )?;
             forget_gone(db, thread)?;
             let ticket: Option<String> = db
@@ -203,7 +201,7 @@ impl Store {
         while Instant::now() < until {
             if ticket.is_none() {
                 // Another question of this thread may still be open.
-                ticket = self.put_question(thread, what, wants)?;
+                ticket = crate::questions::if_available(self.put_question(thread, what, wants))?;
             }
             if let Some(ticket) = &ticket {
                 let answer: Option<Option<bool>> = self
@@ -239,12 +237,13 @@ impl Store {
 }
 
 /// Drop a question whose process is gone: its answer would reach nobody.
-fn forget_gone(db: &Connection, thread: i64) -> Result<()> {
+pub(crate) fn forget_gone(db: &Connection, thread: i64) -> Result<()> {
     let asked: Option<(String, u32)> = db
         .query_row(
-            "SELECT ticket,pid FROM bs_permissions JOIN sudo_questions USING(ticket) WHERE thread=?",
+            "SELECT ticket,pid FROM bs_permissions LEFT JOIN sudo_questions USING(ticket) WHERE thread=?
+             AND (pid IS NOT NULL OR ticket GLOB 'question-*' OR ticket GLOB 'confirm-*')",
             [thread],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, owner(r,1)?)),
         )
         .optional()?;
     if let Some((ticket, pid)) = asked
@@ -253,6 +252,14 @@ fn forget_gone(db: &Connection, thread: i64) -> Result<()> {
         db.execute("DELETE FROM bs_permissions WHERE ticket=?", [ticket])?;
     }
     Ok(())
+}
+
+fn owner(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<u32> {
+    let pid: Option<u32> = row.get(index)?;
+    let ticket: String = row.get(0)?;
+    Ok(pid
+        .or_else(|| crate::questions::owner(&ticket))
+        .unwrap_or_default())
 }
 
 fn alive(pid: u32) -> bool {
@@ -275,8 +282,9 @@ impl Outside {
         let now: Option<(crate::Permission, u32)> = watch
             .db
             .prepare_cached(
-                "SELECT ticket,what,kind,pid FROM bs_permissions JOIN sudo_questions USING(ticket)
-                 WHERE thread=? AND decision IS NULL",
+                "SELECT ticket,what,coalesce(kind,0),pid FROM bs_permissions LEFT JOIN sudo_questions USING(ticket)
+                 WHERE thread=? AND decision IS NULL
+                 AND (pid IS NOT NULL OR ticket GLOB 'question-*' OR ticket GLOB 'confirm-*')",
             )
             .and_then(|mut q| {
                 q.query_row([watch.id], |r| {
@@ -285,7 +293,7 @@ impl Outside {
                         what: r.get(1)?,
                         wants: Wants::of(r.get(2)?),
                     };
-                    Ok((permission, r.get(3)?))
+                    Ok((permission, owner(r,3)?))
                 })
             })
             .ok();
@@ -339,7 +347,7 @@ impl<'a> Root<'a> {
     fn ask(&self, what: &str, wants: Wants) -> std::result::Result<(), String> {
         let thread = self
             .thread
-            .ok_or("Nobody can be asked: this agent does not run in a BooCode thread")?;
+            .ok_or("Nobody can be asked: this agent does not run in a CozyCode thread")?;
         match self.store.question(thread, what, wants) {
             Ok(true) if wants != Wants::Password || password_saved() => Ok(()),
             Ok(true) => Err("The password was not saved, so nothing ran.".into()),
@@ -389,13 +397,13 @@ impl<'a> Root<'a> {
         }
         let rejected = Cell::new(false);
         let caller = mcp::Caller {
-            session: self.thread.map(|id| format!("boocode thread {id}")),
+            session: self.thread.map(|id| format!("cozycode thread {id}")),
             approve: &|what, reason| self.approve(&asked, what, reason),
             rejected: &|| rejected.set(true),
         };
         // Before the password is read, so nothing can look into this process.
-        // `boocode sudo doctor` says what this system could not give.
-        let _ = boocode_sudo::harden::harden_process();
+        // `cozycode sudo doctor` says what this system could not give.
+        let _ = cozycode_sudo::harden::harden_process();
         let params = serde_json::json!({"name": name, "arguments": arguments});
         let result = mcp::call_tool(&params, &caller);
         if !rejected.get() {
@@ -431,7 +439,7 @@ impl<'a> Root<'a> {
             asked.set(self.ready(&what)?);
         }
         let caller = mcp::Caller {
-            session: self.thread.map(|id| format!("boocode thread {id}")),
+            session: self.thread.map(|id| format!("cozycode thread {id}")),
             approve: &|what, reason| self.approve(&asked, what, reason),
             rejected: &|| {},
         };
@@ -473,7 +481,7 @@ fn script(program: &Path, data: &Path) -> String {
             .map_or_else(|_| text.clone().into_owned(), std::borrow::Cow::into_owned)
     };
     format!(
-        "#!/bin/sh\n# BooCode's sudo for its agents. It types the password, which they never see.\n\
+        "#!/bin/sh\n# CozyCode's sudo for its agents. It types the password, which they never see.\n\
          PBRAINCODE_HOME={}\nexport PBRAINCODE_HOME\n\
          if command -v setsid >/dev/null 2>&1; then exec setsid -w {program} sudo-run \"$@\"; fi\n\
          exec {program} sudo-run \"$@\"\n",

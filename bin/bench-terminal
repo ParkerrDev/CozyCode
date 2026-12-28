@@ -24,7 +24,7 @@ SIZE = 38, 132
 
 
 class Shown:
-    """BooCode draws only what changed, so its words are read off the screen.
+    """CozyCode draws only what changed, so its words are read off the screen.
     The time to follow its bytes counts against it."""
 
     def __init__(self):

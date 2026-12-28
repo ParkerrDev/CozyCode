@@ -305,7 +305,7 @@ fn the_menu_opens_the_pages_beside_the_threads() -> Result<()> {
 /// Every icon the skill names for agents is a real one.
 #[test]
 fn icons_the_skill_names_are_there() -> Result<()> {
-    let skill = include_str!("../../integrations/boocode/skill/boocode-extensions/SKILL.md");
+    let skill = include_str!("../../integrations/cozycode/skill/cozycode-extensions/SKILL.md");
     let line = skill.lines().find_map(|l| l.strip_prefix("- `icon`: "));
     for name in line
         .context("a list of icons")?

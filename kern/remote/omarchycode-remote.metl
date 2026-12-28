@@ -734,7 +734,7 @@ task(1) {
 
   proc format_table(n,width,required,names) {
     if format_file(n)==0 {
-      if required==1 { fail("No thread table found. Choose an existing P3 Code workspace."); }
+      if required==1 { fail("No thread table found. Choose an existing CozyCode workspace."); }
       return 0;
     }
     return format_header(n,66,width,names);
@@ -961,14 +961,14 @@ task(1) {
     let result=format_directory(fd);
     close(fd);
     if result==0 && require_threads==1 && format_threads==0 {
-      fail("No thread table found. Choose an existing P3 Code workspace.");
+      fail("No thread table found. Choose an existing CozyCode workspace.");
     }
     return result;
   }
 
   proc format_assert(issue) {
-    if issue==1 { fail("This workspace uses a newer format. Update P3 Code before opening it."); }
-    if issue!=0 { fail("Incompatible workspace format. Check your P3 Code version before opening it."); }
+    if issue==1 { fail("This workspace uses a newer format. Update CozyCode before opening it."); }
+    if issue!=0 { fail("Incompatible workspace format. Check your CozyCode version before opening it."); }
     return 0;
   }
 
@@ -5136,7 +5136,7 @@ task(1) {
     if i-start>7 { return 0; }
     copybytes(want,0,arena,start,i-start);
     if is(want,i-start,"/brain") || is(want,i-start,"/github") {
-      fail("Local commands stay on this computer. Use the desktop or terminal composer, or boocode brain or boocode github.");
+      fail("Local commands stay on this computer. Use the desktop or terminal composer, or cozycode brain or cozycode github.");
     }
     return 0;
   }
@@ -5741,7 +5741,7 @@ task(1) {
     if argc()!=5 && argc()!=6 && argc()!=9 { fail("Expected harness [codex|claude default|lean]"); }
     let key=mode_arg();
     let value=mode_setting(4);
-    if key==0 { fail("This harness has no BooCode launch"); }
+    if key==0 { fail("This harness has no CozyCode launch"); }
     var expected= -1;
     if argc()>=6 { expected=mode_setting(5); }
     return harness_save(key,value,expected);
@@ -6807,7 +6807,8 @@ task(1) {
   }
 
   proc incident_write_origin(size,n) {
-    if is(source_key,n,"boocode") || is(source_key,n,"boocode-desktop") || is(source_key,n,"boocode-remote") ||
+    if is(source_key,n,"cozycode") || is(source_key,n,"cozycode-desktop") || is(source_key,n,"cozycode-remote") ||
+       is(source_key,n,"cozycode-terminal") || is(source_key,n,"cozycode") || is(source_key,n,"cozycode-desktop") || is(source_key,n,"cozycode-remote") ||
        is(source_key,n,"p3code") || is(source_key,n,"p3code-desktop") || is(source_key,n,"p3code-remote") ||
        is(source_key,n,"tasto") || is(source_key,n,"tasto-desktop") || is(source_key,n,"tasto-remote") ||
        is(source_key,n,"pbraincode") || is(source_key,n,"pbraincode-desktop") || is(source_key,n,"pbraincode-remote") ||
@@ -6966,7 +6967,7 @@ task(1) {
     if suggest==1 {
       try let k=arg(3,query) else { fail("Choose omarchy or tasto"); }
       if is(query,k,"omarchy") { origin=2; } else {
-        if !is(query,k,"boocode") && !is(query,k,"p3code") && !is(query,k,"tasto") && !is(query,k,"pbraincode") &&
+        if !is(query,k,"cozycode") && !is(query,k,"cozycode") && !is(query,k,"p3code") && !is(query,k,"tasto") && !is(query,k,"pbraincode") &&
            !is(query,k,"omarchycode") { fail("Choose omarchy or tasto"); }
         origin=1;
       }
@@ -6981,7 +6982,7 @@ task(1) {
     }
     let source=size;
     if origin==0 { arena_used=put(arena,source,"Application"); }
-    if origin==1 { arena_used=put(arena,source,"BooCode"); }
+    if origin==1 { arena_used=put(arena,source,"CozyCode"); }
     if origin==2 { arena_used=put(arena,source,"Omarchy"); }
     let component=arena_used;
     incident_write_label(0,size);
@@ -7146,18 +7147,18 @@ task(1) {
   proc usage_(fd_) {
     var n_=0;
     if fd_==2 {n_=put(rem_,0,"Error: ");}
-        n_=put(rem_,n_,"Usage: boocode remote KEY_FILE [--control [--stop-local] [--review-tools]] [--sync] [--port PORT]");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote pair PROFILE    Read a scanned sync invitation from stdin");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote devices | revoke ID");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote links offer DEVICE_ID THREAD");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote links available PROFILE");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote links join PROFILE THREAD CODE");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote links list | stop CODE");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote links sync PROFILE [THREAD]");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote sync PROFILE [--prefer-local|--prefer-remote]");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote pull KEY_FILE https://computer");rem_[n_]=10;n_+=1;
-    n_=put(rem_,n_,"       boocode remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]");rem_[n_]=10;n_+=1;
+        n_=put(rem_,n_,"Usage: cozycode remote KEY_FILE [--control [--stop-local] [--review-tools]] [--sync] [--port PORT]");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote pair PROFILE    Read a scanned sync invitation from stdin");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote devices | revoke ID");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote links offer DEVICE_ID THREAD");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote links available PROFILE");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote links join PROFILE THREAD CODE");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote links list | stop CODE");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote links sync PROFILE [THREAD]");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote sync PROFILE [--prefer-local|--prefer-remote]");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote pull KEY_FILE https://computer");rem_[n_]=10;n_+=1;
+    n_=put(rem_,n_,"       cozycode remote sync KEY_FILE https://computer [--prefer-local|--prefer-remote]");rem_[n_]=10;n_+=1;
     write(fd_,rem_,0,n_);
     if fd_==1 {return 0;}
     return 1;

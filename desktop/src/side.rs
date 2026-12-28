@@ -29,7 +29,15 @@ pub struct Beside {
 }
 
 impl Tab {
-    const ALL: [Self; 4] = [Self::Changes, Self::Activity, Self::Tokens, Self::Lab];
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "changes" => Some(Self::Changes),
+            "activity" => Some(Self::Activity),
+            "tokens" => Some(Self::Tokens),
+            "experiments" => Some(Self::Lab),
+            _ => None,
+        }
+    }
 
     /// Its key, its name and its icon.
     fn face(self) -> (&'static str, &'static str, Icon) {
@@ -63,7 +71,16 @@ impl Studio {
             return None;
         }
         let tab = self.display.side.tab;
-        Some(if self.offers(tab) { tab } else { Tab::Changes })
+        let shown = self
+            .live
+            .order("tabs")
+            .into_iter()
+            .any(|name| Tab::named(name) == Some(tab));
+        Some(if shown && self.offers(tab) {
+            tab
+        } else {
+            Tab::Changes
+        })
     }
 
     fn set_side(&mut self, side: Beside) {
@@ -136,8 +153,11 @@ impl Studio {
 
     fn side_tabs(&self) -> Vec<El> {
         let open = self.side_tab();
-        let mut tabs: Vec<El> = Tab::ALL
+        let mut tabs: Vec<El> = self
+            .live
+            .order("tabs")
             .into_iter()
+            .filter_map(Tab::named)
             .filter(|tab| self.offers(*tab))
             .map(|tab| {
                 let (key, name, icon) = tab.face();

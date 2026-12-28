@@ -1,4 +1,4 @@
-//! The last words of a reply while it is written, kept in a small private file
+//! The last words of the message an agent writes now, kept in a small private file
 //! so a paired phone can follow a turn that another window runs.
 use crate::{Output, Result, Store, ToolState};
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,8 @@ pub struct Writer {
     path: PathBuf,
     tail: Tail,
     last: Option<Instant>,
+    /// The message is over. It stays until the next one begins.
+    over: bool,
 }
 
 fn replace(path: &Path, tail: &Tail) -> Result<()> {
@@ -67,10 +69,15 @@ impl Writer {
                 ..Tail::default()
             },
             last: None,
+            over: false,
         })
     }
 
     fn append(&mut self, part: &str) {
+        if std::mem::take(&mut self.over) {
+            self.tail.text.clear();
+            self.tail.clipped = false;
+        }
         let text = &mut self.tail.text;
         text.push_str(part);
         if let Some(excess) = text.len().checked_sub(KEPT).filter(|n| *n > 0) {
@@ -82,8 +89,13 @@ impl Writer {
     pub fn observe(&mut self, event: Output<'_>) {
         match event {
             Output::Preview(part) | Output::Text(part) => self.append(part),
+            Output::NextMessage => {
+                self.over = true;
+                return;
+            }
             Output::Tool(tool) => {
                 let tail = &mut self.tail;
+                self.over |= tool.number > tail.tools;
                 tail.tools = tail.tools.max(tool.number);
                 tail.tool = tool.name.chars().take(200).collect();
                 if tool.state == ToolState::Completed {

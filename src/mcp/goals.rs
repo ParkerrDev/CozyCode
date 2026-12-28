@@ -34,6 +34,16 @@ impl Server<'_> {
             .ok_or_else(|| invalid("Say which thread"))?;
         let now = self.store.goal(thread)?;
         let changes = ask.what != Do::Read || ask.can_pause.is_some() || ask.can_give_up.is_some();
+        if self.here == Some(thread)
+            && now.is_some()
+            && ask.what == Do::Set
+            && ask.can_pause.is_none()
+            && ask.can_give_up.is_none()
+        {
+            self.store
+                .edit_own_goal(thread, ask.goal.as_deref().unwrap_or_default())?;
+            return Ok(json!(self.store.goal(thread)?));
+        }
         check(
             !changes || now.is_none() || self.here != Some(thread),
             "You work toward this goal, so it is not yours to change. The person can, above the \

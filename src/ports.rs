@@ -50,7 +50,7 @@ fn watch(store: &Store) -> Result<()> {
             });
             if let Ok(Some(id)) = result {
                 notify(&format!(
-                    "Port {id} finished. Read it with boocode upstream list."
+                    "Port {id} finished. Read it with cozycode upstream list."
                 ));
             }
             if let Err(omarchycode::Error::Incompatible) = result {
@@ -68,7 +68,7 @@ fn watch(store: &Store) -> Result<()> {
             Ok(result) => {
                 if !result.ready.is_empty() {
                     notify(&format!(
-                        "{} upstream reviews ready. Read them with boocode upstream list.",
+                        "{} upstream reviews ready. Read them with cozycode upstream list.",
                         result.ready.len()
                     ));
                 }
@@ -90,6 +90,6 @@ fn watch(store: &Store) -> Result<()> {
 
 fn notify(message: &str) {
     let _status = Command::new("omarchy-notification-send")
-        .args(["--app-name", "BooCode", "BooCode", message])
+        .args(["--app-name", "CozyCode", "CozyCode", message])
         .status();
 }

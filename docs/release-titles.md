@@ -60,11 +60,11 @@ The remaining checks run offline in temporary projects. For the upgrade test
 use the previous installation's CLI with its sibling `pbraincode-engine`.
 
 ```sh
-python3 -B tests/title_actions.py ~/.local/bin/p3code --pilot
-python3 -B tests/title_actions.py ~/.local/bin/p3code --model
-python3 -B tests/title_actions.py ~/.local/bin/p3code
-python3 -B tests/title_upgrade.py /path/to/previous/omarchycode ~/.local/bin/p3code
-python3 -B tests/action_learning_desktop.py ~/.local/bin/p3code /tmp/p3-title --title
+python3 -B tests/title_actions.py ~/.local/bin/cozycode --pilot
+python3 -B tests/title_actions.py ~/.local/bin/cozycode --model
+python3 -B tests/title_actions.py ~/.local/bin/cozycode
+python3 -B tests/title_upgrade.py /path/to/previous/omarchycode ~/.local/bin/cozycode
+python3 -B tests/action_learning_desktop.py ~/.local/bin/cozycode /tmp/p3-title --title
 bin/title-results
 ```
 

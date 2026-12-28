@@ -130,7 +130,7 @@ fn close_with(home: &Path, stop: &dyn Fn(i32) -> bool) -> Result<()> {
     let app = top(server);
     if inside(app) {
         return Err(Error::Invalid(
-            "BooCode was started from T3 Code. Open it from your apps, then move".into(),
+            "CozyCode was started from T3 Code. Open it from your apps, then move".into(),
         ));
     }
     if !stop(server)

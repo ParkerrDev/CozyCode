@@ -1,7 +1,7 @@
-//! Claude Code's settings file, and the hooks BooCode keeps in it.
+//! Claude Code's settings file, and the hooks CozyCode keeps in it.
 //!
 //! The file is the user's, not ours. It is read as JSON, changed in the one
-//! place that concerns BooCode, and written back through a sibling file and
+//! place that concerns CozyCode, and written back through a sibling file and
 //! one rename, with a copy kept first, so that a crash or a full disk part-way
 //! through cannot leave Claude Code with unparseable settings and no hooks.
 
@@ -9,19 +9,19 @@ use crate::config;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// One hook BooCode registers with Claude Code.
+/// One hook CozyCode registers with Claude Code.
 #[derive(Debug, Clone, Copy)]
 pub struct HookEvent {
     pub event: &'static str,
     /// Which tools it applies to; none for events that have no tool.
     pub matcher: Option<&'static str>,
-    /// What follows `boocode sudo hook` on the command line.
+    /// What follows `cozycode sudo hook` on the command line.
     pub subcommand: &'static str,
     /// Seconds Claude Code waits for it.
     pub timeout: u64,
 }
 
-/// Hook events BooCode registers, with the matcher and timeout for each.
+/// Hook events CozyCode registers, with the matcher and timeout for each.
 ///
 /// `matcher: "*"` matches every tool including MCP tools. Note that a matcher
 /// made only of `[A-Za-z0-9_|, -]` is an *exact* string match, not a prefix,
@@ -95,10 +95,10 @@ pub fn path() -> PathBuf {
     config::home().join(".claude/settings.json")
 }
 
-/// Where the skill that teaches the agent about BooCode is installed.
+/// Where the skill that teaches the agent about CozyCode is installed.
 #[must_use]
 pub fn skill_dir() -> PathBuf {
-    config::home().join(".claude/skills/elevate")
+    config::home().join(".claude/skills/cozycode-sudo")
 }
 
 /// The settings in `path`, or an empty object where there is no such file.
@@ -167,25 +167,35 @@ pub fn backup(path: &Path, current: &Value) -> Result<(), Error> {
     std::fs::write(&copy, body).map_err(|why| Error::Write { path: copy, why })
 }
 
-/// Does this hook group run `bin`'s hooks?
+/// Match just the sudo subcommand. Password hooks run the same executable.
+fn sudo_hook(hook: &Value, bin: &str) -> bool {
+    let Some(command) = hook.get("command").and_then(Value::as_str) else {
+        return false;
+    };
+    let Ok(words) = shell_words::split(command) else {
+        return false;
+    };
+    matches!(words.as_slice(), [program, sub, hook, event]
+        if program == bin && sub == "sudo" && hook == "hook"
+            && HOOK_EVENTS.iter().any(|spec| spec.subcommand == event))
+}
+
 pub fn is_ours(group: &Value, bin: &str) -> bool {
     group
         .get("hooks")
         .and_then(Value::as_array)
-        .is_some_and(|hooks| {
-            hooks.iter().any(|h| {
-                h.get("command")
-                    .and_then(Value::as_str)
-                    // Match the binary path exactly, with its trailing
-                    // space, in either the quoted or bare form. A loose
-                    // `starts_with(bin)` would also claim an unrelated hook
-                    // belonging to a program called `elevate-something`.
-                    .is_some_and(|c| {
-                        (c.starts_with(&format!("{bin} ")) || c.starts_with(&format!("\"{bin}\" ")))
-                            && c.contains(" hook ")
-                    })
-            })
-        })
+        .is_some_and(|hooks| hooks.iter().any(|hook| sudo_hook(hook, bin)))
+}
+
+fn remove_sudo_hooks(groups: &mut Vec<Value>, bin: &str) {
+    groups.retain_mut(|group| {
+        let Some(hooks) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
+            return true;
+        };
+        let empty = hooks.is_empty();
+        hooks.retain(|hook| !sudo_hook(hook, bin));
+        empty || !hooks.is_empty()
+    });
 }
 
 /// The hook group for one event: what Claude Code runs, and for which tools.
@@ -195,9 +205,9 @@ fn group_for(spec: &HookEvent, bin: &str) -> Value {
             "type": "command",
             // Quoted: this is a shell-form hook, so an install prefix
             // containing a space would otherwise split into two words.
-            "command": format!("\"{bin}\" hook {}", spec.subcommand),
+            "command": format!("{} sudo hook {}", shell_words::quote(bin), spec.subcommand),
             "timeout": spec.timeout,
-            "statusMessage": "BooCode: checking for credential exposure",
+            "statusMessage": "CozyCode is checking for exposed credentials",
         }]
     });
     if let (Some(matcher), Some(fields)) = (spec.matcher, group.as_object_mut()) {
@@ -227,9 +237,9 @@ pub fn add_hooks(settings: &mut Value, bin: &str) -> Result<(), Error> {
             .as_array_mut()
             .ok_or(Error::EventNotAnArray(spec.event))?;
 
-        // Idempotent: drop any previous BooCode group before adding ours, so
+        // Idempotent: drop any previous CozyCode group before adding ours, so
         // re-running the installer does not stack duplicates.
-        list.retain(|group| !is_ours(group, bin));
+        remove_sudo_hooks(list, bin);
         list.push(group_for(spec, bin));
     }
     Ok(())
@@ -242,7 +252,7 @@ pub fn remove_hooks(settings: &mut Value, bin: &str) {
     };
     for groups in hooks.values_mut() {
         if let Some(list) = groups.as_array_mut() {
-            list.retain(|group| !is_ours(group, bin));
+            remove_sudo_hooks(list, bin);
         }
     }
     // Drop events we emptied out.
@@ -281,20 +291,20 @@ mod tests {
 
     #[test]
     fn hook_groups_are_recognised_as_ours_only_when_they_are() {
-        let bare = json!({"hooks":[{"type":"command","command":"/usr/local/bin/elevate hook post-tool-use"}]});
-        let quoted = json!({"hooks":[{"type":"command","command":"\"/usr/local/bin/elevate\" hook post-tool-use"}]});
+        let bare = json!({"hooks":[{"type":"command","command":"/usr/local/bin/cozycode sudo hook post-tool-use"}]});
+        let quoted = json!({"hooks":[{"type":"command","command":"\"/usr/local/bin/cozycode\" sudo hook post-tool-use"}]});
         // A different program whose name merely starts the same way.
         let neighbour =
-            json!({"hooks":[{"type":"command","command":"/usr/local/bin/elevate-other hook x"}]});
+            json!({"hooks":[{"type":"command","command":"/usr/local/bin/cozycode-other hook x"}]});
         let unrelated = json!({"hooks":[{"type":"command","command":"jq -r .x"}]});
 
-        assert!(is_ours(&bare, "/usr/local/bin/elevate"));
-        assert!(is_ours(&quoted, "/usr/local/bin/elevate"));
-        assert!(!is_ours(&neighbour, "/usr/local/bin/elevate"));
-        assert!(!is_ours(&unrelated, "/usr/local/bin/elevate"));
+        assert!(is_ours(&bare, "/usr/local/bin/cozycode"));
+        assert!(is_ours(&quoted, "/usr/local/bin/cozycode"));
+        assert!(!is_ours(&neighbour, "/usr/local/bin/cozycode"));
+        assert!(!is_ours(&unrelated, "/usr/local/bin/cozycode"));
     }
 
-    const BIN: &str = "/opt/my tools/elevate";
+    const BIN: &str = "/opt/my tools/cozycode";
 
     #[test]
     fn all_five_hooks_go_in_once_each_however_often_it_runs() {
@@ -310,13 +320,13 @@ mod tests {
             let hook = &list[0]["hooks"][0];
             assert_eq!(
                 hook["command"],
-                format!("\"{BIN}\" hook {}", spec.subcommand)
+                format!("{} sudo hook {}", shell_words::quote(BIN), spec.subcommand)
             );
             assert_eq!(hook["timeout"], spec.timeout);
             assert_eq!(hook["type"], "command");
             assert_eq!(
                 hook["statusMessage"],
-                "BooCode: checking for credential exposure"
+                "CozyCode is checking for exposed credentials"
             );
             match spec.matcher {
                 Some(m) => assert_eq!(list[0]["matcher"], m),
@@ -324,6 +334,20 @@ mod tests {
             }
         }
         assert_eq!(registered_events(&settings, BIN).len(), HOOK_EVENTS.len());
+    }
+
+    #[test]
+    fn password_hooks_survive_reinstall_and_removal_even_in_a_shared_group() -> Result<(), Error> {
+        let password = json!({"type":"command","command": "cozycode passwords hook pre-tool-use"});
+        let sudo = json!({"type":"command","command": "cozycode sudo hook pre-tool-use"});
+        let mut settings = json!({"hooks":{"PreToolUse":[{"hooks":[password, sudo]}]}});
+        add_hooks(&mut settings, "cozycode")?;
+        remove_hooks(&mut settings, "cozycode");
+        assert_eq!(
+            settings,
+            json!({"hooks":{"PreToolUse":[{"hooks":[password]}]}})
+        );
+        Ok(())
     }
 
     #[test]

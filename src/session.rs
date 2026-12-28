@@ -21,6 +21,8 @@ pub struct Session {
     file: PathBuf,
     _guard: Lock,
     pub primary: bool,
+    /// Identifies this window across restarts while its session is reserved.
+    pub slot: u8,
 }
 
 impl Session {
@@ -28,11 +30,22 @@ impl Session {
     /// # Errors
     /// Fails if all slots are occupied or storage is unavailable.
     pub fn reserve(store: &Store, client: Client) -> Result<Self> {
+        Self::reserve_preferred(store, client, None)
+    }
+
+    /// Return to the same window after an update even if an earlier slot opened.
+    /// # Errors
+    /// Fails if all slots are occupied or storage is unavailable.
+    pub fn reserve_preferred(store: &Store, client: Client, slot: Option<u8>) -> Result<Self> {
+        let preferred = slot.filter(|n| (1..=16).contains(n));
         let prefix = match client {
             Client::Desktop => "desktop",
             Client::Terminal => "terminal",
         };
-        for slot in 1..=16 {
+        for slot in preferred
+            .into_iter()
+            .chain((1..=16).filter(|n| Some(*n) != preferred))
+        {
             let file = store.directory().join(format!("{prefix}-{slot}.json"));
             let guard = File::options()
                 .create(true)
@@ -46,6 +59,7 @@ impl Session {
                         file,
                         _guard: guard,
                         primary: slot == 1,
+                        slot,
                     });
                 }
                 Err(TryLockError::WouldBlock) => (),

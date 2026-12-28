@@ -443,7 +443,7 @@ fn sessions(db: &Connection, home: &Path) -> Result<Vec<(String, String, String)
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<Vec<(String, String, String)>>>()?;
     check(all.len() <= 4096, "Too many OpenCode sessions")?;
-    let theirs = t3_sessions(home).unwrap_or_default();
+    let theirs = t3_sessions(home, Source::OpenCode).unwrap_or_default();
     Ok(all
         .into_iter()
         .filter(|(id, ..)| !theirs.contains(id))
@@ -451,17 +451,37 @@ fn sessions(db: &Connection, home: &Path) -> Result<Vec<(String, String, String)
 }
 
 /// The sessions T3 Code keeps with the agents it runs.
-fn t3_sessions(home: &Path) -> Result<std::collections::HashSet<String>> {
-    let db =
-        Connection::open_with_flags(Source::T3.location(home), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    db.pragma_update(None, "trusted_schema", false)?;
+fn t3_sessions(home: &Path, source: Source) -> Result<std::collections::HashSet<String>> {
+    let driver = match source {
+        Source::Codex => "codex",
+        Source::Claude => "claudeAgent",
+        Source::OpenCode => "opencode",
+        Source::T3 => return Ok(std::collections::HashSet::new()),
+    };
+    let db = super::follow::open(&Source::T3.location(home))?;
     let mut read = db.prepare(
         "SELECT json_extract(payload_json,'$.nativeThreadRef.nativeId')
          FROM orchestration_v2_projection_provider_threads
-         WHERE json_valid(payload_json) LIMIT 100000",
+         WHERE json_valid(payload_json)
+          AND coalesce(json_extract(payload_json,'$.nativeThreadRef.driver'), provider)=?
+         LIMIT 100000",
     )?;
-    let ids = read.query_map([], |r| r.get::<_, Option<String>>(0))?;
+    let ids = read.query_map([driver], |r| r.get::<_, Option<String>>(0))?;
     Ok(ids.filter_map(|id| id.ok().flatten()).collect())
+}
+
+/// Some providers omit the launcher in their transcripts. The native session
+/// ID still identifies the T3 conversation, even if its title has changed.
+fn personal_chats(
+    home: &Path,
+    source: Source,
+    peek: bool,
+) -> Result<impl Iterator<Item = Result<Chat>>> {
+    let theirs = t3_sessions(home, source).unwrap_or_default();
+    Ok(files(source.location(home))?
+        .into_iter()
+        .map(move |file| jsonl(&file, source, peek))
+        .filter(move |chat| !chat.as_ref().is_ok_and(|c| c.app || theirs.contains(&c.id))))
 }
 
 /// How many conversations the person had with this agent itself.
@@ -469,13 +489,12 @@ pub(crate) fn conversations(home: &Path, source: Source) -> usize {
     let path = source.location(home);
     match source {
         Source::T3 => 0,
-        Source::Codex | Source::Claude => files(path)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|file| jsonl(file, source, true).ok())
+        Source::Codex | Source::Claude => personal_chats(home, source, true)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
             .filter(|chat| {
-                !chat.app
-                    && !chat.entries.is_empty()
+                !chat.entries.is_empty()
                     && !chat.id.is_empty()
                     && Path::new(&chat.root).is_absolute()
             })
@@ -532,8 +551,8 @@ impl Store {
                 report.skipped = old.incomplete;
             }
             Source::Codex | Source::Claude => {
-                for file in files(path)? {
-                    self.import_chat(jsonl(&file, source, false), &mut report, profile)?;
+                for chat in personal_chats(home, source, false)? {
+                    self.import_chat(chat, &mut report, profile)?;
                 }
             }
             Source::OpenCode => {

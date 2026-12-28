@@ -2,7 +2,7 @@
 //!
 //! Two jobs, in order of importance:
 //!
-//! 1. **Nothing BooCode returns to the agent may contain the credential.**
+//! 1. **Nothing CozyCode returns to the agent may contain the credential.**
 //!    Every byte on the way out of a broker call passes through here. This is
 //!    the backstop for the case where a wrapped command echoes its own input,
 //!    or a tool helpfully prints the password it just accepted.

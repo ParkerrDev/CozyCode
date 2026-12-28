@@ -3,7 +3,7 @@
 //! These change the whole process, so they have a test program to themselves
 //! rather than sharing one with the unit tests.
 
-use boocode_sudo::harden;
+use cozycode_sudo::harden;
 use nix::sys::resource::{getrlimit, Resource};
 
 /// The two calls the posture rests on, made for real: afterwards the kernel

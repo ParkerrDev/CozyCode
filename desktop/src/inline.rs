@@ -1,13 +1,11 @@
-//! What a prompt will do, shown in its own words before it is sent. A skill,
-//! a slash command and the request to organize threads each become a chip with
-//! their icon. Words that run an action take its colour, with its icon beside.
+//! What a prompt will do, shown in its own words before it is sent. A goal,
+//! a command of `CozyCode` and the request to organize threads each become a
+//! chip with their icon. Words that run an action take its colour, with its
+//! icon beside. What a prompt points to is in `chips`.
 
 use crate::{Pane, Studio, controls::Icon, theme::Colors};
 use rune::{Color, Mark, MarkRange, PillStyle, Span, TextEdit};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ops::Range,
-};
+use std::{collections::BTreeMap, ops::Range};
 
 /// Words read in one draft, and chips made from them.
 const WORDS: usize = 4096;
@@ -16,7 +14,6 @@ const ORGANIZE: &str = "$organize-threads";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
-    Skill,
     Organize,
     Command,
     Goal,
@@ -34,8 +31,6 @@ struct Token {
 #[derive(Clone, Default, PartialEq, Eq)]
 struct Basis {
     text: String,
-    provider: String,
-    revision: u64,
     chips: usize,
 }
 
@@ -49,22 +44,20 @@ pub struct State {
 impl Kind {
     const fn mark(self) -> &'static str {
         match self {
-            Self::Skill => "boocode:skill",
-            Self::Organize => "boocode:organize",
-            Self::Command => "boocode:command",
-            Self::Goal => "boocode:goal",
+            Self::Organize => "cozycode:organize",
+            Self::Command => "cozycode:command",
+            Self::Goal => "cozycode:goal",
         }
     }
 
     fn of(id: &str) -> Option<Self> {
-        [Self::Skill, Self::Organize, Self::Command, Self::Goal]
+        [Self::Organize, Self::Command, Self::Goal]
             .into_iter()
             .find(|k| k.mark() == id)
     }
 
     const fn icon(self) -> Icon {
         match self {
-            Self::Skill => Icon::Skill,
             Self::Organize => Icon::Organize,
             Self::Command => Icon::Terminal,
             Self::Goal => Icon::Goal,
@@ -77,44 +70,34 @@ pub fn styled(id: &str) -> bool {
     Kind::of(id).is_some()
 }
 
-pub fn icon(id: &str) -> Option<Icon> {
-    Kind::of(id).map(Kind::icon)
-}
-
 /// The colour of words that will do something when they are sent.
 pub fn acting(c: Colors) -> Color {
     c.accent.mix(c.text, 0.42)
 }
 
-/// Words that act stand out more than a link to a thread.
+/// Words that act, as an icon and a colour like any other chip.
 pub fn chip(id: &str, c: Colors) -> PillStyle {
-    if styled(id) {
-        PillStyle::new().bg(c.accent.alpha(0.2)).fg(acting(c))
-    } else {
-        PillStyle::new().bg(c.text.alpha(0.08)).fg(c.text)
+    let style = PillStyle::new()
+        .bg(Color::TRANSPARENT)
+        .fg(acting(c))
+        .pad_x(0.)
+        .margin_x(0.);
+    match Kind::of(id) {
+        Some(kind) => style.icon(kind.icon().symbol()),
+        None => style,
     }
 }
 
-fn kind(
-    first: bool,
-    word: &str,
-    skills: &BTreeSet<&str>,
-    commands: &BTreeSet<&str>,
-) -> Option<Kind> {
-    if first && word == ORGANIZE {
-        return Some(Kind::Organize);
+fn kind(first: bool, word: &str) -> Option<Kind> {
+    match word {
+        _ if !first => None,
+        ORGANIZE => Some(Kind::Organize),
+        omarchycode::goal::COMMAND => Some(Kind::Goal),
+        _ => omarchycode::local_prompt(word).then_some(Kind::Command),
     }
-    if let Some(name) = word.strip_prefix('$') {
-        return skills.contains(name).then_some(Kind::Skill);
-    }
-    let name = word.strip_prefix('/').filter(|_| first)?;
-    if word == omarchycode::goal::COMMAND {
-        return Some(Kind::Goal);
-    }
-    (omarchycode::local_prompt(word) || commands.contains(name)).then_some(Kind::Command)
 }
 
-fn tokens(text: &str, skills: &BTreeSet<&str>, commands: &BTreeSet<&str>) -> Vec<Token> {
+fn tokens(text: &str) -> Vec<Token> {
     let mut found = Vec::new();
     let mut from = 0_usize;
     let mut first = true;
@@ -128,7 +111,7 @@ fn tokens(text: &str, skills: &BTreeSet<&str>, commands: &BTreeSet<&str>) -> Vec
             first &= piece.trim().is_empty();
             continue;
         }
-        if let Some(kind) = kind(first, word, skills, commands) {
+        if let Some(kind) = kind(first, word) {
             let range = start..start.saturating_add(word.len());
             let done = range.end < text.len();
             found.push(Token { kind, range, done });
@@ -185,64 +168,47 @@ impl Studio {
     }
 
     fn style_draft(&mut self, n: u8) -> bool {
-        let Some(pane) = self.pane(n) else {
-            return false;
-        };
-        let revision = self.abilities.revision;
-        let chips = pane.draft.pills().filter(|(_, id)| styled(id)).count();
-        let same = self.inline.basis.get(&n).is_some_and(|b| {
-            (b.revision, b.chips) == (revision, chips)
-                && b.provider == pane.provider
-                && b.text == pane.draft.text
-        });
-        if same {
-            return false;
-        }
-        let mut basis = Basis {
-            text: pane.draft.text.clone(),
-            provider: pane.provider.clone(),
-            revision,
-            chips: 0,
-        };
-        if basis.text.contains(['$', '/']) {
-            self.ask_abilities(&basis.provider);
-        }
-        let found = self.draft_tokens(&basis);
-        self.inline.open.remove(&n);
-        if let Some(open) = found.iter().find(|t| !t.done) {
-            self.inline.open.insert(n, open.range.clone());
-        }
+        let read = self.read_draft(n);
         let Some(pane) = self.pane_mut(n) else {
             return false;
         };
+        let count = |draft: &TextEdit| draft.pills().filter(|(_, id)| styled(id)).count();
+        let mut basis = Basis {
+            text: pane.draft.text.clone(),
+            chips: count(&pane.draft),
+        };
+        let found = tokens(&basis.text);
         let changed = dress(&mut pane.draft, &found);
-        basis.chips = pane.draft.pills().filter(|(_, id)| styled(id)).count();
+        basis.chips = count(&pane.draft);
+        let open = found.iter().find(|t| !t.done).map(|t| t.range.clone());
+        if self.inline.basis.get(&n) == Some(&basis) {
+            return read | changed;
+        }
+        self.inline.open.remove(&n);
+        if let Some(open) = open {
+            self.inline.open.insert(n, open);
+        }
         self.inline.basis.insert(n, basis);
-        changed
-    }
-
-    fn draft_tokens(&self, basis: &Basis) -> Vec<Token> {
-        let none = omarchycode::abilities::Abilities::default();
-        let known = self.known_abilities(&basis.provider).unwrap_or(&none);
-        let skills = known.skills.iter().map(|s| s.name.as_str()).collect();
-        let commands = known.commands.iter().map(|c| c.name.as_str()).collect();
-        tokens(&basis.text, &skills, &commands)
+        read | changed
     }
 
     /// The colours words take before they are sent.
     pub fn draft_spans(&self, pane: &Pane) -> Vec<Span> {
         let c = self.data.colors;
         let text = &pane.draft.text;
-        if self.runs_action(pane) {
-            return vec![Span::new(0, text.len()).color(acting(c))];
+        let mut spans = Self::chip_spans(pane);
+        if self.shows_action(pane) {
+            spans.push(Span::new(0, text.len()).color(acting(c)));
+            return spans;
         }
-        self.inline
+        let open = self
+            .inline
             .open
             .get(&pane.number)
             .filter(|r| r.end == text.len() && text.is_char_boundary(r.start))
-            .map(|r| Span::new(r.start, r.end).color(acting(c)))
-            .into_iter()
-            .collect()
+            .map(|r| Span::new(r.start, r.end).color(acting(c)));
+        spans.extend(open);
+        spans
     }
 }
 

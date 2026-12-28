@@ -10,6 +10,7 @@ const ROWS: usize = 512;
 /// A row of the open popup.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
+    Organize,
     /// One of this project's actions, by name, and its revision.
     Own(String, u64),
     /// An action shared with `ActionShell`, by name.
@@ -23,6 +24,7 @@ pub enum Row {
 impl Row {
     fn key(&self) -> String {
         match self {
+            Self::Organize => "catalog-organize".into(),
             Self::Own(_, revision) => format!("action-{revision}"),
             Self::Shared(name) => format!("shell-{name}"),
             Self::Draft(at, _) => format!("draft-{at}"),
@@ -42,7 +44,13 @@ impl Studio {
             Some(Panel::Catalog) => {
                 let drafts = self.draft_ids().map(|(at, id)| Row::Draft(at, id));
                 let prompts = (0..self.shown_prompts().len()).map(Row::Prompt);
-                drafts.chain(prompts).take(ROWS).collect()
+                self.offers_organizer()
+                    .then_some(Row::Organize)
+                    .into_iter()
+                    .chain(drafts)
+                    .chain(prompts)
+                    .take(ROWS)
+                    .collect()
             }
             _ => Vec::new(),
         };
@@ -86,6 +94,7 @@ impl Studio {
 
     fn take_row(&mut self, row: Row, run: bool, tx: &mut Tx) {
         match row {
+            Row::Organize => self.act(Action::Library(crate::library::Input::Draft), tx),
             Row::Own(name, _) if run => self.act(Action::Use(Use::Start(name)), tx),
             Row::Own(name, _) => {
                 self.pick_action(name);

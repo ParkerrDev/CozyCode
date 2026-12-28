@@ -2,7 +2,7 @@
 use crate::model::Page;
 use anyhow::{Result, bail, ensure};
 
-pub const USAGE: &str = "omarchycode-terminal [THREAD|LINK...]
+pub const USAGE: &str = "Usage: cozycode tui [THREAD|LINK...]
   --page usage|changes [THREAD]   Open on that page
   --from-desktop                  A window of the desktop app opened it
   --sample [NAME]                 Invented threads: all, empty, asking, many, panes, usage, changes

@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-TITLE = b"P3 Code (offline)"
+TITLE = b"CozyCode (offline)"
 APP = b"app.p3.KernDesktop"
 
 

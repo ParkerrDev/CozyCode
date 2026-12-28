@@ -182,7 +182,7 @@ async fn output(root: &Path, args: &[&str], limit: u64) -> Result<Vec<u8>> {
 
 /// Private repositories open with the account `gh` is signed in to, after any
 /// helper Git already has.
-fn clone(root: &Path, url: &str) -> Result<String> {
+pub(crate) fn clone(root: &Path, url: &str) -> Result<String> {
     let helper = "credential.https://github.com.helper=!gh auth git-credential";
     let args = ["-c", helper, "clone", "--quiet", "--", url, "."];
     bounded(root, &args, 180, 131_072).map(|out| String::from_utf8_lossy(&out).into_owned())
@@ -263,6 +263,59 @@ fn remote_path(raw: &str) -> Result<&str> {
 }
 
 impl Store {
+    /// Create an empty repository on the signed-in GitHub account and link a new local project.
+    /// # Errors
+    /// Refuses an occupied folder and reports partial success if local setup fails.
+    pub fn create_github_repository(&self, parent: &str, name: &str, public: bool) -> Result<i64> {
+        self.create_hosted(Path::new(parent), name, |name| {
+            crate::github::forge::repos::create(name, public)
+                .map_err(|error| Error::Invalid(error.to_string()))
+        })
+    }
+
+    fn create_hosted(
+        &self,
+        parent: &Path,
+        name: &str,
+        create: impl FnOnce(&str) -> Result<String>,
+    ) -> Result<i64> {
+        check(
+            name.len() <= 100
+                && !name.starts_with(['.', '-'])
+                && !name.to_ascii_lowercase().ends_with(".git")
+                && shorthand(&format!("owner/{name}"))
+                && !name.contains('/'),
+            "Use a repository name with letters, digits, dots, underscores or dashes",
+        )?;
+        check(
+            parent.is_absolute() && parent.is_dir(),
+            "Choose an existing parent folder",
+        )?;
+        let root = parent.canonicalize()?.join(name);
+        let path = root.to_str().ok_or_else(missing)?;
+        std::fs::create_dir(&root)
+            .map_err(|error| Error::Invalid(format!("Could not create {name}. {error}")))?;
+        let repo = create(name).and_then(|repo| {
+            check(
+                shorthand(&repo) && repo.split_once('/').is_some_and(|(_, leaf)| leaf == name),
+                "Check GitHub before retrying. The repository name could not be verified.",
+            )?;
+            Ok(repo)
+        });
+        let repo = repo.inspect_err(|_| {
+            let _empty = std::fs::remove_dir(&root);
+        })?;
+        let url = format!("https://github.com/{repo}.git");
+        git(&root, &["init", "-b", "master"])
+            .and_then(|_| git(&root, &["remote", "add", "origin", &url]))
+            .and_then(|_| self.project(name, &[path.to_owned()]))
+            .map_err(|e| {
+                Error::Invalid(format!(
+                    "Created {repo} on GitHub. Could not finish setup at {path}. {e}"
+                ))
+            })
+    }
+
     /// Create a Git repository in a new folder or clone a remote into it.
     /// # Errors
     /// Refuses an existing destination, invalid names and credential-bearing URLs.
@@ -340,6 +393,40 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::clone_address;
+
+    #[test]
+    fn hosted_project_checks_the_folder_before_creating_and_links_an_empty_repo()
+    -> crate::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = crate::Store::at(dir.path())?;
+        let calls = std::cell::Cell::new(0_u8);
+        let create = |name: &str| {
+            calls.set(calls.get().saturating_add(1));
+            Ok(format!("person/{name}"))
+        };
+        let parent = dir.path();
+        let root = parent.join("sample");
+        store.create_hosted(parent, "sample", create)?;
+        assert_eq!(
+            super::git(&root, &["remote", "get-url", "origin"])?.trim(),
+            "https://github.com/person/sample.git"
+        );
+        assert_eq!(
+            super::git(&root, &["symbolic-ref", "--short", "HEAD"])?.trim(),
+            "master"
+        );
+        for name in ["sample", "../bad", "", "name.git", "foo/bar", "-flag"] {
+            assert!(store.create_hosted(parent, name, create).is_err());
+        }
+        assert_eq!(calls.get(), 1);
+        assert!(
+            store
+                .create_hosted(parent, "offline", |_| Err(super::missing()))
+                .is_err()
+        );
+        assert!(!parent.join("offline").exists());
+        Ok(())
+    }
 
     #[test]
     fn a_repository_can_be_named_the_short_way() -> crate::Result<()> {

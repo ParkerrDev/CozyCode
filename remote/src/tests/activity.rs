@@ -1,25 +1,23 @@
 use super::*;
-use crate::{
-    Jobs,
-    live::{Activity, PREVIEW_BYTES},
-};
+use crate::{Jobs, activity::Watch, live::PREVIEW_BYTES};
 use omarchycode::{Output, Permission, Tool, ToolState};
 use serde_json::json;
 use std::sync::Arc;
 
 #[test]
 fn preview_preserves_utf8_and_never_includes_tool_arguments_or_diagnostics() {
-    let mut a = Activity::default();
-    a.observe(Output::Text(&"🦜".repeat(4096)), true);
-    a.observe(Output::Preview("✓"), true);
-    a.observe(Output::Progress("diagnostics"), true);
-    a.observe(Output::Confirmed("final"), true);
+    let mut watch = Watch::default();
+    watch.observe(Output::Text(&"🦜".repeat(4096)), true);
+    watch.observe(Output::Preview("✓"), true);
+    watch.observe(Output::Progress("diagnostics"), true);
+    watch.observe(Output::Confirmed("final"), true);
     let mut tool = Tool::new("build", ToolState::Running);
     tool.detail = "private arguments".into();
     tool.number = 1;
-    a.observe(Output::Tool(&tool), true);
+    watch.observe(Output::Tool(&tool), true);
     tool.state = ToolState::Failed;
-    a.observe(Output::Tool(&tool), true);
+    watch.observe(Output::Tool(&tool), true);
+    let a = &watch.now;
     assert_eq!((a.tools, a.completed, a.problems), (1, 0, 1));
     assert!(a.clipped && a.preview.len() <= PREVIEW_BYTES);
     assert!(a.preview.ends_with("🦜✓"));
@@ -30,10 +28,28 @@ fn preview_preserves_utf8_and_never_includes_tool_arguments_or_diagnostics() {
         ticket: "unique".into(),
         wants: omarchycode::access::Wants::default(),
     };
-    a.observe(Output::Permission(Some(&p)), false);
-    assert!(a.waiting && a.review.is_none());
-    a.observe(Output::Permission(None), false);
-    assert!(!a.waiting);
+    watch.observe(Output::Permission(Some(&p)), false);
+    assert!(watch.now.waiting && watch.now.review.is_none());
+    watch.observe(Output::Permission(None), false);
+    assert!(!watch.now.waiting);
+}
+
+#[test]
+fn a_preview_is_one_message() {
+    let mut watch = Watch::default();
+    watch.observe(Output::Text(&"x".repeat(4096)), true);
+    watch.observe(Output::NextMessage, true);
+    assert!(watch.now.clipped, "it stays until the next one begins");
+    watch.observe(Output::Text("Second"), true);
+    assert_eq!(
+        (watch.now.preview.as_str(), watch.now.clipped),
+        ("Second", false)
+    );
+    let mut tool = Tool::new("build", ToolState::Running);
+    tool.number = 1;
+    watch.observe(Output::Tool(&tool), true);
+    watch.observe(Output::Text("Third"), true);
+    assert_eq!(watch.now.preview, "Third");
 }
 
 fn access(dir: &Path) -> Result<Access> {

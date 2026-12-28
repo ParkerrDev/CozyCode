@@ -1,7 +1,7 @@
 //! What a person keeps telling their agents: the prompts, sentences, words
 //! and phrases they say most, and how long their prompts are.
 //!
-//! It is counted from `BooCode`'s own messages and from the transcripts
+//! It is counted from `CozyCode`'s own messages and from the transcripts
 //! Claude Code and Codex keep, which hold what T3 Code sent too. Nothing is
 //! written down: the counts live in memory.
 mod count;
@@ -15,7 +15,7 @@ pub use read::Reader;
 /// Where a prompt was sent from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum App {
-    BooCode,
+    CozyCode,
     Claude,
     Codex,
 }
@@ -24,7 +24,7 @@ impl App {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::BooCode => "BooCode",
+            Self::CozyCode => "CozyCode",
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
         }

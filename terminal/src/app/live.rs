@@ -2,7 +2,7 @@
 //! another computer. All three are shown the same way.
 use super::steps;
 use crate::model::{Ask, Entry, Need, Step, StepKind};
-use omarchycode::{MAX_REPLY_BYTES, Permission, Tail, Tool, access::Wants, seat::Waiting};
+use omarchycode::{MAX_REPLY_BYTES, NOTE, Permission, Tail, Tool, access::Wants, seat::Waiting};
 use omarchycode_remote::{Stand, Way};
 use std::{
     sync::{
@@ -39,6 +39,55 @@ enum Part {
     Tools(Vec<Tool>),
 }
 
+/// A turn that another process runs, as it saves it: its messages and calls
+/// every few seconds, and the end of the message it writes now more often.
+#[derive(Clone, Debug, Default)]
+struct Seen {
+    lines: Vec<Tool>,
+    words: String,
+    /// The message before, until it is among the lines.
+    past: String,
+    calls: u32,
+}
+
+impl Seen {
+    fn hear(&mut self, tail: &Tail) {
+        let called = tail.tools > self.calls;
+        self.calls = tail.tools;
+        let next = if tail.clipped {
+            called && !self.words.is_empty() && !meets(&self.words, &tail.text)
+        } else {
+            !tail.text.starts_with(self.words.as_str())
+        };
+        if next && !tail.text.is_empty() {
+            self.past = std::mem::take(&mut self.words);
+        }
+        merge(&mut self.words, &tail.text, tail.clipped);
+    }
+
+    /// Whether these words are among the lines already.
+    fn told(&self, words: &str) -> bool {
+        let words = words.trim().trim_start_matches('…');
+        let mut notes = self.lines.iter().rev().filter(|l| l.name == NOTE).take(8);
+        words.is_empty() || notes.any(|note| note.body.output.trim_end().ends_with(words))
+    }
+
+    fn parts(&self) -> Vec<Part> {
+        let mut parts = Vec::new();
+        for line in &self.lines {
+            match (parts.last_mut(), line.name == NOTE) {
+                (_, true) => parts.push(Part::Text(line.body.output.clone())),
+                (Some(Part::Tools(calls)), false) => calls.push(line.clone()),
+                (_, false) => parts.push(Part::Tools(vec![line.clone()])),
+            }
+        }
+        let rest = [&self.past, &self.words].into_iter();
+        let rest = rest.filter(|words| !self.told(words));
+        parts.extend(rest.map(|words| Part::Text(words.clone())));
+        parts
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Live {
     pub runs: Runs,
@@ -52,6 +101,10 @@ pub struct Live {
     /// The message itself, while it is on its way to another computer.
     pub away: Option<(Way, Waiting)>,
     parts: Vec<Part>,
+    /// The last message is over: what follows is another one.
+    over: bool,
+    /// What was seen of a turn of another process.
+    seen: Seen,
     bytes: usize,
     note: String,
     /// When something was heard of it last.
@@ -60,6 +113,7 @@ pub struct Live {
 
 pub enum Update {
     Text(String),
+    NextMessage,
     Note(String),
     Tool(Tool),
     Ask(Option<Permission>),
@@ -76,6 +130,8 @@ impl Live {
             sent: None,
             away: None,
             parts: Vec::new(),
+            over: false,
+            seen: Seen::default(),
             bytes: 0,
             note: String::new(),
             heard: Instant::now(),
@@ -110,6 +166,7 @@ impl Live {
     pub fn update(&mut self, update: Update) {
         match update {
             Update::Text(text) => self.text(&text),
+            Update::NextMessage => self.over = true,
             Update::Note(note) => self.note = note,
             Update::Tool(tool) => self.tool(tool),
             Update::Ask(ask) => self.ask = ask,
@@ -126,10 +183,10 @@ impl Live {
         }
         self.bytes = self.bytes.saturating_add(text.len());
         self.note.clear();
-        if let Some(Part::Text(last)) = self.parts.last_mut() {
-            last.push_str(text);
-        } else {
-            self.parts.push(Part::Text(text.to_owned()));
+        let over = std::mem::take(&mut self.over);
+        match self.parts.last_mut() {
+            Some(Part::Text(last)) if !over || last.trim().is_empty() => last.push_str(text),
+            _ => self.parts.push(Part::Text(text.to_owned())),
         }
     }
 
@@ -158,24 +215,18 @@ impl Live {
     /// What another process saved about its turn since the last look: its
     /// calls every few seconds, the end of its words more often.
     pub fn look(&mut self, tail: Option<&Tail>, tools: Option<Vec<Tool>>) -> bool {
-        let mut words = String::new();
-        let mut calls = Vec::new();
-        for part in std::mem::take(&mut self.parts) {
-            match part {
-                Part::Text(text) => words = text,
-                Part::Tools(known) => calls = known,
-            }
-        }
-        let before = (words.len(), calls.len(), self.note.clone());
+        let size = |seen: &Seen| (seen.words.len(), seen.past.len(), seen.lines.len());
+        let before = (size(&self.seen), self.note.clone());
         let mut changed = false;
         if let Some(new) = tools {
             let state = |calls: &[Tool]| calls.iter().map(|t| t.state).collect::<Vec<_>>();
-            changed = state(&new) != state(&calls);
-            calls = new;
+            changed = state(&new) != state(&self.seen.lines);
+            self.seen.lines = new;
         }
         if let Some(tail) = tail {
-            merge(&mut words, &tail.text, tail.clipped);
-            let known = u32::try_from(calls.len()).unwrap_or(u32::MAX);
+            self.seen.hear(tail);
+            let calls = self.seen.lines.iter().filter(|l| l.name != NOTE).count();
+            let known = u32::try_from(calls).unwrap_or(u32::MAX);
             let runs = tail.tools > tail.completed.saturating_add(tail.problems);
             self.note = if runs && tail.tools > known {
                 tail.tool.clone()
@@ -183,14 +234,8 @@ impl Live {
                 String::new()
             };
         }
-        changed |= before != (words.len(), calls.len(), self.note.clone());
-        if !calls.is_empty() {
-            self.parts.push(Part::Tools(calls));
-        }
-        if !words.is_empty() {
-            self.parts.push(Part::Text(words));
-        }
-        changed
+        self.parts = self.seen.parts();
+        changed || before != (size(&self.seen), self.note.clone())
     }
 
     /// Numbers below zero name the parts of a turn that is not saved yet.
@@ -258,7 +303,11 @@ impl Live {
 
 pub fn ask(request: &Permission) -> Ask {
     Ask {
-        what: request.what.clone(),
+        what: if request.is_question() {
+            format!("{}\nAnswer in CozyCode desktop.", request.summary())
+        } else {
+            request.summary()
+        },
         ticket: request.ticket.clone(),
         need: match request.wants {
             Wants::Tool => Need::Tool,
@@ -267,6 +316,19 @@ pub fn ask(request: &Permission) -> Ask {
         },
         ..Ask::default()
     }
+}
+
+/// Bytes that both the end of a text and the beginning of a window hold.
+fn shared(known: &str, seen: &str) -> Option<usize> {
+    let from = known.len().saturating_sub(seen.len());
+    let end = known.get(known.ceil_char_boundary(from)..)?;
+    let mut ends = end.char_indices().filter_map(|(at, _)| end.get(at..));
+    ends.find(|end| seen.starts_with(end)).map(str::len)
+}
+
+/// Whether a window goes on from the words already known.
+fn meets(known: &str, seen: &str) -> bool {
+    shared(known, seen).is_some()
 }
 
 /// Grows a text by a window on its end.
@@ -278,15 +340,8 @@ fn merge(known: &mut String, seen: &str, clipped: bool) {
         }
         return;
     }
-    let from = known.len().saturating_sub(seen.len());
-    let from = known.ceil_char_boundary(from);
-    let end = known.get(from..).unwrap_or_default();
-    let fits = end
-        .char_indices()
-        .filter_map(|(at, _)| end.get(at..))
-        .find(|end| seen.starts_with(end));
-    match fits {
-        Some(end) => known.push_str(seen.get(end.len()..).unwrap_or_default()),
+    match shared(known, seen) {
+        Some(end) => known.push_str(seen.get(end..).unwrap_or_default()),
         None if known.is_empty() => *known = format!("…{seen}"),
         None => {
             known.push_str(GAP);
@@ -333,6 +388,44 @@ mod tests {
             steps.iter().map(|s| s.running).collect::<Vec<_>>(),
             [false, true]
         );
+    }
+
+    #[test]
+    fn each_message_stands_on_its_own() {
+        let mut live = Live::new(Runs::Outside);
+        live.update(Update::Text("One.".into()));
+        live.update(Update::NextMessage);
+        live.update(Update::Text("Two.".into()));
+        assert_eq!(live.entries().len(), 2);
+    }
+
+    #[test]
+    fn a_turn_of_another_process_keeps_its_order() {
+        let mut live = Live::new(Runs::Outside);
+        let tail = |text: &str, tools| Tail {
+            text: text.into(),
+            tools,
+            completed: tools,
+            ..Tail::default()
+        };
+        let mut note = Tool::new(NOTE, ToolState::Completed);
+        note.body.output = "I look first.".into();
+        let call = tool(1, ToolState::Completed);
+        let said = |live: &Live| -> Vec<String> {
+            let entries = live.entries().into_iter();
+            let words = entries.map(|e| match e {
+                Entry::Reply { body, .. } => body,
+                _ => "calls".into(),
+            });
+            words.collect()
+        };
+        live.look(Some(&tail("I look first.", 0)), None);
+        assert_eq!(said(&live), ["I look first."]);
+        // The next message begins before the one before it is saved.
+        live.look(Some(&tail("Found", 1)), None);
+        assert_eq!(said(&live), ["I look first.", "Found"]);
+        live.look(Some(&tail("Found it.", 1)), Some(vec![note, call]));
+        assert_eq!(said(&live), ["I look first.", "calls", "Found it."]);
     }
 
     #[test]

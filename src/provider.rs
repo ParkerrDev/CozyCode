@@ -1,5 +1,6 @@
 pub(crate) mod auth;
 mod brainshell;
+mod captures;
 mod codex;
 pub(crate) mod discovery;
 mod grok;
@@ -63,13 +64,9 @@ fn executable(profile: &crate::Profile) -> Result<Command> {
     Ok(
         if matches!(
             profile.command.as_str(),
-            "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode"
+            "cozycode" | "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode"
         ) {
-            Command::new(
-                std::env::current_exe()?
-                    .canonicalize()?
-                    .with_file_name("omarchycode"),
-            )
+            Command::new(crate::install_dir()?.join("omarchycode"))
         } else {
             Command::new(&profile.command)
         },
@@ -130,7 +127,7 @@ fn prepare_command(req: &Request) -> Result<Command> {
         .and_then(|w| w.inbox.as_ref())
         .and_then(|i| i.tag.as_deref())
     {
-        cmd.env("GIT_REFLOG_ACTION", format!("p3code/{tag}"));
+        cmd.env("GIT_REFLOG_ACTION", format!("cozycode/{tag}"));
     }
     if req.watch.is_some() {
         cmd.env("OMARCHYCODE_THREAD", req.thread.to_string());
@@ -172,7 +169,7 @@ fn listener(req: &Request) -> Option<&str> {
     req.control.as_ref()?.listen.as_deref()
 }
 
-/// Hands `BooCode`'s own tools to an agent that takes them as arguments.
+/// Hands `CozyCode`'s own tools to an agent that takes them as arguments.
 /// Codex and Grok get them on their own paths.
 fn attach(cmd: &mut Command, req: &Request) -> Result<()> {
     let format = native::Format::detect(req);

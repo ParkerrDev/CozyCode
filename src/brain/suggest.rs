@@ -5,6 +5,12 @@ use std::time::Duration;
 
 const INSTRUCTIONS: &str = "Classify one request for a read-only file counter. Inputs are already bound. Each operation returns a single number. It counts all lines, all words, all bytes, or lines containing a literal once per line. A total sums two files. Skip unless the unit is explicit and one operation satisfies the entire request.";
 
+/// A failure after review goes to the model. Invalid previews stay local.
+pub enum Reviewed {
+    Answer(String),
+    AskModel(String),
+}
+
 /// Values shown in the local review before a count starts.
 #[derive(Clone, Debug)]
 pub struct CountReview {
@@ -130,7 +136,7 @@ impl Store {
         thread: i64,
         prompt: &str,
         review: &CountReview,
-    ) -> Result<String> {
+    ) -> Result<Reviewed> {
         let intent =
             ActionMatch::parse(prompt).ok_or_else(|| invalid("Review the edited request"))?;
         let _guard = self.lock(thread)?;
@@ -153,11 +159,25 @@ impl Store {
                         && c.revision == review.revision
                 })
                 .ok_or_else(|| invalid("Action changed. Review the current revision."))?;
-            let data = self.run_choice(&scope, choice).await?;
+            let data = match self.run_choice(&scope, choice).await {
+                Ok(data) => data,
+                Err(error) => {
+                    let project = self.thread_by_id(thread)?.project;
+                    let why = error.to_string();
+                    self.tell_shell(thread, &intent.request, &Err(error));
+                    let review = self.action_review(
+                        (thread, Some(project)),
+                        prompt,
+                        (&intent.action, &intent.request),
+                        &why,
+                    )?;
+                    return Ok(Reviewed::AskModel(review));
+                }
+            };
             let run = super::Brain::Run(intent.request);
             let report = super::commands::report(&run, &data);
             self.tell_brain(thread, &run, &data, &report);
-            Ok(report)
+            Ok(Reviewed::Answer(report))
         })
     }
 
@@ -173,6 +193,15 @@ impl Store {
                 "No single supported Action. Check the inputs."
             )));
         };
+        let project = self.thread_by_id(scope.thread)?.project;
+        if self
+            .action_feedback()?
+            .rejected(Some(project), &intent.action, text)
+        {
+            return Ok(json!(Suggestion::skipped(
+                "The model rejected this Action for these words."
+            )));
+        }
         let entries = menu::current(self, scope, &intent.menu_inputs()).await?;
         let Some(choice) = entries
             .iter()

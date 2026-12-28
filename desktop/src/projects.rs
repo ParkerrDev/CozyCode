@@ -1,10 +1,12 @@
 //! The new project form. A repository is named as people say it, `owner/name`,
 //! and the ones of the signed-in GitHub account are offered as it is typed.
+mod chooser;
 use crate::{
     Action, Change, Studio,
     controls::{BODY, CAPTION, Icon, LABEL, button, named, primary, scroll},
     forge::{Reply, github_mark},
 };
+pub use chooser::Choice;
 use omarchycode::github::forge::{Repo, Trouble};
 use rune::{El, TextEdit, Tx, col, el, row, text, text_input};
 use std::{
@@ -12,18 +14,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Source {
     #[default]
     Local,
     Create,
     Clone,
+    Github,
 }
 
-const SOURCES: [(&str, &str, Source); 3] = [
-    ("project-clone", "GitHub", Source::Clone),
+const SOURCES: [(&str, &str, Source); 4] = [
+    ("project-clone", "Clone", Source::Clone),
+    ("project-github", "Create repo", Source::Github),
     ("project-local", "Folder", Source::Local),
-    ("project-new", "New", Source::Create),
+    ("project-new", "New local", Source::Create),
 ];
 /// Repositories offered at once. The list keeps their height while it is
 /// shorter, so the form does not move as one types.
@@ -38,6 +42,9 @@ const LIST: f32 = ROW * 5.;
 pub struct Repos {
     list: Option<Result<Vec<Repo>, Trouble>>,
     asked: bool,
+    pub move_draft: bool,
+    at: usize,
+    public: bool,
 }
 
 /// `~/Dev` as the folder it stands for.
@@ -84,11 +91,21 @@ impl Studio {
             .into_owned()
     }
 
-    /// The form opens on GitHub, with the repositories read behind it.
+    /// Local projects do not need to contact GitHub.
     pub fn prepare_project(&mut self) {
-        self.source = Source::Clone;
-        let parent = self.usual_parent();
-        self.field.replace_text(parent);
+        self.repos.move_draft = false;
+        self.repos.public = false;
+        if self.source != Source::Local {
+            let parent = self.usual_parent();
+            self.field.replace_text(parent);
+        }
+        self.request_repos();
+    }
+
+    fn request_repos(&mut self) {
+        if self.source != Source::Clone {
+            return;
+        }
         if self.repos.asked && !matches!(self.repos.list, Some(Err(_))) {
             return;
         }
@@ -110,6 +127,7 @@ impl Studio {
             self.field.replace_text(parent);
         }
         self.source = mode;
+        self.request_repos();
         tx.focus(self.project_focus(), false);
     }
 
@@ -117,7 +135,7 @@ impl Studio {
     pub fn project_focus(&self) -> &'static str {
         match self.source {
             Source::Clone => "project-url",
-            Source::Create => "name",
+            Source::Create | Source::Github => "name",
             Source::Local => "field",
         }
     }
@@ -131,6 +149,7 @@ impl Studio {
                 let title = title.unwrap_or("Project").to_owned();
                 self.write(Change::Project(title, vec![value]));
             }
+            Source::Github => self.write(Change::CreateGithub(value, name, self.repos.public)),
             Source::Create => self.write(Change::Repository(value, name, None)),
             Source::Clone => {
                 let typed = self.remote_url.text.trim().to_owned();
@@ -143,12 +162,26 @@ impl Studio {
         }
     }
 
+    pub fn project_height(&self) -> f32 {
+        match self.source {
+            Source::Clone => 480.,
+            Source::Github => 346.,
+            Source::Create => 302.,
+            Source::Local => 222.,
+        }
+    }
+
     pub fn project_form(&self) -> El {
         let c = self.data.colors;
         let mut fields = scroll("form").gap(12.).child(self.source_tabs());
         match self.source {
             Source::Clone => {
                 fields = fields.child(self.repo_field()).child(self.repo_list());
+            }
+            Source::Github => {
+                fields = fields
+                    .child(row().child(self.field("Repository name", true)))
+                    .child(self.visibility());
             }
             Source::Create => fields = fields.child(row().child(self.field("Name", true))),
             Source::Local => (),
@@ -169,6 +202,9 @@ impl Studio {
         let label = match (self.source, self.pending.write) {
             (Source::Clone, true) => "Cloning…",
             (Source::Clone, false) => "Clone",
+            (Source::Github, true) => "Creating…",
+            (Source::Github, false) if self.repos.public => "Create public repository",
+            (Source::Github, false) => "Create private repository",
             (Source::Create, _) => "Create",
             (Source::Local, _) => "Open",
         };
@@ -198,7 +234,9 @@ impl Studio {
             let on = self.source == source;
             let ink = if on { c.text } else { c.muted };
             let mark = match source {
-                Source::Clone => github_mark(15., c).opacity(if on { 1. } else { 0.6 }),
+                Source::Clone | Source::Github => {
+                    github_mark(15., c).opacity(if on { 1. } else { 0.6 })
+                }
                 Source::Local => Icon::Folder.draw(15., ink),
                 Source::Create => Icon::Add.draw(15., ink),
             };
@@ -340,7 +378,9 @@ impl Studio {
         let parent = self.field.text.trim();
         let folder = match self.source {
             Source::Local => None,
-            Source::Create => Some(self.name.text.trim().to_owned()).filter(|n| !n.is_empty()),
+            Source::Create | Source::Github => {
+                Some(self.name.text.trim().to_owned()).filter(|n| !n.is_empty())
+            }
             Source::Clone => Some(self.remote_url.text.trim())
                 .filter(|typed| !typed.is_empty())
                 .and_then(|typed| omarchycode::clone_address(typed).ok())
@@ -371,7 +411,7 @@ mod tests {
         let mut rt = check::open(&dir, (1420., 900.))?;
         rt.update(|s, tx| {
             s.show(Panel::Project, tx);
-            assert!(s.source == Source::Clone);
+            assert_eq!(s.source, Source::Clone);
             let repo = |name: &str| Repo {
                 name: name.into(),
                 about: "Themes".into(),

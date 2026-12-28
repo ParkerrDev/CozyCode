@@ -65,7 +65,7 @@ A changed profile requires a fresh read. No read reserves a later launch.
 The first three commands return a Kern table with columns
 `id version name command enabled supported lean`. The integer ID is the
 one-based position. Name and command are exact text. The last three
-columns are bits. `supported` means the command supports P3 Code lean
+columns are bits. `supported` means the command supports CozyCode lean
 (`claude` or `codex`). `lean` reflects the current harness setting read
 under the same lock, or zero for other commands. A setting change is
 independent of the profile version. `resolve` accepts only `codex`,

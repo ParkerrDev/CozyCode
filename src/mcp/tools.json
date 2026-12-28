@@ -1,7 +1,7 @@
 [
   {
     "name": "status",
-    "description": "What BooCode is doing: this thread, every running thread with its current tool, what is open in the window, and counts.",
+    "description": "Current thread, running tools, open window and counts.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -15,8 +15,65 @@
     }
   },
   {
+    "name": "reload_tools",
+    "description": "Refresh MCP tools and skills after installing or editing them in this conversation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "ask_user",
+    "description": "Ask here and wait. For examples set media to absolute image or video paths. Use approval alone for consent. Never ask for secrets.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "approval": {
+          "type": "boolean"
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "media": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "list_threads",
-    "description": "Threads by state, project or words in them, and all projects with their folders. Use with_first_message to sort threads by what they are about.",
+    "description": "Projects, folders, links and pending moves. Filter by state, project or text. Use with_first_message to organize.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -35,12 +92,10 @@
           "description": "open is the default: neither settled nor archived"
         },
         "project": {
-          "type": "integer",
-          "description": "Only this project"
+          "type": "integer"
         },
         "query": {
-          "type": "string",
-          "description": "Words in the title or messages"
+          "type": "string"
         },
         "with_first_message": {
           "type": "boolean",
@@ -48,7 +103,7 @@
         },
         "limit": {
           "type": "integer",
-          "description": "60 unless you say otherwise"
+          "description": "Default 60"
         }
       },
       "required": [],
@@ -68,15 +123,15 @@
       "properties": {
         "thread": {
           "type": "integer",
-          "description": "Leave out for the thread you are in"
+          "description": "Defaults to current"
         },
         "before": {
           "type": "integer",
-          "description": "Messages before this one, for earlier pages"
+          "description": "Before message ID"
         },
         "longest": {
           "type": "integer",
-          "description": "Cut each message after this many characters. 4000 by default"
+          "description": "Characters per message (4000)"
         }
       },
       "required": [],
@@ -90,7 +145,7 @@
   },
   {
     "name": "update_threads",
-    "description": "Rename, move to another project, group, settle, archive or snooze threads, or choose their model. Takes many at once. To organize the whole list: list_threads with_first_message, then short titles and a few clear groups.",
+    "description": "Bulk rename, move, detach, group, settle, archive, snooze or choose models. Moves wait for running turns. Use paths inside project roots. Empty links reset.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -101,19 +156,30 @@
             "properties": {
               "thread": {
                 "type": "integer",
-                "description": "Leave out for the thread you are in"
+                "description": "Defaults to current"
               },
               "title": {
-                "type": "string",
-                "description": "A new title"
+                "type": "string"
               },
               "project": {
                 "type": "integer",
-                "description": "Move it to this project. A running thread moves when its turn ends"
+                "description": "Move to project ID"
+              },
+              "detach": {
+                "type": "boolean",
+                "description": "Move to Chats without deleting"
+              },
+              "title_from": {
+                "type": "string",
+                "description": "Follow project, folder or JSON path (title or name, optional icon)"
+              },
+              "icon": {
+                "type": "string",
+                "description": "Image path, absolute or relative"
               },
               "group": {
                 "type": "string",
-                "description": "Sidebar group. Empty takes it out of its group"
+                "description": "Empty ungroups"
               },
               "settled": {
                 "type": "boolean",
@@ -124,16 +190,15 @@
                 "description": "Hide it. Not while it runs"
               },
               "unread": {
-                "type": "boolean",
-                "description": "Mark it unread"
+                "type": "boolean"
               },
               "snooze_hours": {
                 "type": "number",
-                "description": "Hide it for this long. 0 wakes it"
+                "description": "0 wakes it"
               },
               "provider": {
                 "type": "string",
-                "description": "Account for the next turn. Only before the first message"
+                "description": "Account before the first message, or the previous fallback account to recover a failed thread"
               },
               "model": {
                 "type": "string",
@@ -141,17 +206,16 @@
               },
               "effort": {
                 "type": "string",
-                "description": "Reasoning effort for the next turn"
+                "description": "Next effort"
               },
               "fast": {
                 "type": "boolean",
-                "description": "The provider's faster service tier"
+                "description": "Faster tier"
               }
             },
             "required": [],
             "additionalProperties": false
-          },
-          "description": "One entry for each thread"
+          }
         }
       },
       "required": [
@@ -187,8 +251,7 @@
       "type": "object",
       "properties": {
         "thread": {
-          "type": "integer",
-          "description": "Its number"
+          "type": "integer"
         },
         "title": {
           "type": "string",
@@ -226,8 +289,7 @@
           "description": "An account from list_providers"
         },
         "model": {
-          "type": "string",
-          "description": "A model from list_models"
+          "type": "string"
         },
         "effort": {
           "type": "string",
@@ -264,12 +326,10 @@
       "type": "object",
       "properties": {
         "thread": {
-          "type": "integer",
-          "description": "Its number"
+          "type": "integer"
         },
         "text": {
-          "type": "string",
-          "description": "The message"
+          "type": "string"
         }
       },
       "required": [
@@ -291,8 +351,7 @@
       "type": "object",
       "properties": {
         "thread": {
-          "type": "integer",
-          "description": "Its number"
+          "type": "integer"
         }
       },
       "required": [
@@ -308,13 +367,13 @@
   },
   {
     "name": "goal",
-    "description": "Read or set a thread's goal. A thread with a goal is sent on after every turn until the goal is reached. Two switches change that: whether it can be paused, and whether its agent may give up. The agent that works toward a goal cannot change it.",
+    "description": "Read or set a goal that continues across turns. To revise your active goal, check can_edit, then use do=set and goal only. Preserve the person's requirements.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "thread": {
           "type": "integer",
-          "description": "Leave out for the thread you are in"
+          "description": "Defaults to current"
         },
         "do": {
           "type": "string",
@@ -333,7 +392,7 @@
         },
         "can_pause": {
           "type": "boolean",
-          "description": "Off: it goes on after errors, limits, stops and restarts"
+          "description": "When off, the goal retries after errors and limits. Stop always pauses it until the person resumes it."
         },
         "can_give_up": {
           "type": "boolean",
@@ -357,7 +416,7 @@
       "properties": {
         "thread": {
           "type": "integer",
-          "description": "Leave out for the thread you are in"
+          "description": "Defaults to current"
         },
         "project": {
           "type": "integer",
@@ -369,13 +428,13 @@
   },
   {
     "name": "add_tasks",
-    "description": "Write down your steps before you start. The person sees them over the prompt and may change them while you work. goals are broad aims of the project: only when the person wants one.",
+    "description": "List steps before starting. The person sees and edits them. Add project goals only on request.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "thread": {
           "type": "integer",
-          "description": "Leave out for the thread you are in"
+          "description": "Defaults to current"
         },
         "tasks": {
           "type": "array",
@@ -388,7 +447,7 @@
               },
               "detail": {
                 "type": "string",
-                "description": "Only what the title cannot say. Shown when opened"
+                "description": "Extra detail on expansion"
               },
               "goal": {
                 "type": "integer",
@@ -412,7 +471,7 @@
               },
               "detail": {
                 "type": "string",
-                "description": "Only what the title cannot say. Shown when opened"
+                "description": "Extra detail on expansion"
               },
               "goal": {
                 "type": "integer",
@@ -431,13 +490,13 @@
   },
   {
     "name": "update_tasks",
-    "description": "Mark tasks doing when you start and done when checked. It answers with the list as it is now, which the person may have changed: go by that. waiting means only the person can move it.",
+    "description": "Mark doing on start, done when checked, waiting only for the person. Follow the returned list including their edits.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "thread": {
           "type": "integer",
-          "description": "Leave out for the thread you are in"
+          "description": "Defaults to current"
         },
         "changes": {
           "type": "array",
@@ -500,7 +559,7 @@
   },
   {
     "name": "update_provider",
-    "description": "Add another account of a provider and open its sign-in, add any command as a provider, switch accounts on or off, prefer one in its pool, or remove an added one.",
+    "description": "Add accounts or commands, start sign-in, enable, disable, prefer or remove accounts.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -517,8 +576,7 @@
             "make_default",
             "test",
             "remove"
-          ],
-          "description": "What to do"
+          ]
         },
         "account": {
           "type": "string",
@@ -559,8 +617,7 @@
           "description": "From list_providers"
         },
         "query": {
-          "type": "string",
-          "description": "Words in the name"
+          "type": "string"
         }
       },
       "required": [
@@ -610,8 +667,7 @@
                 "description": "An account from list_providers"
               },
               "model": {
-                "type": "string",
-                "description": "A model from list_models"
+                "type": "string"
               },
               "effort": {
                 "type": "string",
@@ -640,7 +696,7 @@
   },
   {
     "name": "set_fallback",
-    "description": "Which account takes over when one is out of usage. automatic picks the next smartest model with usage left, manual follows your order, off never switches.",
+    "description": "Account at limit. Automatic picks smartest available, manual uses your order, off stays.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -650,8 +706,7 @@
             "automatic",
             "manual",
             "off"
-          ],
-          "description": "Who decides"
+          ]
         },
         "accounts": {
           "type": "array",
@@ -691,7 +746,7 @@
   },
   {
     "name": "update_project",
-    "description": "Create or rename a project, add a folder to it, or remove it. Removing deletes its conversations but never touches the folder on disk.",
+    "description": "Create, rename, add folders or update identity. Use relocate for a moved directory and change_folder to replace the checkout. Remove deletes chats, keeps files.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -701,13 +756,15 @@
             "create",
             "rename",
             "add_folder",
+            "identity",
+            "relocate",
+            "change_folder",
             "remove"
-          ],
-          "description": "What to do"
+          ]
         },
         "project": {
           "type": "integer",
-          "description": "Its number, from list_threads"
+          "description": "ID from list_threads. Current by default for rename, identity and relocate"
         },
         "name": {
           "type": "string",
@@ -715,7 +772,19 @@
         },
         "folder": {
           "type": "string",
-          "description": "An absolute path. A new project needs one that exists"
+          "description": "Absolute directory"
+        },
+        "previous_folder": {
+          "type": "string",
+          "description": "Relocate this root (default first)"
+        },
+        "name_from": {
+          "type": "string",
+          "description": "identity follows folder or JSON path (name, optional icon). Empty resets"
+        },
+        "icon": {
+          "type": "string",
+          "description": "identity image inside a root. Empty resets"
         }
       },
       "required": [
@@ -731,7 +800,7 @@
   },
   {
     "name": "get_settings",
-    "description": "BooCode's settings, what each can be and what it is now.",
+    "description": "Settings. Query live_ui for layout, order, sizes and colors.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -751,7 +820,7 @@
   },
   {
     "name": "change_setting",
-    "description": "Change one setting. null goes back to the default.",
+    "description": "Set a value or null to reset. live_ui takes a patch or the string undo.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -822,8 +891,7 @@
             "settings:two_factor",
             "settings:skills",
             "settings:diagnostics"
-          ],
-          "description": "A page to open"
+          ]
         }
       },
       "required": [],
@@ -837,7 +905,7 @@
   },
   {
     "name": "machine",
-    "description": "This computer right now: processor, integrated and discrete graphics, memory, disks, the busiest programs and the running threads. Takes half a second.",
+    "description": "CPU, GPUs, memory, disks, busiest programs and running threads.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -857,7 +925,7 @@
   },
   {
     "name": "actions",
-    "description": "The person's shared ActionShell actions, such as opening apps or controlling devices: list them, run one in its own words, or save a new one.",
+    "description": "List, run or save shared ActionShell actions.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -910,7 +978,7 @@
   },
   {
     "name": "say",
-    "description": "Write to this project's other agents, or to everyone. No thread shows it. Say what you start, hold or need, in a line or two.",
+    "description": "Coordinate conflicts with project agents. Skip routine updates. Everyone only for machine-wide conflicts. quiet already notifies.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -998,7 +1066,7 @@
   },
   {
     "name": "extensions",
-    "description": "BooCode's extensions. Read the boocode-extensions skill before making one.",
+    "description": "CozyCode's extensions. Read the cozycode-extensions skill before making one.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1021,8 +1089,7 @@
           "type": "string"
         },
         "key": {
-          "type": "string",
-          "description": "For set"
+          "type": "string"
         },
         "value": {
           "description": "For set"

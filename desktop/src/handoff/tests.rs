@@ -239,11 +239,7 @@ fn pick(rt: &mut Runtime<Studio>, provider: &str) -> Result<String> {
     rt.frame(0.);
     let tab = info(rt, &format!("tab-{provider}"))?;
     click(rt, &format!("tab-{provider}"))?;
-    click(rt, &format!("choose-{provider}"))?;
-    let apply = text(rt, "apply-pick")
-        .or_else(|_| info(rt, "apply-pick").map(|e| e.label.unwrap_or_default()))?;
-    click(rt, "apply-pick")?;
-    Ok(format!("{} / {apply}", tab.label.unwrap_or_default()))
+    Ok(tab.label.unwrap_or_default())
 }
 
 fn pending_to(s: &Studio) -> Option<String> {
@@ -268,24 +264,21 @@ fn the_picker_starts_moves_and_cancels_a_handoff_as_t3s_composer_does() -> Resul
         std::sync::Arc::new(|| {}),
     ));
     let said = pick(&mut rt, "Count")?;
-    ensure!(
-        said == "Hand off to Count on a new branch / Hand off",
-        "{said}"
-    );
+    ensure!(said == "Switch to Count", "{said}");
     settle(&mut rt, |s| pending_to(s).as_deref() == Some("Count"))?;
     let branch = rt.state.active.target.thread.context("branch")?;
-    ensure!(branch != origin && store.thread_by_id(origin)?.provider == "Echo");
+    ensure!(branch == origin && store.thread_by_id(origin)?.provider == "Count");
     let last = store.messages(branch)?.last().context("reply")?.id;
     ensure!(text(&rt, &format!("handoff-{last}-label"))? == "Context handoff pending");
     // Before a send, another provider moves the same row.
     let said = pick(&mut rt, "Words")?;
-    ensure!(said == "Hand off to Words / Hand off", "{said}");
+    ensure!(said == "Switch to Words", "{said}");
     settle(&mut rt, |s| pending_to(s).as_deref() == Some("Words"))?;
     ensure!(rt.state.active.target.thread == Some(branch));
     ensure!(text(&rt, &format!("handoff-{last}-to-name"))? == "Words");
     // Back to the provider it came from, the row goes away.
     let said = pick(&mut rt, "Echo")?;
-    ensure!(said == "Return to Echo / Done", "{said}");
+    ensure!(said == "Return to Echo", "{said}");
     settle(&mut rt, |s| {
         s.active.provider == "Echo" && pending_to(s).is_none()
     })?;

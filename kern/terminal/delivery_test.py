@@ -55,7 +55,9 @@ def args(store, private, *ids, slot=None, child=None, profile="Claude"):
 
 
 def wait(w, marker):
-    data = read_until(w.master, marker)
+    # Delivery includes the three-second undo timer, a worker launch and
+    # a durable write. Leave time for all three during a concurrent build.
+    data = read_until(w.master, marker, timeout=12)
     return frame(data[data.rindex(CLEAR):])
 
 

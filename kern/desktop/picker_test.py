@@ -102,7 +102,7 @@ def review(page, name, heading, confirm, counts=(2, 0, 2, 56), lean=0):
         title = "Text context" if custom else "Next send"
         assert f"{title} · {quantity(shared, 'message')} · {quantity(size, 'byte')} · 0 files" in labels(p)
     if not custom:
-        assert ("P3 Code lean" if lean else "Harness default") in labels(p)
+        assert ("CozyCode lean" if lean else "Harness default") in labels(p)
     assert tuple(args[7:12]) == (*counts, lean), args
     return args
 
@@ -351,7 +351,7 @@ def proof(root):
             with refused(scene, w, "changed elsewhere"):
                 page.apply(state, choice)
         with closing(Picker(scene, opening)) as page:
-            assert "P3 Code lean" in labels(page.window)
+            assert "CozyCode lean" in labels(page.window)
             choice = review(page, "Codex", "Hand off to Codex on a new branch", "Hand off", lean=1)
             path = scene.directory / "attachments.ktb"
             table = decode(path.read_bytes())

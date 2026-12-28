@@ -47,7 +47,7 @@ fn auto_follows_the_prompt_and_keeps_the_model_for_an_answer() -> Result<()> {
     assert_eq!(picked(&mut rt, "yes"), None);
     assert_eq!(picked(&mut rt, ""), None);
     rt.update(|s, _| s.leave_auto());
-    assert_eq!(picked(&mut rt, hard), None);
+    assert_eq!(picked(&mut rt, hard), None, "{:?}", rt.state.note);
     Ok(())
 }
 

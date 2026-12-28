@@ -238,10 +238,10 @@ impl Studio {
             thread: id,
             plain: self.find.plain,
             cancel: cancel.clone(),
-            live: self
-                .jobs
-                .get(&id)
-                .map(|j| (j.input.prompt.clone(), j.live.reply.clone())),
+            live: self.jobs.get(&id).map(|j| {
+                let said = j.live.said().map(|(at, words)| (at, words.to_owned()));
+                (j.input.prompt.clone(), said.collect())
+            }),
         };
         self.find.next_live = scan
             .live
@@ -314,7 +314,7 @@ impl Studio {
                 .messages
                 .iter()
                 .any(|m| m.id == n && m.version == hit.version),
-            Row::Prompt | Row::Reply => page.before.is_none(),
+            Row::Prompt | Row::Reply(_) => page.before.is_none(),
         };
         let Some(read) = self.reading.get(&id) else {
             return;
@@ -322,7 +322,7 @@ impl Studio {
         let row = match hit.row {
             Row::Saved(n) => format!("message-{n}"),
             Row::Prompt => format!("live-prompt-{id}"),
-            Row::Reply => format!("live-reply-{id}"),
+            Row::Reply(at) => self.said_key(id, at),
         };
         self.find.landing = false;
         if !loaded || read.before != page.before {

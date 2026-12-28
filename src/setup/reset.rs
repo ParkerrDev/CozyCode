@@ -65,13 +65,13 @@ fn parts(folder: &Path) -> Result<Vec<String>> {
 /// Who holds a lock, in words, and whether it lets go by itself.
 fn holder(name: &str) -> (&'static str, bool) {
     if name.starts_with("desktop-") || name.starts_with("terminal-") {
-        ("Close BooCode first. It is open in a window", false)
+        ("Close CozyCode first. It is open in a window", false)
     } else if name.ends_with(SEAT) {
-        ("Close BooCode first. It is open in a terminal", false)
+        ("Close CozyCode first. It is open in a terminal", false)
     } else if name.starts_with("thread-") || name == "ports.lock" {
         ("An agent is still working. Stop it first", false)
     } else {
-        ("BooCode is syncing or checking. Try again soon", true)
+        ("CozyCode is syncing or checking. Try again soon", true)
     }
 }
 
@@ -124,9 +124,9 @@ fn close(path: &Path) -> Result<()> {
     db.busy_timeout(Duration::from_secs(5))?;
     db.pragma_update(None, "locking_mode", "exclusive")?;
     db.execute_batch("BEGIN EXCLUSIVE; COMMIT")
-        .map_err(|_| Error::Invalid("Something still uses BooCode here. Close it first".into()))?;
+        .map_err(|_| Error::Invalid("Something still uses CozyCode here. Close it first".into()))?;
     let left: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
-    check(left == 0, "BooCode could not finish writing. Try again")
+    check(left == 0, "CozyCode could not finish writing. Try again")
 }
 
 /// Every lock, and both databases closed.
@@ -195,11 +195,11 @@ fn home() -> Result<PathBuf> {
     Store::home().ok_or_else(|| Error::Invalid("Set HOME".into()))
 }
 
-/// Put this machine's `BooCode` back to a first start. The old setup, with its
+/// Put this machine's `CozyCode` back to a first start. The old setup, with its
 /// threads, goes to `backups/setup-DATE`, which is returned. [`undo`] brings
 /// it back. One that nothing was done in is not kept.
 /// # Errors
-/// Refuses while anything of `BooCode` is running, and puts everything back
+/// Refuses while anything of `CozyCode` is running, and puts everything back
 /// when a part cannot be moved.
 pub fn reset() -> Result<Option<PathBuf>> {
     put_aside(&home()?)
@@ -209,7 +209,7 @@ pub fn reset() -> Result<Option<PathBuf>> {
 /// from `moment`.
 /// # Errors
 /// Refuses when there is none, when something new would be lost, and while
-/// anything of `BooCode` is running.
+/// anything of `CozyCode` is running.
 pub fn undo(moment: Option<u64>) -> Result<()> {
     bring_back(&home()?, moment)
 }
@@ -222,7 +222,7 @@ pub(super) fn put_aside(folder: &Path) -> Result<Option<PathBuf>> {
     }
     check(
         folder.join("state.db").is_file(),
-        "BooCode is already at its first start",
+        "CozyCode is already at its first start",
     )?;
     room(folder)?;
     let _held = quiet(folder)?;
@@ -256,7 +256,7 @@ pub(super) fn bring_back(folder: &Path, moment: Option<u64>) -> Result<()> {
     let _held = quiet(folder)?;
     check(
         earlier::untouched(folder),
-        "There is something new in BooCode. Reset it first, then bring the earlier one back",
+        "There is something new in CozyCode. Reset it first, then bring the earlier one back",
     )?;
     let from = Path::new("backups").join(earlier::name(*wanted));
     let mut moves = away(folder, &unused(folder)?)?;

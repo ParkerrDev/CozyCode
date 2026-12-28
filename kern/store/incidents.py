@@ -99,7 +99,7 @@ def old_sources(work):
         (store / "incidents.ktb").write_bytes(encode(Table(COLUMNS, (prior,))))
         assert accepted(run(store, "capture-crash", "44", "p3code", "11")) == (1, 2)
         changed, = state(store).rows
-        assert changed[:3] == (*prior[:2], "BooCode")
+        assert changed[:3] == (*prior[:2], "CozyCode")
         assert changed[3:9] == ("p3code", prior[4], 44, None, 2, prior[8])
         assert changed[10:] == prior[10:]
         checkpoint(store, state(store))

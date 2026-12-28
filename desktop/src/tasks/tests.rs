@@ -13,7 +13,7 @@ fn titles(tasks: &[omarchycode::tasks::Task]) -> Vec<(&str, Stage)> {
     tasks.iter().map(|t| (t.title.as_str(), t.state)).collect()
 }
 
-fn plan(store: &Store, thread: i64, names: &[&str]) -> Result<Vec<i64>> {
+pub(super) fn plan(store: &Store, thread: i64, names: &[&str]) -> Result<Vec<i64>> {
     let new: Vec<New> = names
         .iter()
         .map(|title| New {
@@ -174,5 +174,112 @@ fn a_split_window_keeps_the_list_over_the_prompt() -> Result<()> {
     assert!(rt.find(super::ADD).is_none(), "it starts folded");
     click(&mut rt, "pane-1/tasks-open")?;
     assert!(rt.find(super::ADD).is_some());
+    Ok(())
+}
+
+#[test]
+fn a_long_checklist_opens_on_the_unfinished_work_and_follows_additions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, id) = desk(&dir)?;
+    let store = Store::at(dir.path())?;
+    let made = plan(&store, id, &["Task"; 42])?;
+    let doing = *made.first().context("current")?;
+    let edits: Vec<_> = made
+        .iter()
+        .map(|task| omarchycode::tasks::Edit {
+            id: *task,
+            state: Some(if *task == doing {
+                Stage::Doing
+            } else {
+                Stage::Done
+            }),
+            ..omarchycode::tasks::Edit::default()
+        })
+        .collect();
+    store.edit_tasks(&edits, By::Agent)?;
+    wait_until(&mut rt, |s| {
+        s.task(doing).is_some_and(|t| t.state == Stage::Doing)
+    })?;
+    let visible = |rt: &mut rune::Runtime<crate::Studio>, row| -> Result<()> {
+        rt.settle_all();
+        rt.frame(0.);
+        let [_, top, _, height] = rect(rt, &format!("tasks-{id}")).context("viewport")?;
+        let [_, y, _, h] = rect(rt, &format!("task-{row}")).context("row")?;
+        assert!(
+            y >= top && y + h <= top + height + 1.,
+            "row {y} outside {top} + {height}"
+        );
+        Ok(())
+    };
+    visible(&mut rt, doing)?;
+    let extra = *plan(&store, id, &["Follow up"])?
+        .first()
+        .context("new task")?;
+    wait_until(&mut rt, |s| s.task(extra).is_some())?;
+    visible(&mut rt, extra)?;
+    click(&mut rt, "pane-1/tasks-open")?;
+    click(&mut rt, "pane-1/tasks-open")?;
+    visible(&mut rt, doing)?;
+    assert_eq!(
+        store
+            .task_lists()?
+            .get(&id)
+            .and_then(|t| t.first())
+            .map(|t| t.id),
+        Some(doing)
+    );
+    Ok(())
+}
+
+#[test]
+fn workspace_folds_separately_and_remembers_the_choice() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, id) = desk(&dir)?;
+    let store = Store::at(dir.path())?;
+    plan(&store, id, &["Check the workspace", "Read changes"])?;
+    rt.update(|s, _| s.reload());
+    wait_until(&mut rt, |s| s.data.tasks.contains_key(&id))?;
+    rt.settle_all();
+    rt.frame(0.);
+    let [x, y, w, h] = rect(&rt, "pane-1/tasks").context("tasks")?;
+    let [left, top, width, _] = rect(&rt, "workspace-card").context("card")?;
+    assert!((x - left).abs() < 1. && (width - w).abs() < 1. && top > y + h);
+    click(&mut rt, "workspace-open-in")?;
+    assert!(rt.find("workspace-shell").is_some());
+    click(&mut rt, "workspace-toggle")?;
+    assert!(rt.find("workspace-files").is_none() && rt.find(super::ADD).is_some());
+    rt.state.save_workspace()?;
+    drop(rt);
+    let mut rt = crate::check::open(&dir, (1420., 900.))?;
+    assert!(rt.state.display.checkout_folded);
+    click(&mut rt, "workspace-toggle")?;
+    assert!(rt.find("workspace-files").is_some());
+    assert!(rt.find("workspace-shell").is_none());
+    click(&mut rt, "workspace-tree")?;
+    assert_eq!(rt.state.panel, Some(crate::Panel::Tree));
+    Ok(())
+}
+
+#[test]
+fn previous_agents_open_the_related_conversation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, id) = desk(&dir)?;
+    let store = Store::at(dir.path())?;
+    store.rename_thread(id, "Project review")?;
+    let child = store.thread(1, "Agent", Some(id))?;
+    store.rename_thread(child, "Read the patch")?;
+    plan(&store, id, &["Check the workspace"])?;
+    rt.update(|s, _| s.reload());
+    wait_until(&mut rt, |s| {
+        s.data.tasks.contains_key(&id)
+            && s.data
+                .histories
+                .get(&id)
+                .is_some_and(|h| h.family.len() == 1)
+    })?;
+    assert!(rt.find("workspace-agent-0").is_none());
+    click(&mut rt, "workspace-previous")?;
+    click(&mut rt, "workspace-agent-0")?;
+    assert_eq!(rt.state.active.target.thread, Some(child));
     Ok(())
 }

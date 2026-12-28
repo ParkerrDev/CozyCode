@@ -6,6 +6,7 @@ use std::path::PathBuf;
 fn skill(name: &str) -> Skill {
     Skill {
         name: name.into(),
+        title: None,
         detail: String::new(),
         origin: Origin::Personal,
         path: Some(PathBuf::from(format!("/skills/{name}/SKILL.md"))),
@@ -77,13 +78,17 @@ fn claude_rows_split_into_skills_and_commands() {
 
 #[test]
 fn a_codex_row_keeps_its_scope_and_leaves_out_what_is_off() -> Result<()> {
-    let row = json!({"name":"docs","description":"Long","interface":{"shortDescription":"Short"},
+    let row = json!({"name":"docs","description":"Long","interface":{"shortDescription":"Short","displayName":"The Docs"},
         "scope":"system","path":"/x/SKILL.md","enabled":true});
     let found = probe::codex_skill(&row).context("skill")?;
     assert_eq!(
         (found.origin, found.detail.as_str()),
         (Origin::System, "Short")
     );
+    assert_eq!(found.shown(), "The Docs");
+    // Its shown name counts too: a start, and three more letters.
+    assert_eq!(found.answers("the d"), Some(6));
+    assert_eq!(found.answers("docs"), Some(0));
     assert_eq!(
         probe::codex_skill(&json!({"name":"docs","enabled":false})),
         None
@@ -148,4 +153,71 @@ fn other_agents_are_pointed_at_the_instructions_once() {
         said.text,
         "$keep then $keep again\n\n[The user invoked the skill keep. Follow the instructions at: /skills/keep/SKILL.md]"
     );
+}
+
+#[test]
+fn a_skill_gives_its_instructions_without_its_header() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("SKILL.md");
+    let skill = super::Skill {
+        name: "tidy".into(),
+        title: None,
+        detail: String::new(),
+        origin: super::Origin::Personal,
+        path: Some(path.clone()),
+    };
+    std::fs::write(&path, "---\nname: tidy\n---\n\n# Tidy\n\nDo it.\n")?;
+    assert_eq!(skill.instructions()?, "# Tidy\n\nDo it.");
+    std::fs::write(&path, "Just words\n---\nmore")?;
+    assert_eq!(skill.instructions()?, "Just words\n---\nmore");
+    std::fs::write(&path, "---\nname: tidy\n---\n")?;
+    assert!(skill.instructions().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_plugin_skill_belongs_to_its_account_and_folder() -> Result<()> {
+    let first = tempfile::tempdir()?;
+    let second = tempfile::tempdir()?;
+    let mut profile: crate::Profile = serde_json::from_value(json!({
+        "name": "Work", "command": "local-test"
+    }))?;
+    let key = super::list_key(&profile, first.path());
+    super::LISTED
+        .lock()
+        .ok()
+        .context("skill cache")?
+        .insert(key.clone(), vec![skill("polish")]);
+    let ask = |p: &crate::Profile, path| speak::speak(p, path, "$polish").text;
+    assert!(ask(&profile, first.path()).contains("SKILL.md"));
+    assert_eq!(ask(&profile, second.path()), "$polish");
+    profile.name = "Personal".into();
+    assert_eq!(ask(&profile, first.path()), "$polish");
+    super::LISTED
+        .lock()
+        .ok()
+        .context("skill cache")?
+        .remove(&key);
+    Ok(())
+}
+
+#[test]
+fn changes_to_a_skill_or_a_server_invalidate_an_open_catalog() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p: crate::Profile =
+        serde_json::from_value(json!({"name":"Work","command":"codex","home":dir.path()}))?;
+    let stamp = || p.ability_stamp(dir.path(), None);
+    let before = stamp();
+    let skill = dir.path().join(".agents/skills/demo");
+    std::fs::create_dir_all(&skill)?;
+    let path = skill.join("SKILL.md");
+    std::fs::write(&path, "first")?;
+    let added = stamp();
+    assert_ne!(before, added);
+    std::fs::write(&path, "second")?;
+    let changed = stamp();
+    assert_ne!(added, changed);
+    std::fs::write(dir.path().join("config.toml"), "[mcp_servers.demo]")?;
+    assert_ne!(changed, stamp());
+    Ok(())
 }

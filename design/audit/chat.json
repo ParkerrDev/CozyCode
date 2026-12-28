@@ -724,7 +724,7 @@
   "why": "Own feature for first request size",
   "deliberate": true,
   "advice": "keep",
-  "reason": "BooCode harness feature",
+  "reason": "CozyCode harness feature",
   "size": "S",
   "sure": false,
   "t3_file": "apps/web/src/components/chat/TimelineAssistantRows.tsx:290",

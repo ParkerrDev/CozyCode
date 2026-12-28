@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Simulate the P3 Code and Omarchy processes used by the widget."""
+"""Simulate the CozyCode and Omarchy processes used by the widget."""
 import datetime
 import json
 from pathlib import Path

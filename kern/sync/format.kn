@@ -1,8 +1,8 @@
   # The two Omarchy user services already reserve exit 78 for a reader
   # that cannot open a workspace. Leave stdout empty on every refusal.
   proc sync_refuse(issue) {
-    if issue==1 { warn("This workspace uses a newer format. Update P3 Code before syncing drafts."); }
-    else { warn("Incompatible workspace format. Check your P3 Code version before syncing drafts."); }
+    if issue==1 { warn("This workspace uses a newer format. Update CozyCode before syncing drafts."); }
+    else { warn("Incompatible workspace format. Check your CozyCode version before syncing drafts."); }
     return 78;
   }
 

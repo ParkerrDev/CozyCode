@@ -122,7 +122,7 @@ pub fn bundled(name: &str, about: &str) -> Offer {
         id: name.into(),
         name: name.into(),
         about: about.into(),
-        by: "BooCode".into(),
+        by: "CozyCode".into(),
         stars: None,
         link: None,
         origin: Origin::Bundled(name.into()),

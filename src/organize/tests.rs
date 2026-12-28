@@ -372,3 +372,407 @@ fn accept_one_organization_proposal_with_a_separate_explanation() {
         assert!(super::proposal(&text).is_err());
     }
 }
+
+#[test]
+fn unassigned_chats_move_only_on_a_unique_match_and_undo_with_the_project() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let loose = store.scratch()?;
+    let project = renamed_project(&store, &dir)?;
+    let add = |prompt: &str| -> Result<i64> {
+        let thread = store.thread(loose, "Codex", None)?;
+        store.writer()?.execute(
+            "INSERT INTO messages(thread,role,body) VALUES(?,'user',?)",
+            rusqlite::params![thread, prompt],
+        )?;
+        Ok(thread)
+    };
+    let one = add("Fix CurrentName")?;
+    let two = add("Fix CurrentName")?;
+    let ambiguous = add("Compare CurrentName and OtherTool")?;
+    let imported = add("Restore CurrentName")?;
+    let path = dir.path().join(".t3/scratch/old");
+    fs::create_dir_all(&path)?;
+    let folder = path.to_string_lossy();
+    crate::scratch::bring(&store.writer()?, (imported, loose), &folder)?;
+    let plan = store.organize_preview(false)?;
+    store.organize_apply(&plan)?;
+    assert_eq!(store.thread_by_id(one)?.project, project);
+    assert_eq!(store.thread_by_id(ambiguous)?.project, loose);
+    assert_eq!(store.thread_by_id(imported)?.project, project);
+    assert!(store.thread_by_id(imported)?.folder.is_none());
+    assert_ne!(
+        store.thread_by_id(one)?.title,
+        store.thread_by_id(two)?.title
+    );
+    let named = |name: &str| -> Result<bool> {
+        Ok(store
+            .snapshot()?
+            .projects
+            .iter()
+            .any(|p| p.id == project && p.name == name))
+    };
+    assert!(named("CurrentName")?);
+    store.organize_undo()?;
+    assert!(named("OldName")?);
+    assert_eq!(store.thread_by_id(one)?.project, loose);
+    assert_eq!(
+        store.thread_by_id(imported)?.folder.as_deref(),
+        Some(folder.as_ref())
+    );
+    Ok(())
+}
+
+fn renamed_project(store: &Store, dir: &tempfile::TempDir) -> Result<i64> {
+    let root = dir.path().join("OldName");
+    fs::create_dir(&root)?;
+    let git = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["init", "-q"])
+        .status()?;
+    assert!(git.success());
+    assert!(
+        std::process::Command::new("git")
+            .current_dir(&root)
+            .args([
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/example/CurrentName.git"
+            ])
+            .status()?
+            .success()
+    );
+    let project = store.project("OldName", &[root.to_string_lossy().into_owned()])?;
+    let second = dir.path().join("OtherTool");
+    fs::create_dir(&second)?;
+    store.project("OtherTool", &[second.to_string_lossy().into_owned()])?;
+    Ok(project)
+}
+
+fn example_checkout(root: &std::path::Path, repo: &str) -> Result<()> {
+    fs::create_dir_all(root)?;
+    crate::git::git(root, &["init", "-q", "-b", "master"])?;
+    crate::git::git(
+        root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &format!("https://github.com/{repo}.git"),
+        ],
+    )?;
+    Ok(())
+}
+
+fn loose_thread(store: &Store, prompt: &str, reply: &str) -> Result<i64> {
+    let thread = store.thread(store.scratch()?, "Codex", None)?;
+    store.writer()?.execute(
+        "INSERT INTO messages(thread,role,body) VALUES(?1,'user',?2),(?1,'assistant',?3)",
+        rusqlite::params![thread, prompt, reply],
+    )?;
+    Ok(thread)
+}
+
+#[test]
+fn new_local_project_is_only_added_once_on_apply_and_undo_keeps_files() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("state"))?;
+    let root = dir.path().join("legacy-name");
+    example_checkout(&root, "owner/RedBird")?;
+    store.project(
+        "Work",
+        &[dir.path().canonicalize()?.to_string_lossy().into_owned()],
+    )?;
+    let t = loose_thread(
+        &store,
+        "Build a bird viewer",
+        "Published https://github.com/owner/RedBird",
+    )?;
+    let other = loose_thread(&store, "Fix Red Bird", "Changed the rendering")?;
+    let count = store.snapshot()?.projects.len();
+    let preview = store.organize_preview(false)?;
+    assert_eq!(preview.len(), 2);
+    let plan: Vec<super::Proposal> = serde_json::from_str(&serde_json::to_string(&preview)?)?;
+    assert!(plan.iter().all(|p| {
+        p.placement
+            .as_ref()
+            .is_some_and(|v| v.id == 0 && !v.needs_clone() && v.name == "RedBird")
+    }));
+    assert_eq!(store.snapshot()?.projects.len(), count);
+    store.organize_apply(&plan)?;
+    let project = store.thread_by_id(t)?.project;
+    assert_eq!(store.github_repo(project, None)?, "owner/redbird");
+    assert_eq!(store.thread_by_id(other)?.project, project);
+    assert_eq!(store.snapshot()?.projects.len(), count.saturating_add(1));
+    store.organize_undo()?;
+    assert_eq!(store.thread_by_id(t)?.project, store.scratch()?);
+    assert_eq!(store.snapshot()?.projects.len(), count);
+    assert!(root.join(".git").is_dir());
+    store.organize_apply(&plan)?;
+    let id = store.thread_by_id(t)?.project;
+    let added = store.thread(id, "Codex", None)?;
+    store.organize_undo()?;
+    assert_eq!(store.thread_by_id(added)?.project, id);
+    Ok(())
+}
+
+#[test]
+fn only_thread_specific_choices_can_be_selected_and_no_paths_go_to_the_model() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let t = loose_thread(
+        &store,
+        "Compare Red Bird and BlueBird",
+        "See https://github.com/team/Red-Bird",
+    )?;
+    let mut plan = store.organize_preview(false)?;
+    let options = super::discovery::discover(
+        &store,
+        &[],
+        std::iter::empty(),
+        &[
+            "team/Red-Bird".into(),
+            "team/BlueBird".into(),
+            "team/UnrelatedPrivate".into(),
+        ],
+    );
+    let p = plan.first_mut().context("proposal")?;
+    p.context.choices = super::discovery::choices(
+        &store.db()?,
+        p,
+        options.iter(),
+        None,
+        &std::collections::BTreeMap::new(),
+    )?;
+    let input = super::organizer_input(&plan, super::DRAFT, "");
+    assert!(input.contains("team/Red-Bird") && input.contains("team/BlueBird"));
+    assert!(!input.contains("UnrelatedPrivate") && !input.contains(&*dir.path().to_string_lossy()));
+    let answer = |n| {
+        json!({"items":[{"id":t,"title":"Compare birds","group":"Research","destination":n}]})
+            .to_string()
+    };
+    let original = plan.clone();
+    assert!(super::decode(&mut plan, &answer(3)).is_err());
+    assert_eq!(plan, original);
+    super::decode(&mut plan, &answer(1))?;
+    let place = plan
+        .first()
+        .and_then(|p| p.placement.as_ref())
+        .context("destination")?;
+    assert!(place.needs_clone());
+    assert_eq!(place.repo.as_deref(), Some("team/Red-Bird"));
+    assert!(!dir.path().join("repositories").exists());
+    super::decode(&mut plan, &answer(0))?;
+    assert!(plan.iter().all(|p| p.placement.is_none()));
+    Ok(())
+}
+
+#[test]
+fn a_checkout_that_appeared_after_review_is_verified_then_reused() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let t = loose_thread(&store, "Update YellowFin", "Done")?;
+    let mut plan = store.organize_preview(false)?;
+    let options =
+        super::discovery::discover(&store, &[], std::iter::empty(), &["team/YellowFin".into()]);
+    let p = plan.first_mut().context("proposal")?;
+    p.placement = options.into_iter().find(|v| v.name == "YellowFin");
+    let root = dir.path().join("repositories/team/YellowFin");
+    example_checkout(&root, "other/YellowFin")?;
+    assert!(store.organize_apply(&plan).is_err());
+    assert_eq!(store.thread_by_id(t)?.project, store.scratch()?);
+    crate::git::git(
+        &root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:team/YellowFin.git",
+        ],
+    )?;
+    let project = store.project("YellowFin", &[root.to_string_lossy().into_owned()])?;
+    store.organize_apply(&plan)?;
+    assert_eq!(store.thread_by_id(t)?.project, project);
+    store.organize_undo()?;
+    assert_eq!(store.github_repo(project, None)?, "team/yellowfin");
+    Ok(())
+}
+
+#[test]
+fn links_beat_common_words_and_ambiguous_names_are_left_for_review() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let t = loose_thread(&store, "Resume failed threads", "Keep the notes")?;
+    let plan = store.organize_preview(false)?;
+    let p = plan.first().context("suggestion")?;
+    let repos = [
+        "owner/resume",
+        "owner/notes",
+        "owner/keep",
+        "owner/owner",
+        "a/OneTool",
+        "b/OneTool",
+    ]
+    .map(str::to_owned);
+    let options = super::discovery::discover(&store, &[], std::iter::empty(), &repos);
+    let choices = || {
+        super::discovery::choices(
+            &store.db()?,
+            p,
+            options.iter(),
+            None,
+            &std::collections::BTreeMap::new(),
+        )
+    };
+    assert_eq!(choices()?, Vec::<super::discovery::Choice>::new());
+    store.writer()?.execute(
+        "INSERT INTO messages(thread,role,body) VALUES(?,'user','One Tool')",
+        [t],
+    )?;
+    assert!(super::discovery::automatic(&choices()?).is_none());
+    store.writer()?.execute(
+        "INSERT INTO github_links VALUES(?,'https://github.com/b/OneTool/pull/4','Patch')",
+        [t],
+    )?;
+    let place = super::discovery::automatic(&choices()?).context("linked repository")?;
+    assert_eq!(place.repo.as_deref(), Some("b/OneTool"));
+    Ok(())
+}
+
+#[test]
+fn active_move_can_be_undone_before_or_after_the_turn_finishes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("state"))?;
+    let home = store.scratch()?;
+    let t = loose_thread(
+        &store,
+        "Build an app",
+        "Published https://github.com/team/BlueFin",
+    )?;
+    let folder = dir.path().canonicalize()?.join(".t3/scratch/import");
+    example_checkout(&folder.join("BlueFin"), "team/BlueFin")?;
+    let path = folder.to_string_lossy();
+    crate::scratch::bring(&store.writer()?, (t, home), &path)?;
+    store.project(
+        "Work",
+        &[dir
+            .path()
+            .canonicalize()?
+            .join(".t3/scratch")
+            .to_string_lossy()
+            .into_owned()],
+    )?;
+    let db = store.writer()?;
+    db.execute("UPDATE threads SET status='running' WHERE id=?", [t])?;
+    let preview = store.organize_preview(false)?;
+    assert_eq!(preview.len(), 1);
+    let plan: Vec<super::Proposal> = serde_json::from_str(&serde_json::to_string(&preview)?)?;
+    assert!(plan.iter().all(super::Proposal::after_turn));
+    for cancel in [true, false] {
+        store.organize_apply(&plan)?;
+        assert_eq!(store.thread_by_id(t)?.project, home);
+        assert_eq!(
+            store.thread_by_id(t)?.folder.as_deref(),
+            Some(path.as_ref())
+        );
+        assert_eq!(store.organize_preview(false)?, []);
+        if !cancel {
+            db.execute("UPDATE threads SET status='idle' WHERE id=?", [t])?;
+            let project = store.thread_by_id(t)?.project;
+            assert_ne!(project, home);
+            store.gather_loose()?;
+            assert_eq!(store.thread_by_id(t)?.project, project);
+            assert!(store.thread_by_id(t)?.folder.is_none());
+        }
+        store.organize_undo()?;
+        assert_eq!(store.thread_by_id(t)?.project, home);
+        assert_eq!(
+            store.thread_by_id(t)?.folder.as_deref(),
+            Some(path.as_ref())
+        );
+        assert!(!db.prepare("SELECT 1 FROM thread_moves")?.exists([])?);
+    }
+    Ok(())
+}
+
+#[test]
+fn middle_of_long_chat_picks_the_actual_nested_checkout() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("state"))?;
+    let parent = dir.path().canonicalize()?;
+    let actual = parent.join("tools/latest");
+    example_checkout(&parent.join("archive"), "team/BlueFin")?;
+    example_checkout(&actual, "team/BlueFin")?;
+    store.project("Work", &[parent.to_string_lossy().into_owned()])?;
+    let t = loose_thread(&store, "Build a viewer", "Starting")?;
+    let db = store.writer()?;
+    for i in 0..60 {
+        let body = if i == 15 {
+            format!("{} See {}/README.md", "x".repeat(4096), actual.display())
+        } else {
+            "Continue".into()
+        };
+        db.execute(
+            "INSERT INTO messages(thread,role,body) VALUES(?,'assistant',?)",
+            rusqlite::params![t, body],
+        )?;
+    }
+    let plan = store.organize_preview(false)?;
+    let place = plan
+        .first()
+        .and_then(|p| p.placement.as_ref())
+        .context("checkout")?;
+    assert_eq!(place.new_folder(), actual.to_str());
+    Ok(())
+}
+
+#[test]
+fn an_unnamed_project_can_match_a_private_description_without_sending_it() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    loose_thread(&store, "Make a Bluetooth ring for iPhone", "Done")?;
+    let mut plan = store.organize_preview(false)?;
+    let p = plan.first_mut().context("thread")?;
+    let options =
+        super::discovery::discover(&store, &[], std::iter::empty(), &["a/BlueFin".into()]);
+    let about = [(
+        "a/bluefin".into(),
+        "Bluetooth tracker for iPhone. Private details".into(),
+    )]
+    .into();
+    p.context.choices = super::discovery::choices(&store.db()?, p, options.iter(), None, &about)?;
+    assert!(super::discovery::automatic(&p.context.choices).is_none());
+    let prompt = super::organizer_input(&plan, super::DRAFT, "");
+    assert!(prompt.contains("a/BlueFin"));
+    assert!(!prompt.contains("Private details"));
+    Ok(())
+}
+
+#[test]
+fn local_project_without_git_needs_its_manifest_at_apply() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let parent = dir.path().canonicalize()?;
+    let root = parent.join("RadioDesk");
+    let store = Store::at(parent.join("state"))?;
+    fs::create_dir_all(&root)?;
+    let manifest = root.join("pyproject.toml");
+    fs::write(&manifest, "[project]\nname = 'radio'\n")?;
+    store.project("Work", &[parent.to_string_lossy().into_owned()])?;
+    let t = loose_thread(&store, "Fix RadioDesk", "Done")?;
+    let plan = store.organize_preview(false)?;
+    let place = plan
+        .first()
+        .and_then(|p| p.placement.as_ref())
+        .context("local project")?;
+    assert!(!place.needs_clone());
+    assert_eq!(place.new_folder(), root.to_str());
+    fs::remove_file(&manifest)?;
+    assert!(store.organize_apply(&plan).is_err());
+    fs::write(&manifest, "[project]\nname = 'radio'\n")?;
+    store.organize_apply(&plan)?;
+    assert_ne!(store.thread_by_id(t)?.project, store.scratch()?);
+    store.organize_undo()?;
+    assert!(manifest.is_file());
+    Ok(())
+}

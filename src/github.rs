@@ -165,6 +165,11 @@ impl Store {
     /// # Errors
     /// Rejects ambiguous roots, changed directories and unsupported remotes.
     pub fn github_repo(&self, project: i64, folder: Option<&str>) -> Result<String> {
+        self.github_display_repo(project, folder)
+            .map(|name| name.to_ascii_lowercase())
+    }
+
+    pub(crate) fn github_display_repo(&self, project: i64, folder: Option<&str>) -> Result<String> {
         let roots = Self::scope(&self.db()?, project, folder)?;
         let [root] = roots.as_slice() else {
             return Err(invalid("Choose one project folder for GitHub"));
@@ -172,7 +177,9 @@ impl Store {
         self.verify_directory(project, root)?;
         let remote = git(Path::new(root), &["remote", "get-url", "origin"])
             .map_err(|_| invalid("This folder needs a GitHub origin"))?;
-        repository(origin_repo(&remote).ok_or_else(|| invalid("Expected a github.com origin"))?)
+        let name = origin_repo(&remote).ok_or_else(|| invalid("Expected a github.com origin"))?;
+        repository(name)?;
+        Ok(name.to_owned())
     }
 
     /// Fetch one bounded page. Pin navigation to the repository the user saw.

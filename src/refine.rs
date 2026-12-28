@@ -218,7 +218,7 @@ impl Store {
         if let Some(thread) = ask.thread {
             let mut last: Vec<(String, String)> = db
                 .prepare(
-                    "SELECT role,substr(body,1,2000) FROM messages WHERE thread=?
+                    "SELECT role,substr(body,1,2000) FROM current_messages WHERE thread=?
                      AND role!='error' ORDER BY id DESC LIMIT 4",
                 )?
                 .query_map([thread], |r| Ok((r.get(0)?, r.get(1)?)))?

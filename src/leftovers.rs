@@ -4,6 +4,7 @@
 mod clear;
 mod git;
 mod scan;
+mod t3;
 #[cfg(test)]
 mod tests;
 

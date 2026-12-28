@@ -238,7 +238,7 @@ impl Studio {
 
     pub(super) fn chat_page(&self, list: El) -> El {
         let c = self.data.colors;
-        list.child(section(c, "Composer", [self.send_row()]))
+        list.child(section(c, "Composer", [self.send_row(), self.slash_row()]))
             .child(section(c, "Tasks", self.task_rows()))
             .child(section(c, "Conversation", self.conversation_rows()))
     }
@@ -290,6 +290,27 @@ impl Studio {
             .show(
                 self.data.colors,
                 self.dropdown("send-shortcut", "Send shortcut", &Self::send_name(send)),
+            )
+    }
+
+    fn slash_row(&self) -> El {
+        let (c, p) = (self.data.colors, &self.options.now);
+        let title = "Show skills in slash menu";
+        let about =
+            "Also include skills in the / command menu. Skills always appear when you type $.";
+        Line::new("skills-in-slash", title, about)
+            .reset(!p.skills_in_slash, || {
+                prefs::set(p, |p| p.skills_in_slash = true)
+            })
+            .show(
+                c,
+                toggle(
+                    "skills-in-slash",
+                    title,
+                    p.skills_in_slash,
+                    c,
+                    prefs::set(p, |p| p.skills_in_slash = !p.skills_in_slash),
+                ),
             )
     }
 
@@ -525,7 +546,7 @@ impl Studio {
             Line::new(
                 "check-updates",
                 "Automatic update checks",
-                "Look for a new release when BooCode starts and every four hours. Nothing is downloaded until you ask.",
+                "Look for a new release when CozyCode starts and every four hours. Nothing is downloaded until you ask.",
             )
             .reset(!p.check_updates, || prefs::set(p, |p| p.check_updates = true))
             .show(
@@ -644,7 +665,7 @@ impl Studio {
         let mut list = list
             .child(section(
                 c,
-                "BooCode",
+                "CozyCode",
                 [
                     self.version_row(),
                     Line::new("system", "System", &system).show(c, row()),

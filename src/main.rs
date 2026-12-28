@@ -4,6 +4,8 @@ mod goal_cli;
 mod inbox;
 mod knowledge;
 mod openair;
+#[cfg(target_os = "linux")]
+mod passwords_cli;
 mod ports;
 mod setup_cli;
 mod sudo_cli;
@@ -20,10 +22,13 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-const HELP: &str = "BooCode
-Usage: boocode [COMMAND]
+const HELP: &str = "CozyCode
+Usage: cozycode [COMMAND]
 
-  open [DRAFT|LINK]             Desktop, or the thread a p3code://thread link names
+  engine                       Show the selected engine and worker directory
+  --store DIR COMMAND           Open an existing Metal table store
+  --workspace DIR --recovery DIR  Open a native Metal workspace
+  open [DRAFT|LINK]             Desktop, or the thread a cozycode://thread link names
   tui [THREAD|LINK...]          The same threads in a terminal, up to four beside each other
                                 --page usage|changes [THREAD] opens on that page
   experiments [list|run [1..3]|replay ID|hermes|license]
@@ -37,13 +42,14 @@ Usage: boocode [COMMAND]
   root PROJECT FOLDER           Attach another folder
   reconnect PROJECT FOLDER      Accept a verified replacement at the same path
   folder THREAD [PATH|--all]    Show or change the working folders
+  folder THREAD --restore-import  Reconnect a T3 scratch thread to its original folder
   changes PROJECT [PATH]        Review changes in one or all folders
   worktree PROJECT BRANCH [PATH] Check out HEAD in a new project
   t3 [ARGS...]                  Use the installed T3 CLI
   sync [now|status]             The same skills, MCP servers and rules for every agent and computer
   sync lazy on|off              Start MCP servers when they are used, or with every agent
-  mcp                           BooCode's controls as an MCP server on stdin and stdout.
-                                Its own agents have it. Others: claude mcp add boocode -- boocode mcp
+  mcp                           CozyCode's controls as an MCP server on stdin and stdout.
+                                Its own agents have it. Others: claude mcp add cozycode -- cozycode mcp
   new PROJECT PROVIDER          Start a thread
   send-file THREAD FILE TEXT    Attach a saved copy to a turn
   send THREAD TEXT              Send a turn (use - for stdin)
@@ -74,10 +80,11 @@ Usage: boocode [COMMAND]
                                 Change OpenAir permission for this turn
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
-  harness [NAME default|lean]   Run codex or claude as installed or with BooCode's lean launch
+  harness [NAME default|lean]   Run codex or claude as installed or with CozyCode's lean launch
   harness access [full|project|sudo]
                                 What new threads start with: full access asks before each root
                                 command, sudo access does not, project keeps to its files
+  passwords help                Manage saved passwords on Linux
   sudo setup|status|audit|doctor|policy|revoke|help
                                 The password agents run root commands with. They never see it
   reset-credit NAME [--confirm REVIEW]   Review or redeem a Codex reset credit
@@ -100,7 +107,8 @@ Usage: boocode [COMMAND]
   model THREAD [ID [EFFORT]|-]  Read, select or clear a model override
   goal THREAD [WORDS...]       Read a goal, or work toward one until it is reached
   goal THREAD pause|resume|end
-  goal THREAD allow|forbid pausing|giving-up
+  goal THREAD allow|forbid pausing|giving-up|editing
+  goal THREAD --edit WORDS       Revise the current goal if allowed
   permission THREAD             Review a pending tool request
   approve|deny THREAD TICKET    Reply to the exact request
   shell-usage THREAD            Last measured shell token counts
@@ -142,12 +150,16 @@ Usage: boocode [COMMAND]
   export-file ID NEW_PATH       Save one archived file
   tool list                     List integrations
   remote KEY_FILE [OPTIONS]     Start the paired client gateway
-  inbox suggest omarchy|boocode COMPONENT   Queue a suspected bug locally
+  inbox suggest omarchy|cozycode COMPONENT   Queue a suspected bug locally
   inbox list [--all] | show ID | draft ID | open [ID] | dismiss ID COUNT
   inbox capture PID EXE SIGNAL   Record a crash locally
   diagnose PID [PROCESS BINARY SIGNAL]   Put a crash prompt and its logs in a new draft";
 
 fn main() -> std::process::ExitCode {
+    #[cfg(target_os = "linux")]
+    if let Some(status) = passwords_cli::asked() {
+        return status;
+    }
     if let Some(status) = sudo_cli::asked() {
         return status;
     }
@@ -168,12 +180,45 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+// Decide before execution. Never replay a failed command against another store.
+fn metal_command(cmd: &str, rest: &[String]) -> Result<bool> {
+    let worker = omarchycode::metal::worker("cozycode");
+    if cmd == "engine" {
+        match worker {
+            Some(path) => writeln!(io::stdout(), "Metal {} (Rust for SQLite)", path.display())?,
+            None => writeln!(io::stdout(), "Rust")?,
+        }
+        return Ok(true);
+    }
+    let native = matches!(
+        cmd,
+        "--store" | "--workspace" | "--new-workspace" | "--preview-help"
+    );
+    if !native && !matches!(cmd, "--version" | "models" | "usage-accounts") {
+        return Ok(false);
+    }
+    if let Some(path) = worker {
+        let error = Command::new(path).arg(cmd).args(rest).exec();
+        if native {
+            return Err(error.into());
+        }
+    }
+    ensure!(
+        !native,
+        "This command requires the Metal table engine. Use cozycode open for a SQLite workspace."
+    );
+    Ok(false)
+}
+
 fn run() -> Result<()> {
     omarchycode::incidents::watch_panics("cli");
     let args = env::args().skip(1).collect::<Vec<_>>();
     let (cmd, rest) = args
         .split_first()
         .map_or(("open", &[][..]), |(a, b)| (a.as_str(), b));
+    if metal_command(cmd, rest)? {
+        return Ok(());
+    }
     match cmd {
         "--help" | "-h" | "help" => writeln!(io::stdout(), "{HELP}")?,
         "--version" => writeln!(io::stdout(), "{}", env!("CARGO_PKG_VERSION"))?,
@@ -219,12 +264,13 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-/// Give an agent `BooCode`'s own tools over its pipes.
+/// Give an agent `CozyCode`'s own tools over its pipes.
 fn serve_agents() -> Result<()> {
     let thread = env::var("OMARCHYCODE_THREAD").ok();
     let here = thread.and_then(|id| id.parse().ok());
     let store = Store::open()?;
-    omarchycode::mcp::Server::new(&store, here).serve(io::stdin().lock(), io::stdout().lock())?;
+    omarchycode::mcp::Server::new(&store, here)
+        .serve_installed(io::stdin().lock(), io::stdout().lock())?;
     Ok(())
 }
 
@@ -325,7 +371,7 @@ fn recovery(store: &Store, args: &[String]) -> Result<()> {
             store.restore_file(id.parse()?, side)?;
             json!({"restored":side})
         }
-        _ => bail!("Run boocode help for file history commands"),
+        _ => bail!("Run cozycode help for file history commands"),
     };
     writeln!(io::stdout(), "{value}")?;
     Ok(())
@@ -496,7 +542,7 @@ fn alerts(store: &Store, args: &[String]) -> Result<()> {
             }
             return Ok(());
         }
-        _ => bail!("Run boocode help for alerts commands"),
+        _ => bail!("Run cozycode help for alerts commands"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -504,7 +550,7 @@ fn alerts(store: &Store, args: &[String]) -> Result<()> {
 fn arg(args: &[String], index: usize) -> Result<&str> {
     args.get(index)
         .map(String::as_str)
-        .context("Missing argument. Run boocode help")
+        .context("Missing argument. Run cozycode help")
 }
 fn tail(args: &[String], start: usize, limit: usize) -> Result<String> {
     let text = args.get(start..).context("Missing text")?.join(" ");
@@ -574,7 +620,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
             add(store, cmd, args)?;
             json!(store.providers()?)
         }
-        _ => bail!("Unknown command. Run boocode help"),
+        _ => bail!("Unknown command. Run cozycode help"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -605,7 +651,7 @@ fn branch(store: &Store, cmd: &str, id: i64, args: &[String]) -> Result<()> {
             }
             json!(start.thread)
         }
-        _ => bail!("Run boocode help for branch commands"),
+        _ => bail!("Run cozycode help for branch commands"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -696,6 +742,7 @@ fn send_to(
             if wrote.is_ok() {
                 wrote = match event {
                     omarchycode::Output::Preview(_)
+                    | omarchycode::Output::NextMessage
                     | omarchycode::Output::Permission(_)
                     | omarchycode::Output::Context(_)
                     | omarchycode::Output::Plan(_)
@@ -775,15 +822,17 @@ fn open(draft: String) -> Result<()> {
     {
         let thread = Store::open()?.thread_argument(&draft)?;
         cmd.env("OMARCHYCODE_THREAD", thread.to_string());
-    } else if draft.starts_with("p3code://") {
-        bail!("boocode open takes thread links. Open other p3code links on the device they name");
+    } else if draft.starts_with("cozycode://") {
+        bail!(
+            "cozycode open takes thread links. Open other cozycode links on the device they name"
+        );
     } else if !draft.is_empty() {
         cmd.env("OMARCHYCODE_DRAFT", draft);
     }
     Err(cmd.exec()).context("Could not launch desktop")
 }
 fn sibling(name: &str) -> Result<PathBuf> {
-    Ok(env::current_exe()?.canonicalize()?.with_file_name(name))
+    Ok(omarchycode::install_dir()?.join(name))
 }
 fn launch(path: &Path, args: &[String]) -> Result<()> {
     Err(Command::new(path).args(args).exec())
@@ -794,24 +843,18 @@ fn terminal(args: &[String]) -> Result<()> {
     let path = sibling("omarchycode-terminal")?;
     ensure!(
         path.is_file(),
-        "The terminal app is missing. Install BooCode again so that {} is there",
+        "The terminal app is missing. Install CozyCode again so that {} is there",
         path.display()
     );
     launch(&path, args)
 }
 fn tools() -> Result<PathBuf> {
-    let bin = env::current_exe()?.canonicalize()?;
-    let local = bin
-        .parent()
-        .context("No install directory")?
-        .join("../share/omarchycode/integrations/run");
+    let bin = omarchycode::install_dir()?;
+    let local = bin.join("../share/omarchycode/integrations/run");
     if local.is_file() {
         return Ok(local);
     }
-    let source = bin
-        .parent()
-        .context("No executable directory")?
-        .join("../../integrations/run");
+    let source = bin.join("../../integrations/run");
     if source.is_file() {
         return Ok(source);
     }
@@ -876,7 +919,9 @@ fn folders(store: &Store, cmd: &str, id: i64, args: &[String]) -> Result<()> {
             store.worktree_in(id, arg(args, 1)?, path)?
         )?,
         _ => {
-            if let Some(value) = path {
+            if path == Some("--restore-import") {
+                store.restore_import_folder(id)?;
+            } else if let Some(value) = path {
                 store.set_folder(id, (value != "--all").then_some(value))?;
             }
             writeln!(io::stdout(), "{}", json!(store.thread_by_id(id)?.folder))?;
@@ -901,7 +946,7 @@ fn shell_control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
             store.decide(id, ticket, cmd == "approve")?;
             Ok(Value::Null)
         }
-        _ => bail!("Check boocode help"),
+        _ => bail!("Check cozycode help"),
     }
 }
 

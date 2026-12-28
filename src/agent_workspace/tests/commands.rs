@@ -201,7 +201,7 @@ fn agents_lists_sessions_but_not_helpers() -> Result<()> {
 AGENT              PID  RUNNING  STARTED BY  FOLDER
 claude             100       0m  terminal    ~/code
 codex              101    2h01m  T3 Code     /home/meadow
-grok               104    1d01h  BooCode     ?
+grok               104    1d01h  CozyCode    ?
 ";
     assert_eq!(table, expected);
     let json: serde_json::Value =

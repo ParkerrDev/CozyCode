@@ -20,7 +20,7 @@ const LONGEST: usize = 200_000;
 /// Text sent for one thread. More would only slow both apps down.
 const BYTES: usize = 16 * 1024 * 1024;
 const TITLE: usize = 512;
-const CUT: &str = "\n\nThe rest of this message is in BooCode.";
+const CUT: &str = "\n\nThe rest of this message is in CozyCode.";
 /// How long nothing was said in a thread before it goes, in seconds. Every
 /// parcel leaves an older copy behind there, so a lively one waits.
 const QUIET: i64 = 180;
@@ -73,15 +73,15 @@ struct Said {
 /// Side threads, copies of other computers' threads and archived ones stay.
 fn waiting(db: &Connection) -> Result<Vec<(i64, i64)>> {
     let mut read = db.prepare_cached(&format!(
-        "SELECT t.id,(SELECT unixepoch()-max(w.at) FROM messages m
+        "SELECT t.id,(SELECT unixepoch()-max(w.at) FROM current_messages m
            JOIN message_times w ON w.message=m.id WHERE m.thread=t.id)
          FROM threads t LEFT JOIN thread_state s ON s.thread=t.id
          WHERE t.parent IS NULL AND t.status<>'running' AND s.archived IS NULL
           AND coalesce(t.source,'') NOT GLOB 'away:*'
-          AND EXISTS(SELECT 1 FROM messages WHERE thread=t.id AND source IS NULL
+          AND EXISTS(SELECT 1 FROM current_messages WHERE thread=t.id AND source IS NULL
            AND role IN ('user','assistant'))
           AND {} IS NOT (SELECT mark FROM t3_copies WHERE thread=t.id AND state='current')
-         ORDER BY (SELECT max(id) FROM messages WHERE thread=t.id) DESC LIMIT {LOOKED}",
+         ORDER BY (SELECT max(id) FROM current_messages WHERE thread=t.id) DESC LIMIT {LOOKED}",
         copies::MARK
     ))?;
     let rows = read.query_map([], |r| {
@@ -92,14 +92,24 @@ fn waiting(db: &Connection) -> Result<Vec<(i64, i64)>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Images, files and computers of this workspace are only names elsewhere.
+fn kept_here(mention: &crate::mentions::Mention) -> Option<String> {
+    use crate::mentions::Kind;
+    matches!(
+        mention.kind,
+        Kind::Image(_) | Kind::File(_) | Kind::Machine(_)
+    )
+    .then(|| mention.label.clone())
+}
+
 /// The text of a message, with the names of its files, as they stay here.
 fn worded(body: &str, files: Option<&str>) -> String {
-    let mut text = body.to_owned();
+    let mut text = crate::mentions::replaced(body, kept_here);
     if let Some(files) = files {
         if !text.is_empty() {
             text.push_str("\n\n");
         }
-        text.push_str("Files in BooCode: ");
+        text.push_str("Files in CozyCode: ");
         text.push_str(files);
     }
     if text.len() <= LONGEST || text.encode_utf16().count() <= LONGEST {
@@ -121,7 +131,7 @@ fn worded(body: &str, files: Option<&str>) -> String {
 /// What was said, in order. The oldest messages give way to one line when
 /// there are more than T3 Code takes.
 fn said(db: &Connection, thread: i64) -> Result<Vec<Said>> {
-    const SENT: &str = "FROM messages m LEFT JOIN message_times w ON w.message=m.id
+    const SENT: &str = "FROM current_messages m LEFT JOIN message_times w ON w.message=m.id
          WHERE m.thread=?1 AND m.role IN ('user','assistant') AND (trim(m.body)<>''
           OR EXISTS(SELECT 1 FROM attachments WHERE message=m.id))";
     let count: i64 = db.query_row(&format!("SELECT count(*) {SENT}"), [thread], |r| r.get(0))?;
@@ -158,7 +168,7 @@ fn said(db: &Connection, thread: i64) -> Result<Vec<Said>> {
         let left = count.saturating_sub(all.len());
         all.push(Said {
             role: "assistant".into(),
-            text: format!("{left} earlier messages of this thread are in BooCode."),
+            text: format!("{left} earlier messages of this thread are in CozyCode."),
             at: all.last().and_then(|first| first.at),
         });
     }
@@ -296,13 +306,31 @@ fn there(src: &Connection, key: &str) -> Result<Option<bool>> {
 fn titled(title: &str) -> String {
     let title: String = title.trim().chars().take(TITLE / 2).collect();
     if title.is_empty() {
-        "BooCode thread".into()
+        "CozyCode thread".into()
     } else {
         title
     }
 }
 
 type From<'a> = (&'a preferences::Config, &'a archive::Files, u128);
+
+fn handoff_id(db: &Connection, id: i64, content: &[Said], messages: &[Value]) -> Result<String> {
+    let before: Option<String> = db
+        .query_row(
+            "SELECT there FROM t3_copies WHERE thread=? AND state='current'",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    // The display date invented for an undated transcript changes on retry.
+    let words = if content.iter().any(|line| line.at.is_some()) {
+        serde_json::to_vec(&(before, messages))?
+    } else {
+        let undated: Vec<_> = content.iter().map(|s| (&s.role, &s.text)).collect();
+        serde_json::to_vec(&(before, undated))?
+    };
+    Ok(blake3::hash(&words).to_hex().to_string())
+}
 
 /// Pack a thread, or leave it for later while an agent works on it there.
 fn pack(src: &Connection, db: &Connection, from: From<'_>, id: i64) -> Result<Option<Parcel>> {
@@ -319,7 +347,8 @@ fn pack(src: &Connection, db: &Connection, from: From<'_>, id: i64) -> Result<Op
     let Some((place, tree)) = place(src, db, id)? else {
         return Ok(None);
     };
-    let messages = listed(&said(db, id)?)?;
+    let content = said(db, id)?;
+    let messages = listed(&content)?;
     let (title, provider, model): (String, String, Option<String>) = db.query_row(
         "SELECT title,provider,model FROM threads t LEFT JOIN thread_models m ON m.thread=t.id
          WHERE t.id=?",
@@ -327,15 +356,7 @@ fn pack(src: &Connection, db: &Connection, from: From<'_>, id: i64) -> Result<Op
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let title = titled(&title);
-    let before: Option<String> = db
-        .query_row(
-            "SELECT there FROM t3_copies WHERE thread=? AND state='current'",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let words = serde_json::to_vec(&(before, &messages))?;
-    let handoff = blake3::hash(&words).to_hex().to_string();
+    let handoff = handoff_id(db, id, &content, &messages)?;
     let environment = format!("boocode-{workspace:032x}");
     let thread = format!("boocode:{id}");
     let there = imported(&environment, &thread, &handoff);
@@ -390,7 +411,8 @@ impl Store {
     /// Returns storage errors.
     pub fn t3_waiting(&self, at_once: bool) -> Result<(bool, Option<std::time::Duration>)> {
         let db = self.db()?;
-        let old = "SELECT EXISTS(SELECT 1 FROM t3_copies WHERE state='old')";
+        let old = "SELECT EXISTS(SELECT 1 FROM t3_copies c JOIN threads t ON t.id=c.thread
+                   WHERE c.state='old')";
         let old: bool = db.query_row(old, [], |r| r.get(0))?;
         let all = waiting(&db)?;
         let ready = old || all.iter().any(|(_, left)| at_once || *left == 0);
@@ -420,7 +442,7 @@ impl Store {
         if !turns::known(&read)? {
             return Ok(None);
         }
-        let config = preferences::Config::read(&path, self.configured()?)?;
+        let config = preferences::Config::for_sync(&path, self.configured()?)?;
         let files = archive::Files::open(&path, true)?;
         let from = (&config, &files, self.workspace_id()?);
         self.write(|db| {
@@ -489,7 +511,10 @@ impl Store {
         let files = archive::Files::open(&path, true)?;
         self.write(|db| {
             let old: Vec<(String, i64)> = db
-                .prepare("SELECT there,thread FROM t3_copies WHERE state='old' LIMIT 256")?
+                .prepare(
+                    "SELECT there,thread FROM t3_copies c JOIN threads t ON t.id=c.thread
+                          WHERE c.state='old' LIMIT 256",
+                )?
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             let mut done = Vec::new();
@@ -533,14 +558,22 @@ fn replaced(
         )
         .optional()?;
     let Some(next) = next else { return Ok(false) };
-    if there(src, &next)?.is_none() || copies::busy(src, key)? {
+    if there(src, &next)? != Some(false) || copies::busy(src, key)? {
         return Ok(false);
     }
     match copies::standing(db, key)? {
-        // Deleted here, so nothing more is taken from it.
-        None => Ok(true),
-        Some(at) if at.running => Ok(false),
-        Some(_) => Ok(copies::take(src, db, files, (key, thread))? == 0),
+        Some(at) if !at.running => {
+            copies::take(src, db, files, (key, thread))?;
+            // A reply may have arrived between packing and delivery, or on
+            // a previous poll. Keep its source visible until it is covered.
+            let mark = copies::mark(db, thread)?;
+            Ok(db.query_row(
+                "SELECT mark=?2 FROM t3_copies WHERE there=?1",
+                params![next, mark],
+                |row| row.get(0),
+            )?)
+        }
+        _ => Ok(false),
     }
 }
 

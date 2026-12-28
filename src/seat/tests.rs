@@ -126,7 +126,7 @@ fn a_blank_thread_stays_while_a_terminal_has_it() -> Result<()> {
 /// Not a test of its own: it sits in another process until it is killed.
 #[test]
 fn sits_for_another_process() -> Result<()> {
-    let Some(home) = std::env::var_os("BOOCODE_SEAT_TEST") else {
+    let Some(home) = std::env::var_os("COZYCODE_SEAT_TEST") else {
         return Ok(());
     };
     let store = Store::at(std::path::Path::new(&home))?;
@@ -142,7 +142,7 @@ fn a_killed_terminal_lets_go_and_leaves_its_draft() -> Result<()> {
     let store = store(&dir)?;
     let mut other = Command::new(std::env::current_exe()?)
         .args(["--exact", "seat::tests::sits_for_another_process"])
-        .env("BOOCODE_SEAT_TEST", dir.path())
+        .env("COZYCODE_SEAT_TEST", dir.path())
         .stdout(Stdio::null())
         .spawn()?;
     let mut ready = false;
@@ -160,5 +160,21 @@ fn a_killed_terminal_lets_go_and_leaves_its_draft() -> Result<()> {
     ensure!(store.seated()?.is_empty(), "a dead terminal still sits");
     let (_, found) = store.pick_up(1)?.context("left")?;
     ensure!(found == words("Before the crash"));
+    Ok(())
+}
+
+#[test]
+fn whitespace_is_not_a_draft_and_does_not_remove_the_queue() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = store(&dir)?;
+    let seat = store.sit(THREAD)?.context("seat")?;
+    seat.save(&words("  \n\t"))?;
+    let kept = store.unsent(1)?.context("queued")?;
+    ensure!(kept.draft.is_empty() && kept.queue.len() == 1);
+    seat.save(&Unsent {
+        draft: "  \t".into(),
+        ..Unsent::default()
+    })?;
+    ensure!(store.unsent(1)?.is_none());
     Ok(())
 }

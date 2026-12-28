@@ -69,8 +69,10 @@ pub enum Input {
     Commit,
     Cancel,
     Ungroup(i64),
-    Move(i64, i64),
+    Move(i64, Option<i64>),
     Beside(i64),
+    ZoomPane(i64),
+    ClosePane(i64),
     Fork(i64),
     HandOff(i64),
     Stop(i64),
@@ -108,6 +110,7 @@ pub enum Input {
     Device(usize),
     /// A thread on another computer: which computer, and which of its threads.
     Away(usize, usize),
+    OpenAway(bool),
 }
 
 struct Undo {
@@ -138,6 +141,7 @@ fn chosen(name: String) -> TextEdit {
 #[derive(Default)]
 pub struct State {
     sub: Option<Sub>,
+    away: Option<omarchycode::away::Origin>,
     project: Option<i64>,
     pub editing: Option<Editing>,
     pub renaming: Option<projects::Renaming>,
@@ -146,7 +150,7 @@ pub struct State {
     pub marks: projects::Marks,
     asked: Option<Asked>,
     undo: Option<Undo>,
-    shelves: BTreeSet<Shelf>,
+    pub shelves: BTreeSet<Shelf>,
     /// The projects without a thread are listed too.
     pub others: bool,
     /// Deleted once its agent stops.
@@ -166,7 +170,7 @@ pub enum Reply {
     /// The move waits for the agent that is working in the thread.
     Later,
     /// Icons found in project folders.
-    Marks(projects::Found),
+    Marks(Box<projects::Found>),
     /// A blank thread went, or turned out not to be blank.
     Discarded(i64, bool),
     Failed(String),
@@ -217,6 +221,7 @@ impl Studio {
             self.threads.sub = sub;
             return;
         }
+        let away = self.threads.away.clone();
         // A field also saves as it loses focus to a menu, which then stays open.
         if !matches!(input, Input::Commit | Input::CommitProject) {
             self.close_thread_menus();
@@ -225,21 +230,6 @@ impl Studio {
             Input::Search => self.open_thread_search(tx),
             Input::SearchClear => self.clear_thread_search(tx),
             Input::Project(open) => self.threads.project = open,
-            Input::ProjectPath(_)
-            | Input::ProjectTasks(_)
-            | Input::ProjectIn(..)
-            | Input::ProjectSettings(_)
-            | Input::AskProject(_)
-            | Input::AskEmpty
-            | Input::RemoveProject(_)
-            | Input::RemoveEmpty
-            | Input::Others
-            | Input::RenameProject(_)
-            | Input::CommitProject
-            | Input::Scratch
-            | Input::Device(_)
-            | Input::Away(..)
-            | Input::NewIn(_) => self.project_input(input, tx),
             Input::Draft(at) => self.open_draft(at, tx),
             Input::DropDraft(at) => self.drop_draft(at),
             Input::Sub(_) | Input::Cancel => {
@@ -256,6 +246,14 @@ impl Studio {
             }),
             Input::Move(id, project) => self.move_to(id, project),
             Input::Beside(id) => self.open_beside(id, tx),
+            Input::OpenAway(beside) => {
+                if let Some(origin) = away {
+                    self.away_choice(&origin, beside, tx);
+                }
+            }
+            Input::ZoomPane(id) | Input::ClosePane(id) => {
+                self.manage_pane(id, matches!(input, Input::ClosePane(_)), tx);
+            }
             Input::Fork(id) => self.write(Change::Snapshot(id, None)),
             Input::HandOff(id) => {
                 self.open_thread(id, tx);
@@ -272,6 +270,7 @@ impl Studio {
                 }
             }
             Input::Undo => self.undo_mark(),
+            other => self.project_input(other, tx),
         }
     }
 
@@ -297,7 +296,7 @@ impl Studio {
             Input::NewIn(id) => self.select(Target::blank(id), tx),
             Input::RenameProject(id) => self.rename_project(id, tx),
             Input::CommitProject => self.commit_project(),
-            Input::Scratch => self.new_scratch(tx),
+            Input::Scratch => self.new_scratch(false, tx),
             Input::Device(at) => self.fold_device(at),
             Input::Away(at, thread) => self.away_pressed(at, thread, tx),
             Input::Others => self.threads.others = !self.threads.others,
@@ -320,6 +319,7 @@ impl Studio {
     pub fn close_thread_menus(&mut self) {
         self.references.menu = None;
         self.threads.sub = None;
+        self.threads.away = None;
         self.threads.project = None;
         self.top.menu = None;
     }
@@ -368,7 +368,12 @@ impl Studio {
     fn reveal(&mut self, id: i64) {
         let Some(t) = self.thread(id) else { return };
         let (project, hidden) = (t.project, self.shelf_of(t));
-        self.collapsed.remove(&project);
+        let group = if self.loose(project) {
+            crate::sidebar::CHATS
+        } else {
+            project
+        };
+        self.collapsed.remove(&group);
         self.threads.shelves.extend(hidden);
     }
 
@@ -395,13 +400,34 @@ impl Studio {
         }
     }
 
-    fn move_to(&mut self, id: i64, project: i64) {
+    fn move_to(&mut self, id: i64, project: Option<i64>) {
         self.thread_task(move |s| {
-            Ok(match s.move_thread(id, project)? {
+            let moved = match project {
+                Some(project) => s.move_thread(id, project)?,
+                None => s.detach_thread(id)?,
+            };
+            Ok(match moved {
                 Moved::Now => Reply::Done,
                 Moved::WhenDone => Reply::Later,
             })
         });
+    }
+
+    fn manage_pane(&mut self, id: i64, close: bool, tx: &mut Tx) {
+        if let Some(number) = self.thread_pane(id) {
+            if self.panel == Some(Panel::Navigation) {
+                self.panel = None;
+            }
+            if close {
+                self.close_pane(number, tx);
+            } else {
+                if self.active.number != number {
+                    self.expanded = false;
+                }
+                self.focus_pane(number, tx);
+                self.zoom(tx);
+            }
+        }
     }
 
     fn open_thread(&mut self, id: i64, tx: &mut Tx) {
@@ -416,8 +442,15 @@ impl Studio {
     }
 
     /// Opens the thread in a free pane, next to what is on screen.
-    fn open_beside(&mut self, id: i64, tx: &mut Tx) {
-        let shown = self.panes().any(|p| p.target.thread == Some(id));
+    pub(crate) fn open_beside(&mut self, id: i64, tx: &mut Tx) {
+        if self.panel == Some(Panel::Navigation) {
+            self.panel = None;
+        }
+        let shown = self.thread_pane(id).is_some();
+        if !shown && !self.space() {
+            self.note = Some("Close a pane to open another.".into());
+            return;
+        }
         match self.thread(id).cloned() {
             Some(t) if !shown && self.panel.is_none() => {
                 self.open_child(t, tx);
@@ -427,10 +460,21 @@ impl Studio {
         }
     }
 
-    fn stop_thread(&mut self, id: i64) {
+    pub fn stop_turn(&mut self, id: i64, turn: String) {
+        self.cancel_switch(id, &turn);
+        self.thread_task(move |store| {
+            store.stop_turn(id, &turn, omarchycode::Origin::Local)?;
+            Ok(Reply::Done)
+        });
+    }
+
+    pub fn stop_thread(&mut self, id: i64) {
         if let Some(job) = self.jobs.get(&id) {
             job.stop();
             return;
+        }
+        if let Some(turn) = self.facts(id).and_then(|f| f.turn.clone()) {
+            return self.stop_turn(id, turn);
         }
         self.thread_task(move |s| {
             s.stop_thread(id)?;
@@ -642,8 +686,10 @@ impl Studio {
                 }
             }
             Reply::Marks(found) => {
-                self.threads.marks.keep(found);
-                return;
+                if !self.threads.marks.keep(*found) {
+                    return;
+                }
+                self.threads.marks.forget();
             }
             Reply::Discarded(id, gone) => {
                 if !gone {

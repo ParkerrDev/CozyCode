@@ -41,7 +41,7 @@ pub fn setup(args: &[String]) -> Result<()> {
         writeln!(out, "Freed {} MB", bytes / 1_000_000)?;
     }
     if done.waiting {
-        writeln!(out, "Close T3 Code, then run: boocode setup --move")?;
+        writeln!(out, "Close T3 Code, then run: cozycode setup --move")?;
     }
     Ok(())
 }
@@ -63,7 +63,7 @@ pub fn restore(args: &[String]) -> Result<()> {
 pub fn reset(args: &[String]) -> Result<()> {
     ensure!(
         args == ["--yes"],
-        "This puts BooCode back to a first start. Your threads go to backups. Use reset --yes"
+        "This puts CozyCode back to a first start. Your threads go to backups. Use reset --yes"
     );
     let kept = setup::reset()?;
     let mut out = io::stdout();
@@ -71,7 +71,7 @@ pub fn reset(args: &[String]) -> Result<()> {
     if let Some(folder) = kept {
         writeln!(
             out,
-            "The old setup is in {}\nBring it back with: boocode restore",
+            "The old setup is in {}\nBring it back with: cozycode restore",
             folder.display()
         )?;
     }

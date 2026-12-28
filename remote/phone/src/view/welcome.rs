@@ -89,7 +89,7 @@ impl Style<'_> {
         el().w(width)
             .h(SKY)
             .child(canvas(sky).w(width).h(SKY))
-            .child(logo::brand(92., None).pin(Some(center - 46.), Some(40.), None, None))
+            .child(logo::cup(92.).pin(Some(center - 46.), Some(40.), None, None))
     }
 
     pub fn welcome(&self, s: &State, room: Room) -> El {
@@ -149,10 +149,10 @@ impl Style<'_> {
                 ),
             },
             (None, Some(_)) => ("Could not connect".into(), "Check the computer.".into()),
-            (None, None) if s.busy => ("BooCode".into(), "Opening…".into()),
+            (None, None) if s.busy => ("CozyCode".into(), "Opening…".into()),
             (None, None) => (
-                "Welcome to BooCode".into(),
-                "Open BooCode on your computer, choose Connect a phone, and scan the code.".into(),
+                "Welcome to CozyCode".into(),
+                "Open CozyCode on your computer, choose Connect a phone, and scan the code.".into(),
             ),
         }
     }
@@ -176,8 +176,12 @@ impl Style<'_> {
         };
         if s.invitation.is_some() {
             return list
-                .child(self.wide("pair", "Connect", true, |s, _| s.connect()))
-                .child(quiet("cancel-pair", "Cancel", |s, _| s.invitation = None));
+                .child(
+                    self.wide("pair", super::computers::connect_label(s), true, |s, _| {
+                        s.connect();
+                    }),
+                )
+                .child(quiet("cancel-pair", "Cancel", State::cancel_invite));
         }
         if s.paired() {
             let forget = if s.fleet().is_some_and(|f| f.members.len() > 1) {

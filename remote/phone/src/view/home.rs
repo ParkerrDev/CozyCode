@@ -181,7 +181,7 @@ impl Style<'_> {
                     .when("ticked", s.aside.tab == tab)
             })
             .collect();
-        if s.ws.control && boocode_native::glass() {
+        if s.ws.control && cozycode_native::glass() {
             all.push(Self::compose().when("apart", true));
         }
         all
@@ -207,7 +207,7 @@ impl Style<'_> {
             return self.nav("home/nav", &bar);
         }
         // Older systems have no place of their own for it beside the tabs.
-        if s.ws.control && !boocode_native::glass() {
+        if s.ws.control && !cozycode_native::glass() {
             bar.trailing.push(Self::compose());
         }
         let find = Item::new("find", "Search threads", |s, tx| {
@@ -310,12 +310,7 @@ impl Style<'_> {
                 .child(self.pulse(9., self.warn))
                 .child(self.words("Reconnecting…", 17., 600.))
         } else {
-            row()
-                .center_y()
-                .label_static("BooCode")
-                .child(logo::brand(27., None))
-                .child(self.words("Boo", 21., 700.).pl(7.))
-                .child(self.words("Code", 21., 400.).color(self.muted))
+            logo::brand(self.text, self.dark, !self.reduced_motion)
         }
     }
 

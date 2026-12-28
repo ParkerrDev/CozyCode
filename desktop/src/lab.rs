@@ -143,7 +143,7 @@ impl Studio {
                     ),
                     (
                         Trick::Tools,
-                        "BooCode tools",
+                        "CozyCode tools",
                         "Agents cannot see or change this app, its tasks included",
                     ),
                 ],

@@ -91,6 +91,7 @@ impl Studio {
         self.library_ui.busy = false;
         match reply {
             Ok(Reply::Preview(plan)) => {
+                self.threads.marks.forget();
                 self.library_ui.info = if plan.is_empty() {
                     "No changes to review.".into()
                 } else {
@@ -99,6 +100,7 @@ impl Studio {
                 self.library_ui.preview = Review::new(plan);
             }
             Ok(Reply::Saved(info)) => {
+                self.threads.marks.forget();
                 self.library_ui.info.clone_from(&info);
                 self.library_ui.preview = Review::default();
                 if !matches!(self.panel, Some(Panel::Import | Panel::Organize)) {
@@ -137,15 +139,14 @@ impl Studio {
                 let sources = self.library_ui.selected.clone();
                 self.library_task(move |s| Ok(import(s, &sources)));
             }
-            Input::Preview(agent) => {
-                self.library_ui.preview = Review::default();
-                self.library_task(move |s| s.organize_preview(agent).map(Reply::Preview));
-            }
+            Input::Preview(agent) => self.preview_organization(agent),
             Input::Select(choice) => self.library_ui.preview.select(choice),
             Input::Apply => self.apply_organization(),
             Input::Undo => self.library_task(|s| {
                 s.organize_undo()?;
-                Ok(Reply::Saved("Restored previous titles and folders.".into()))
+                Ok(Reply::Saved(
+                    "Restored thread titles, groups and projects.".into(),
+                ))
             }),
             Input::Project(id) => self.edit_project(id, tx),
             Input::Save => {
@@ -168,6 +169,14 @@ impl Studio {
                 self.connect_phone();
             }
         }
+    }
+
+    fn preview_organization(&mut self, agent: bool) {
+        self.library_ui.preview = Review::default();
+        self.library_task(move |s| {
+            s.preview_with_repositories(agent, agent)
+                .map(Reply::Preview)
+        });
     }
 
     fn apply_organization(&mut self) {
@@ -313,7 +322,7 @@ impl Studio {
             return ui.preview.view(self, ui.busy);
         }
         scroll("organize-list").gap(10.)
-            .child(text("Use local rules or the model on this device to preview titles and folders. Active conversations stay in place.").font(BODY).color(c.muted).wrap())
+            .child(text("Use rules offline or check GitHub with the local agent. Review changes before applying.").font(BODY).color(c.muted).wrap())
             .child(row().gap(8.).flex_wrap()
                 .child(primary("auto-sort","Ask local agent",c,act(Input::Preview(true))).disabled(ui.busy))
                 .child(named("sort-offline","Use rules",Icon::Folder,c,act(Input::Preview(false))).disabled(ui.busy))
@@ -375,7 +384,12 @@ impl Studio {
             self.note = Some("Enable a provider to organize threads.".into());
             return;
         }
-        self.write(Change::Organizer(self.active.target, provider));
+        let target = if self.is_away(&self.active) {
+            self.blank_here(self.active.target.project)
+        } else {
+            self.active.target
+        };
+        self.write(Change::Organizer(target, provider));
     }
 
     pub fn open_organizer(&mut self, thread: omarchycode::Thread, tx: &mut Tx) {
@@ -415,7 +429,7 @@ impl Studio {
             .child(self.provider_mark(&pane.provider, 16.))
             .child(
                 text(format!(
-                    "On send, {} receives titles, folders and short opening excerpts from idle chats across projects.",
+                    "On send, {} receives titles, groups, matching repository and project names, and short first and latest requests. Review moves and clones before applying. Active chats move after their turn.",
                     pane.provider
                 ))
                 .font(CAPTION)

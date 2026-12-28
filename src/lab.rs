@@ -25,7 +25,7 @@ pub enum Trick {
     Code,
     /// No MCP servers and no skills.
     Lean,
-    /// None of `BooCode`'s own tools.
+    /// None of `CozyCode`'s own tools.
     Tools,
     /// Answers in a few sentences.
     Brief,

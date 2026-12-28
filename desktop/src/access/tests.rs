@@ -131,3 +131,153 @@ fn each_question_offers_the_answers_it_has() -> Result<()> {
     rt.update(|s, _| s.jobs.values().for_each(crate::worker::Job::stop));
     wait_until(&mut rt, |s| s.jobs.is_empty())
 }
+
+fn review_request() -> serde_json::Value {
+    let directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/variants/cozycode/coffee");
+    let choices: Vec<_> = [
+        ("Doppio", "Chunky serif and a terminal mug"),
+        ("Honey", "Handwritten script and a heart"),
+        ("Siesta", "Rounded letters and sleepy eyes"),
+    ]
+    .into_iter()
+    .map(|(label, description)| {
+        serde_json::json!({
+            "label":label,"description":description,
+            "media":directory.join(format!("{}.png",label.to_lowercase()))
+        })
+    })
+    .collect();
+    serde_json::json!({"id":12,"method":"tools/call","params":{"name":"ask_user",
+        "arguments":{"question":"Which coffee logos should we keep?","multiple":true,"options":choices}}})
+}
+
+fn choose(rt: &mut Runtime<Studio>, id: i64) -> Result<()> {
+    wait_until(rt, |s| {
+        s.jobs.get(&id).is_some_and(|j| j.permission.is_some())
+    })?;
+    let ticket = rt
+        .state
+        .jobs
+        .get(&id)
+        .and_then(|j| j.permission.as_ref())
+        .context("pending")?
+        .ticket
+        .clone();
+    wait_until(rt, |s| {
+        s.jobs
+            .get(&id)
+            .and_then(|j| j.permission.as_ref())
+            .and_then(Permission::question)
+            .is_some_and(|q| {
+                q.options.iter().all(|o| {
+                    o.media
+                        .as_ref()
+                        .is_some_and(|p| s.pictures.preview(std::path::Path::new(p)).is_some())
+                })
+            })
+    })?;
+    click(rt, &format!("pick-{ticket}-0"))?;
+    let mut draw = crate::check::capture_review();
+    draw(rt, "choices")?;
+    click(rt, &format!("preview-{ticket}-0"))?;
+    click(rt, "picture-plus")?;
+    assert!(rt.find("picture-stage-0-1.5").is_some());
+    click(rt, "picture-next")?;
+    assert!(rt.find("picture-stage-1-1").is_some());
+    click(rt, "gallery-select")?;
+    draw(rt, "gallery")?;
+    click(rt, "picture-close")?;
+    click(rt, &format!("answer-{ticket}"))?;
+    rt.paste("Keep both colors");
+    click(rt, &format!("send-{ticket}"))?;
+    wait_until(rt, |s| {
+        s.data
+            .histories
+            .get(&id)
+            .is_some_and(|h| !h.decisions.is_empty())
+    })?;
+    wait_until(rt, |s| {
+        s.jobs.get(&id).is_some_and(|j| j.permission.is_none())
+    })?;
+    draw(rt, "summary")?;
+    click(rt, &format!("review-{ticket}"))?;
+    draw(rt, "answered")?;
+    assert!(rt.find(&format!("preview-{ticket}-2")).is_some());
+    assert!(rt.find(&format!("pick-{ticket}-2")).is_none());
+    Ok(())
+}
+
+#[test]
+fn interactive_question_round_trip() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, id) = running(&dir)?;
+    let store = Store::at(dir.path())?;
+    let worker = store.clone();
+    let waiting = std::thread::spawn(move || {
+        omarchycode::mcp::Server::new(&worker, Some(id)).answer(&review_request())
+    });
+    let result = choose(&mut rt, id);
+    rt.update(|s, _| s.jobs.values().for_each(crate::worker::Job::stop));
+    wait_until(&mut rt, |s| s.jobs.is_empty())?;
+    let response = waiting
+        .join()
+        .map_err(|_| anyhow::anyhow!("server stopped"))?
+        .context("answer")?;
+    result?;
+    let raw = response
+        .pointer("/result/content/0/text")
+        .and_then(serde_json::Value::as_str)
+        .context("text")?;
+    assert!(raw.contains(r#""selected":["Doppio","Honey"]"#), "{raw}");
+    let history = Store::at(dir.path())?.decisions(id)?;
+    assert_eq!(history.len(), 1);
+    let (_, _, record) = history.first().context("record")?;
+    assert_eq!(record.answer.text, "Keep both colors");
+    assert_eq!(record.labels(), ["Doppio", "Honey"]);
+    Ok(())
+}
+
+#[test]
+fn skip_and_deny_return_distinct_results() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, id) = running(&dir)?;
+    let store = Store::at(dir.path())?;
+    for approval in [false, true] {
+        let worker = store.clone();
+        let waiting = std::thread::spawn(move || {
+            let request = serde_json::json!({"id":13,"method":"tools/call","params":{"name":"ask_user",
+                "arguments":{"question":"Continue with the selected files?","approval":approval}}});
+            omarchycode::mcp::Server::new(&worker, Some(id)).answer(&request)
+        });
+        wait_until(&mut rt, |s| s.waiting_on(id).is_some())?;
+        let key = rt.state.waiting_on(id).context("pending")?.ticket.clone();
+        if approval {
+            click(&mut rt, &format!("decision-{id}-false"))?;
+        } else {
+            click(&mut rt, &format!("skip-{key}"))?;
+        }
+        wait_until(&mut rt, |s| s.waiting_on(id).is_none())?;
+        let response = waiting
+            .join()
+            .map_err(|_| anyhow::anyhow!("server stopped"))?
+            .context("response")?;
+        let raw = response
+            .pointer("/result/content/0/text")
+            .and_then(serde_json::Value::as_str)
+            .context("text")?;
+        let expected = if approval {
+            r#""approved":false"#
+        } else {
+            r#""skipped":true"#
+        };
+        assert!(raw.contains(expected), "{raw}");
+    }
+    rt.update(|s, _| s.jobs.values().for_each(crate::worker::Job::stop));
+    wait_until(&mut rt, |s| s.jobs.is_empty())?;
+    let saved = store.decisions(id)?;
+    assert_eq!(saved.len(), 2);
+    assert!(saved.first().context("skipped")?.2.answer.skipped);
+    assert_eq!(saved.last().context("denied")?.2.answer.text, "Denied");
+    Ok(())
+}

@@ -175,7 +175,7 @@ const NOTICES: [Row; 8] = [
     ),
     (
         Kind::Update,
-        "BooCode 0.9.1 is available",
+        "CozyCode 0.9.1 is available",
         "Download it from About in Settings.",
         2_900,
         false,

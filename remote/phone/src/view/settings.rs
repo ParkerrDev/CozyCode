@@ -58,7 +58,7 @@ impl Style<'_> {
         groups.push(self.computers(s).title("Computers"));
         groups.push(
             Group::named("Appearance", [choice])
-                .note(format!("BooCode {}", env!("CARGO_PKG_VERSION"))),
+                .note(format!("CozyCode {}", env!("CARGO_PKG_VERSION"))),
         );
         let list = self.list(
             "home/settings",
@@ -89,7 +89,7 @@ impl Style<'_> {
             list = list.child(self.trouble(&s.error).mt(6.));
         }
         let version = self
-            .small(format!("BooCode {}", env!("CARGO_PKG_VERSION")))
+            .small(format!("CozyCode {}", env!("CARGO_PKG_VERSION")))
             .self_center()
             .pt(18.);
         list = list

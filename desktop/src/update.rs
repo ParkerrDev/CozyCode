@@ -1,6 +1,10 @@
 //! The app's own updates: check GitHub, download with real progress, verify,
 //! install, restart. One step never starts the next without being asked.
 mod checkout;
+mod shared;
+pub(crate) use checkout::record_running;
+pub(crate) mod handoff;
+pub(crate) mod retry;
 mod view;
 use crate::{Event, Panel, Studio, fresh::Turn};
 use anyhow::{Context, Result, bail, ensure};
@@ -17,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const REPO: &str = "github.com/ParkerrDev/pBrainCode";
+const REPO: &str = "github.com/ParkerrDev/CozyCode";
 const EVERY: Duration = Duration::from_hours(4);
 /// How often to see whether this program was replaced on disk.
 const LOOK: Duration = Duration::from_secs(10);
@@ -64,6 +68,7 @@ pub enum Stage {
     Installing,
     /// The checkout is being built, which takes a few minutes.
     Building,
+    Preparing,
     /// In place. This window still runs the build before it.
     Installed,
     Failed(Step, String),
@@ -79,6 +84,8 @@ pub struct Offer {
     size: u64,
     /// Where the app was built, when that is what moved on.
     checkout: Option<PathBuf>,
+    shared: Option<shared::Shared>,
+    settling: bool,
 }
 
 #[derive(Default)]
@@ -102,7 +109,7 @@ pub struct State {
     ready: Option<PathBuf>,
     looked: Option<Instant>,
     /// The build to start once this one has closed.
-    next: Option<PathBuf>,
+    next: Option<handoff::Prepared>,
     /// Start again from nothing, or undo that, after this process ends.
     pub turn: Option<Turn>,
     /// The setups from before a reset.
@@ -126,6 +133,7 @@ pub enum Reply {
     Downloaded(Result<tempfile::TempDir, String>),
     Installed(Result<PathBuf, String>),
     Built(Result<PathBuf, String>),
+    Prepared(Result<handoff::Prepared, String>),
 }
 
 #[derive(Deserialize)]
@@ -156,6 +164,23 @@ fn asset() -> String {
         std::env::consts::OS,
         std::env::consts::ARCH
     )
+}
+
+/// Check the same pairings and signatures as About without opening a window,
+/// downloading a package or falling back to a different release source.
+pub(crate) fn check_shared_update() -> Result<String> {
+    ensure!(
+        shared::SIGNER.is_some(),
+        "This desktop has no shared build key."
+    );
+    let (offer, newer) = Source::default()
+        .shared(true)?
+        .context("No paired computer offered a signed desktop build.")?;
+    Ok(if newer {
+        format!("Verified signed update {}", offer.tag)
+    } else {
+        "Verified signed desktop feed. No newer build.".into()
+    })
 }
 
 fn version(tag: &str) -> Result<[u32; 3]> {
@@ -227,8 +252,18 @@ impl Source {
         Ok(Some(serde_json::from_slice(&result.stdout)?))
     }
 
-    fn check(&self) -> Result<(Offer, bool)> {
-        if let Some(found) = self.checkout()? {
+    fn check(&self, asked: bool) -> Result<(Offer, bool)> {
+        let checkout = self.checkout(asked)?;
+        if checkout
+            .as_ref()
+            .is_some_and(|(offer, newer)| *newer || offer.settling)
+        {
+            return checkout.context("Missing checkout");
+        }
+        if let Some(found) = self.shared(asked)? {
+            return Ok(found);
+        }
+        if let Some(found) = checkout {
             return Ok(found);
         }
         let Some(release) = self.latest()? else {
@@ -240,13 +275,20 @@ impl Source {
 
     /// Fetch and verify the package. `meter` follows the bytes on disk.
     fn download(&self, offer: &Offer, meter: &Meter) -> Result<tempfile::TempDir> {
+        if let Some(build) = &offer.shared {
+            let dir = tempfile::Builder::new()
+                .prefix("cozycode-build")
+                .tempdir()?;
+            build.download(&dir.path().join(asset()), meter)?;
+            return Self::unpack(dir);
+        }
         let release = self.latest()?.context("The release is gone.")?;
         ensure!(
             release.tag_name == offer.tag && available(&release)?,
             "The release changed. Check for updates again."
         );
         let dir = tempfile::Builder::new()
-            .prefix("boocode-update")
+            .prefix("cozycode-update")
             .tempdir()?;
         let file = asset();
         let child = self
@@ -266,6 +308,11 @@ impl Source {
             verified.status.success(),
             "GitHub could not verify this release asset. Nothing was installed."
         );
+        Self::unpack(dir)
+    }
+
+    fn unpack(dir: tempfile::TempDir) -> Result<tempfile::TempDir> {
+        let file = asset();
         let unpack = Command::new("tar")
             .args(["-xzf", &file])
             .current_dir(dir.path())
@@ -284,6 +331,10 @@ impl Source {
     /// Run the package's installer and name the desktop it put in place.
     fn install(&self, package: &Path) -> Result<PathBuf> {
         let home = self.home.as_ref().context("Missing home folder")?;
+        ensure!(
+            checkout::replaced().is_none(),
+            "A different build is already installed. Restart CozyCode first."
+        );
         let result = Command::new(package.join("install"))
             .current_dir(package)
             .env("HOME", home)
@@ -291,9 +342,32 @@ impl Source {
             .output()?;
         ensure!(
             result.status.success(),
-            "The installer failed. The previous version is still installed."
+            "Installer stopped. {}",
+            String::from_utf8_lossy(&result.stderr)
+                .lines()
+                .last()
+                .unwrap_or("Check the installation.")
+                .chars()
+                .take(260)
+                .collect::<String>()
         );
-        Ok(home.join(".local/bin/omarchycode-desktop"))
+        Ok(installed_desktop(home))
+    }
+}
+
+/// Only the same installation may replace the running worker. A preview,
+/// release checkout or test program must never pick up a different install.
+pub(crate) fn worker_candidate() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let path = checkout::replaced()?;
+    (path == installed_desktop(&home)).then_some(path)
+}
+
+fn installed_desktop(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home.join("Applications/Tasto.app/Contents/MacOS/omarchycode-desktop")
+    } else {
+        home.join(".local/bin/omarchycode-desktop")
     }
 }
 
@@ -345,6 +419,8 @@ impl From<Release> for Offer {
             notes,
             size,
             checkout: None,
+            shared: None,
+            settling: false,
         }
     }
 }
@@ -354,7 +430,7 @@ fn restart(program: &Path, old: u32) -> Command {
     let mut cmd = Command::new("sh");
     cmd.args([
         "-c",
-        r#"n=0; while kill -0 "$1" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n+1)); done; shift; exec "$@""#,
+        r#"n=0; while kill -0 "$1" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n+1)); done; if kill -0 "$1" 2>/dev/null; then exit 1; fi; shift; exec "$@""#,
         "sh",
     ])
     .arg(old.to_string())
@@ -362,6 +438,12 @@ fn restart(program: &Path, old: u32) -> Command {
     .stdin(Stdio::null())
     .stdout(Stdio::null())
     .stderr(Stdio::null());
+    clean(&mut cmd);
+    cmd
+}
+
+fn clean(cmd: &mut Command) {
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
     for name in [
         "OMARCHYCODE_DRAFT",
         "OMARCHYCODE_THREAD",
@@ -371,8 +453,7 @@ fn restart(program: &Path, old: u32) -> Command {
     ] {
         cmd.env_remove(name);
     }
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    cmd
+    std::os::unix::process::CommandExt::process_group(cmd, 0);
 }
 
 impl State {
@@ -385,7 +466,11 @@ impl State {
     fn busy(&self) -> bool {
         matches!(
             self.stage,
-            Stage::Checking | Stage::Downloading | Stage::Installing | Stage::Building
+            Stage::Checking
+                | Stage::Downloading
+                | Stage::Installing
+                | Stage::Building
+                | Stage::Preparing
         )
     }
 
@@ -415,18 +500,22 @@ impl State {
     /// Release notes of the version offered or running.
     pub fn changes(&self) -> Option<&[String]> {
         let offer = self.offer.as_ref()?;
-        let shown = version(&offer.tag).ok()? >= version(env!("CARGO_PKG_VERSION")).ok()?;
+        let shown = offer.shared.is_some()
+            || version(&offer.tag).ok()? >= version(env!("CARGO_PKG_VERSION")).ok()?;
         (shown && !offer.notes.is_empty()).then_some(&offer.notes)
     }
 
     /// Start the installed build after this process ends.
     pub fn close(&mut self) {
         self.meter.stop.store(true, Ordering::Relaxed);
-        let turn = self.turn.take();
-        let same = || std::env::current_exe().ok().filter(|_| turn.is_some());
-        if let Some(program) = self.next.take().or_else(same) {
-            let mut next = restart(&program, std::process::id());
-            let _ = next.args(turn.map_or_else(Vec::new, Turn::words)).spawn();
+        if let Some(next) = self.next.take() {
+            next.commit();
+        } else if let Some(turn) = self.turn.take()
+            && let Some(program) = checkout::replaced().or_else(|| std::env::current_exe().ok())
+        {
+            let _ = restart(&program, std::process::id())
+                .args(turn.words())
+                .spawn();
         }
     }
 
@@ -442,6 +531,8 @@ impl State {
             ],
             size: 100,
             checkout: None,
+            shared: None,
+            settling: false,
         });
         self.meter.done.store(percent, Ordering::Relaxed);
         self.hover.pin();
@@ -482,7 +573,7 @@ impl Studio {
         self.update.asked = asked;
         let source = self.update.source.clone();
         self.update_task(Stage::Checking, Step::Check, move || {
-            Reply::Checked(source.check().map_err(|e| e.to_string()))
+            Reply::Checked(source.check(asked).map_err(|e| e.to_string()))
         });
     }
 
@@ -498,7 +589,7 @@ impl Studio {
             }
             Input::Ask => (),
             Input::Install => self.install_update(),
-            Input::Restart => self.restart_update(tx),
+            Input::Restart => self.restart_update(),
             Input::Notes => {
                 let url = self.update.offer.as_ref().map(|o| o.url.clone());
                 if let Some(url) = url.filter(|u| u.starts_with("https://github.com/"))
@@ -533,9 +624,9 @@ impl Studio {
         if self.update.busy() {
             return;
         }
-        if !self.jobs.is_empty() || self.pending.write {
+        if self.pending.write || self.pictures.busy() {
             self.panel = self.prior.take();
-            self.note = Some("Wait for active turns and edits to finish before updating.".into());
+            self.note = Some("Wait for the pending edit to finish before updating.".into());
             return;
         }
         let Some(path) = self.update.package.as_ref().map(|p| p.path().to_owned()) else {
@@ -565,11 +656,27 @@ impl Studio {
             }
             Reply::Installed(Ok(program)) => {
                 self.update.package = None;
-                self.reopen(program, tx)
+                self.update.ready = Some(program);
+                self.update.stage = Stage::Installed;
+                self.restart_update();
+                return;
             }
             // The build ran beside work in this window, so it waits for a yes.
             Reply::Built(Ok(program)) => {
                 self.update.ready = Some(program);
+                Stage::Installed
+            }
+            Reply::Prepared(result) => {
+                match result {
+                    Ok(next) if self.can_restart() => {
+                        self.finish_quit(tx);
+                        if self.pending.quit {
+                            self.update.next = Some(next);
+                        }
+                    }
+                    Ok(_) => (),
+                    Err(error) => self.note = Some(format!("Restart cancelled. {error}")),
+                }
                 Stage::Installed
             }
             Reply::Built(Err(e)) => failed(Step::Build)(e),
@@ -580,27 +687,58 @@ impl Studio {
         self.post_changes();
     }
 
-    /// Close and let the new build take over, unless work started meanwhile.
-    fn reopen(&mut self, program: PathBuf, tx: &mut Tx) -> Stage {
-        self.update.ready = Some(program.clone());
-        if !cfg!(target_os = "linux") || !program.is_file() || !self.jobs.is_empty() {
-            return Stage::Installed;
+    /// The installer can finish while the person is editing or sending.
+    fn can_restart(&mut self) -> bool {
+        if self.pending.quit {
+            return false;
         }
-        self.update.next = Some(program);
-        self.finish_quit(tx);
-        Stage::Installed
+        if self.pending.write
+            || self.pictures.busy()
+            || self.form_open()
+            || self.editing_unsaved()
+            || self.forge.unsent()
+        {
+            self.note = Some("Finish the pending edit before restarting.".into());
+            return false;
+        }
+        if self
+            .jobs
+            .iter()
+            .any(|(id, job)| !job.independent && !self.data.copies.threads.contains_key(id))
+        {
+            self.note =
+                Some("This action needs the current window. Restart when it finishes.".into());
+            return false;
+        }
+        true
     }
 
-    /// Start the build that is in place, once nothing is running here.
-    fn restart_update(&mut self, tx: &mut Tx) {
+    fn restart_update(&mut self) {
         let Some(program) = self.update.ready.clone() else {
             return;
         };
-        if !self.jobs.is_empty() || self.pending.write {
-            self.note = Some("Wait for active turns and edits to finish before restarting.".into());
+        if self.update.busy() || !self.can_restart() {
             return;
         }
-        self.update.stage = self.reopen(program, tx);
+        let (Some(session), Some(store)) = (&self.session, &self.store) else {
+            self.note = Some("Restore the workspace before restarting.".into());
+            return;
+        };
+        let slot = session.slot;
+        let home = store.directory().to_owned();
+        if let Err(error) = self.save_workspace() {
+            self.note = Some(format!("Could not save before restarting. {error}"));
+            return;
+        }
+        self.update_task(Stage::Preparing, Step::Install, move || {
+            Reply::Prepared(
+                handoff::Prepared::start(&program, slot, &home).map_err(|e| format!("{e:#}")),
+            )
+        });
+    }
+
+    pub(crate) fn cancel_restart(&mut self) {
+        self.update.next = None;
     }
 
     /// Whether another program put a new build where this one started from.
@@ -619,7 +757,7 @@ impl Studio {
         true
     }
 
-    /// Keep progress moving and look again every four hours.
+    /// Keep progress moving and schedule the next check for this channel.
     pub fn poll_update(&mut self, tx: &mut Tx) -> bool {
         let closed =
             self.update.hover.expire(tx) | (self.library_ui.interactive && self.find_new_build());
@@ -631,13 +769,25 @@ impl Studio {
             tx.wake_after(crate::controls::SPIN);
             return true;
         }
-        if !self.library_ui.interactive || !self.options.now.check_updates {
+        if !self.library_ui.interactive || self.update.stage == Stage::Installed {
             return closed;
         }
+        // Watching for a local replacement never contacts a server.
+        tx.wake_after(LOOK);
+        if !self.options.now.check_updates || self.update.stage == Stage::Downloaded {
+            return closed;
+        }
+        let interval = if self.update.offer.as_ref().is_some_and(|o| o.settling) {
+            Duration::from_secs(60)
+        } else if shared::SIGNER.is_some() {
+            Duration::from_secs(300)
+        } else {
+            EVERY
+        };
         let wait = self
             .update
             .checked
-            .map_or(Duration::ZERO, |at| EVERY.saturating_sub(at.elapsed()));
+            .map_or(Duration::ZERO, |at| interval.saturating_sub(at.elapsed()));
         if !wait.is_zero() {
             tx.wake_after(wait.min(LOOK));
             return closed;

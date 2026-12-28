@@ -1,4 +1,4 @@
-//! `boocode sudo doctor`: the security posture, reported honestly.
+//! `cozycode sudo doctor`: the security posture, reported honestly.
 //!
 //! Every line is a fact read from the machine just now, not a promise from the
 //! last time something was set up, and the closing text says what none of it
@@ -34,11 +34,11 @@ What it does not protect against
     the answer if that is your threat model.
   - Anyone who can edit your Claude Code settings, who can switch the hooks off.
 
-If the password is ever exposed: run `boocode sudo revoke`, change the password,
-then `boocode sudo setup` again. Revoking alone does not un-expose it.
+If the password is ever exposed: run `cozycode sudo revoke`, change the password,
+then `cozycode sudo setup` again. Revoking alone does not un-expose it.
 ";
 
-/// The programs BooCode leans on besides Omarchy's own, the package that has
+/// The programs CozyCode leans on besides Omarchy's own, the package that has
 /// each, and what for.
 const TOOLS: [(&str, &str, &str); 4] = [
     (
@@ -51,7 +51,7 @@ const TOOLS: [(&str, &str, &str); 4] = [
     ("findmnt", "util-linux", "root_file checks fstab with it"),
 ];
 
-/// The programs BooCode leans on on macOS, by the path it runs them by, and
+/// The programs CozyCode leans on on macOS, by the path it runs them by, and
 /// what for. All of them ship with macOS.
 const MAC_TOOLS: [(&str, &str); 4] = [
     ("/usr/sbin/visudo", "root_file checks sudoers files with it"),
@@ -92,7 +92,7 @@ pub enum Error {
 /// Fails when the key for the fingerprint cannot be had, or the fingerprint
 /// cannot be worked out.
 pub fn run(gaps: &[String], out: &mut impl Say) -> Result<(), Error> {
-    out.line("boocode sudo doctor");
+    out.line("cozycode sudo doctor");
     out.line("==============\n");
 
     keystores(out);
@@ -177,7 +177,7 @@ fn credential(out: &mut impl Say) -> Result<(), Error> {
                 out.line("  WARNING: the stored credential changed since setup");
             }
         }
-        Ok(None) => out.line("  WARNING: no credential in the keystore. Run: boocode sudo setup"),
+        Ok(None) => out.line("  WARNING: no credential in the keystore. Run: cozycode sudo setup"),
         Err(e) => out.line(format!("  WARNING: cannot read the keystore: {e}")),
     }
     Ok(())
@@ -188,7 +188,7 @@ fn omarchy_section(out: &mut impl Say) {
     out.line("\nOmarchy:");
     let (Some(root), version) = (omarchy::root(), omarchy::version()) else {
         out.line(
-            "  [ ] not found. BooCode is built for Omarchy; sudo_run and run_with_password \
+            "  [ ] not found. CozyCode is built for Omarchy; sudo_run and run_with_password \
              still work, the Omarchy tools will not.",
         );
         return;
@@ -251,7 +251,7 @@ fn codex_section(env: &Environment, home: &std::path::Path, out: &mut impl Say) 
     out.line("\nCodex and other agents:");
     let config = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap_or_default();
     out.line(format!(
-        "  [{}] MCP server in {} runs {} mcp",
+        "  [{}] MCP server in {} runs {} sudo mcp",
         tick(codex_runs(&config, &env.bin)),
         home.join(".codex/config.toml").display(),
         env.bin
@@ -265,7 +265,10 @@ fn codex_section(env: &Environment, home: &std::path::Path, out: &mut impl Say) 
         hooks_file.display(),
         settings::HOOK_EVENTS.len(),
     ));
-    for dir in [".codex/skills/elevate", ".agents/skills/elevate"] {
+    for dir in [
+        ".codex/skills/cozycode-sudo",
+        ".agents/skills/cozycode-sudo",
+    ] {
         let skill = home.join(dir);
         out.line(format!(
             "  [{}] skill installed at {}",
@@ -275,13 +278,18 @@ fn codex_section(env: &Environment, home: &std::path::Path, out: &mut impl Say) 
     }
 }
 
-/// Whether a Codex `config.toml` has an `[mcp_servers.elevate]` table whose
-/// command is `bin` and whose arguments are `["mcp"]`. Read as lines: the
+/// Whether a Codex `config.toml` has an `[mcp_servers.cozycode-sudo]` table whose
+/// command is `bin` and whose arguments are `["sudo", "mcp"]`. Read as lines: the
 /// table's own lines, up to the next table.
 #[must_use]
 pub fn codex_runs(config: &str, bin: &str) -> bool {
     let mut lines = config.lines().map(str::trim);
-    if !lines.any(|line| line == "[mcp_servers.elevate]") {
+    if !lines.any(|line| {
+        matches!(
+            line,
+            "[mcp_servers.cozycode-sudo]" | "[mcp_servers.elevate]"
+        )
+    }) {
         return false;
     }
     let own: Vec<&str> = lines.take_while(|line| !line.starts_with('[')).collect();
@@ -292,14 +300,14 @@ pub fn codex_runs(config: &str, bin: &str) -> bool {
     });
     let args = own.iter().any(|line| {
         line.split_once('=').is_some_and(|(key, value)| {
-            key.trim() == "args" && value.replace(' ', "") == "[\"mcp\"]"
+            key.trim() == "args" && value.replace(' ', "") == "[\"sudo\",\"mcp\"]"
         })
     });
     command && args
 }
 
-/// Whether a program BooCode leans on is there. The one the credential is
-/// handed to is looked for where BooCode itself looks for it: among the
+/// Whether a program CozyCode leans on is there. The one the credential is
+/// handed to is looked for where CozyCode itself looks for it: among the
 /// system's own, and not along `PATH`.
 fn found(tool: &str) -> bool {
     if tool == "secret-tool" {
@@ -348,7 +356,7 @@ fn claude_section(env: &Environment, out: &mut impl Say) {
         tick(env.skill_dir.join("SKILL.md").exists()),
         env.skill_dir.display()
     ));
-    out.line("  MCP server: check with `claude mcp list` (look for `elevate`)");
+    out.line("  MCP server: check with `claude mcp list` (look for `cozycode-sudo`)");
 }
 
 #[cfg(test)]
@@ -360,10 +368,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("elevate-doctor-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Environment {
-            bin: "/opt/tools/elevate".into(),
+            bin: "/opt/tools/cozycode".into(),
             claude: None,
             settings: dir.join(".claude/settings.json"),
-            skill_dir: dir.join(".claude/skills/elevate"),
+            skill_dir: dir.join(".claude/skills/cozycode-sudo"),
         }
     }
 
@@ -378,7 +386,7 @@ mod tests {
                 "\nClaude Code integration:\n  [ ] redaction hooks in {} (0/5 events; missing: \
                  UserPromptSubmit, PreToolUse, PostToolUse, SessionStart, SessionEnd)\n  \
                  [ ] skill installed at {}\n  \
-                 MCP server: check with `claude mcp list` (look for `elevate`)\n",
+                 MCP server: check with `claude mcp list` (look for `cozycode-sudo`)\n",
                 env.settings.display(),
                 env.skill_dir.display()
             )
@@ -432,15 +440,16 @@ mod tests {
     }
 
     #[test]
-    fn a_codex_config_runs_elevate_only_with_its_own_table_saying_so() {
-        let bin = "/Users/me/.local/bin/elevate";
-        let good = "[mcp_servers.other]\ncommand = \"x\"\n\n[mcp_servers.elevate]\n\
-                    command = \"/Users/me/.local/bin/elevate\"\nargs = [\"mcp\"]\n\n\
+    fn a_codex_config_runs_sudo_only_with_its_own_table_saying_so() {
+        let bin = "/Users/me/.local/bin/cozycode";
+        let good = "[mcp_servers.other]\ncommand = \"x\"\n\n[mcp_servers.cozycode-sudo]\n\
+                    command = \"/Users/me/.local/bin/cozycode\"\nargs = [\"sudo\",\"mcp\"]\n\n\
                     [mcp_servers.next]\nargs = []\n";
         assert!(codex_runs(good, bin));
         assert!(!codex_runs(good, "/opt/elevate"));
-        let elsewhere = "[mcp_servers.elevate]\ncommand = \"/Users/me/.local/bin/elevate\"\n\
-                         [mcp_servers.next]\nargs = [\"mcp\"]\n";
+        let elsewhere =
+            "[mcp_servers.cozycode-sudo]\ncommand = \"/Users/me/.local/bin/cozycode\"\n\
+                         [mcp_servers.next]\nargs = [\"sudo\",\"mcp\"]\n";
         assert!(!codex_runs(elsewhere, bin));
         assert!(!codex_runs("", bin));
     }
@@ -464,13 +473,13 @@ mod tests {
             said.as_str()
         );
 
-        std::fs::create_dir_all(home.join(".codex/skills/elevate")).unwrap();
-        std::fs::create_dir_all(home.join(".agents/skills/elevate")).unwrap();
-        std::fs::write(home.join(".codex/skills/elevate/SKILL.md"), "x").unwrap();
-        std::fs::write(home.join(".agents/skills/elevate/SKILL.md"), "x").unwrap();
+        std::fs::create_dir_all(home.join(".codex/skills/cozycode-sudo")).unwrap();
+        std::fs::create_dir_all(home.join(".agents/skills/cozycode-sudo")).unwrap();
+        std::fs::write(home.join(".codex/skills/cozycode-sudo/SKILL.md"), "x").unwrap();
+        std::fs::write(home.join(".agents/skills/cozycode-sudo/SKILL.md"), "x").unwrap();
         std::fs::write(
             home.join(".codex/config.toml"),
-            "[mcp_servers.elevate]\ncommand = \"/opt/tools/elevate\"\nargs = [\"mcp\"]\n",
+            "[mcp_servers.cozycode-sudo]\ncommand = \"/opt/tools/cozycode\"\nargs = [\"sudo\",\"mcp\"]\n",
         )
         .unwrap();
         let mut hooks = json!({});

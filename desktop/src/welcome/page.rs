@@ -2,7 +2,7 @@
 use super::{Input, act, rows::counted};
 use crate::{
     Action, Studio,
-    controls::{BODY, LABEL, brand, button, primary, scroll},
+    controls::{BODY, LABEL, button, cup, primary, scroll},
     fallback::chain::{segment, segments},
     settings::rows::outline,
     storage::size,
@@ -51,7 +51,7 @@ impl Studio {
             .key("welcome-title")
             .center_y()
             .gap(14.)
-            .child(brand(48., None))
+            .child(cup(48.))
             .child(
                 text(title)
                     .font(TextStyle::new(26., 620.))
@@ -61,12 +61,12 @@ impl Studio {
 
     fn welcome_start(&self, card: El) -> El {
         let ui = &self.welcome;
-        let card = card.child(self.welcome_title("Welcome to BooCode"));
+        let card = card.child(self.welcome_title("Welcome to CozyCode"));
         let Some(found) = &ui.found else {
             return card;
         };
         if !ui.moving() {
-            let open = wide("welcome-open", "Open BooCode", self, act(Input::Open));
+            let open = wide("welcome-open", "Open CozyCode", self, act(Input::Open));
             return card.child(self.accounts_view(col().gap(8.))).child(open);
         }
         let busy = ui.step.is_some();
@@ -84,7 +84,7 @@ impl Studio {
 
     fn start_words(&self) -> &'static str {
         match self.welcome.step {
-            None => "Set up BooCode",
+            None => "Set up CozyCode",
             Some(Step::Accounts | Step::Tools) => "Setting up…",
             Some(Step::Close) => "Closing T3 Code…",
             Some(Step::Threads | Step::Chats) => "Bringing threads…",
@@ -147,7 +147,12 @@ impl Studio {
         }
         card.child(self.phone_card())
             .children(self.welcome_error())
-            .child(wide("welcome-open", "Open BooCode", self, act(Input::Open)))
+            .child(wide(
+                "welcome-open",
+                "Open CozyCode",
+                self,
+                act(Input::Open),
+            ))
     }
 
     /// The copy is here. T3 Code cannot be emptied while it is open.

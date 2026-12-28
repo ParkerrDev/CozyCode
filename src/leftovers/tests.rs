@@ -172,3 +172,36 @@ fn what_is_yours_or_in_use_is_never_called_safe() -> anyhow::Result<()> {
     assert_eq!(safe, [cache.join("debug")]);
     Ok(())
 }
+
+#[test]
+fn t3_projects_and_worktrees_are_protected_without_importing_them() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = dir.path().canonicalize()?;
+    let root = home.join(".t3/projects/site");
+    let tree = home.join(".t3/worktrees/site/test");
+    let data = home.join(".t3/userdata");
+    fs::create_dir_all(&data)?;
+    let db = rusqlite::Connection::open(data.join("statev2.sqlite"))?;
+    assert!(super::t3::Folders::at(&home).holds(&tree));
+    db.execute_batch(
+        "CREATE TABLE projection_projects(project_id,workspace_root,deleted_at);
+         CREATE TABLE orchestration_v2_projection_threads(project_id,thread_id,payload_json,deleted_at);
+         CREATE TABLE orchestration_v2_projection_runs(thread_id,status)",
+    )?;
+    db.execute(
+        "INSERT INTO projection_projects VALUES(1,?,NULL)",
+        [root.to_string_lossy()],
+    )?;
+    db.execute(
+        "INSERT INTO orchestration_v2_projection_threads VALUES(1,2,json_object('worktreePath',?),NULL)",
+        [tree.to_string_lossy()],
+    )?;
+    let idle = super::t3::Folders::at(&home);
+    let build = tree.join("target/debug");
+    assert!(idle.holds(&root) && idle.holds(&tree) && !idle.holds(&build));
+    db.execute_batch("INSERT INTO orchestration_v2_projection_runs VALUES(2,'running')")?;
+    let busy = super::t3::Folders::at(&home);
+    assert!(busy.holds(&build) && !busy.holds(&root.join("target")));
+    assert!(!busy.holds(&home.join(".t3/projects/site2")));
+    Ok(())
+}

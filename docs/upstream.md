@@ -1,16 +1,16 @@
 # Upstream reviews
 
-This is maintenance tooling for the people who develop BooCode. The app
+This is maintenance tooling for the people who develop CozyCode. The app
 has no screen for it and an install does not set it up.
 
-Run `boocode upstream list` on the review host. Each entry has the
+Run `cozycode upstream list` on the review host. Each entry has the
 repository, full SHA, model, recommendation, reasoning, risks,
 implementation plan and tests.
 
-`boocode upstream approve ID SHA` is one decision for that upstream
+`cozycode upstream approve ID SHA` is one decision for that upstream
 commit. It authorizes a coding agent to write a port, run checks and
 publish the checked commit directly to `ParkerrDev/pBrainCode` on
-`master`. No second confirmation follows. `boocode upstream decline ID SHA`
+`master`. No second confirmation follows. `cozycode upstream decline ID SHA`
 closes the review without starting a job. Reading the list decides nothing.
 A recommendation alone cannot authorize changes.
 
@@ -46,16 +46,16 @@ and proof kernel used by this repository's local CI.
 bin/install
 bin/upstream-service
 systemctl --user enable --now pbraincode-upstream.service
-p3code upstream list
+cozycode upstream list
 journalctl --user -u pbraincode-upstream.service -n 20
 ```
 
-Use `p3code upstream list BEFORE_ID` for older items. To queue a specific
-commit from either repository, run `p3code upstream include REPO SHA`
+Use `cozycode upstream list BEFORE_ID` for older items. To queue a specific
+commit from either repository, run `cozycode upstream include REPO SHA`
 with its full hash. This leaves the live checkpoint and prior decisions
 intact. The foreground
-alternatives are `p3code upstream watch` and a single read and review
-pass with `p3code upstream check`. To pause automation, first let any
+alternatives are `cozycode upstream watch` and a single read and review
+pass with `cozycode upstream check`. To pause automation, first let any
 active job finish, then run
 `systemctl --user disable --now pbraincode-upstream.service`.
 
@@ -68,7 +68,7 @@ systemd overrides. Both old service names remain valid.
 
 An active review, port, GitHub Actions poll or pull request poll can defer
 its service's refresh. Run `~/.local/share/omarchycode/refresh-watchers`
-or `p3code refresh-watchers` when it finishes. The helper only calls that
+or `cozycode refresh-watchers` when it finishes. The helper only calls that
 command, which is [Rust](../src/services.rs). It rechecks the running process while holding
 both locks for that service. It releases them when that process exits so
 the new one can poll immediately. It never accepts a review.
@@ -129,7 +129,7 @@ the inference.
 The review host recommended adapting all four commits. These are the
 local findings. All four decisions were still open when checked.
 
-| Review | Recommendation for P3 Code |
+| Review | Recommendation for CozyCode |
 | --- | --- |
 | [353. Grok tool inputs](https://github.com/pingdotgg/t3code/commit/7a42ea8c947dc588d1511017b228758c2463ab39) | Skip as a fix for interrupted turns. The patch recovers arguments for an HTML preview. P3 tracks the outer call ID, status and final answer. Test rendering separately if we add that preview. |
 | [350. Configurable swipes](https://github.com/pingdotgg/t3code/commit/12de944f251877f793000a0d6962b4332d08e8f1) | Defer until we test sideways gestures on the phone. Keep scrolling and expanding a family independent of stopping a child. A swipe alone should never cancel work. |
@@ -143,7 +143,7 @@ gateway, CLI and terminal, including a restart with a waiting follow-up.
 Run it from the checkout on each computer.
 
 ```sh
-python3 -B tests/grok_tool_inputs.py ~/.local/bin/p3code
+python3 -B tests/grok_tool_inputs.py ~/.local/bin/cozycode
 ```
 
 All three variants [passed on both computers](grok-turn-checks.json).
@@ -153,7 +153,7 @@ the cause of the original interruption.
 ## After approval
 
 The worker clones the fork's published master into a separate directory
-under `ports/ID/source` in the P3 Code state directory. It supplies the
+under `ports/ID/source` in the CozyCode state directory. It supplies the
 review and commit sample to a workspace-scoped coding agent. The agent may
 use your configured account allowance. Uncommitted work in your ordinary
 checkout stays untouched. The worker checks paths, stages changes, runs

@@ -11,7 +11,7 @@ pub mod gh;
 mod item;
 pub mod profile;
 mod rank;
-mod repos;
+pub(crate) mod repos;
 mod view;
 pub use act::{Act, Done, Draft};
 pub use board::{Board, Order, Part, Scope, Source, Standing, Verdicts, address};

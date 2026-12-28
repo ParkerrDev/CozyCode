@@ -1,5 +1,8 @@
 //! T3 Code's usage limits page: one pooled card per quota window, one bar per
 //! `ChatGPT` account, an account card with reset credits and T3's confirmation.
+mod claude;
+mod computers;
+pub(crate) use computers::Answer;
 pub mod groups;
 mod popup;
 mod resets;
@@ -19,15 +22,23 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub struct State {
     /// The usage popup over the sidebar's Usage button.
     pub open: bool,
+    peers: std::collections::BTreeMap<String, computers::Reading>,
     focus: Option<(String, String)>,
     review: Option<Review>,
+    request: u64,
     busy: Option<String>,
     status: Option<(String, String)>,
     /// Accounts just turned on or off, until the store says so too.
     pub switching: std::collections::BTreeMap<String, bool>,
 }
 
+#[derive(Default)]
 struct Review {
+    provider: String,
+    account: String,
+    available: u64,
+    expires: Option<String>,
+    claude: Option<claude::Session>,
     name: String,
     token: Option<String>,
 }
@@ -45,12 +56,12 @@ pub enum Input {
     Page,
     Accounts,
     Providers,
-    /// Claude Code's own reset menu, in a terminal.
-    Claude(String),
+    Select(omarchycode::ResetKey),
 }
 
 pub enum Reply {
-    Review(String, Result<Value, String>),
+    Review(u64, String, Result<Value, String>),
+    Menu(u64, Result<Box<omarchycode::ClaudeMenu>, String>),
     Redeemed(String, Result<Value, String>),
 }
 
@@ -109,6 +120,10 @@ impl State {
         self.review = Some(Review {
             name: name.into(),
             token: Some("sample".into()),
+            account: "team@example.org".into(),
+            provider: "Codex".into(),
+            available: 2,
+            ..Review::default()
         });
     }
 }
@@ -162,8 +177,8 @@ impl Studio {
             }
             Input::Use(name) => self.review_reset(name),
             Input::Confirm => self.redeem_reset(),
-            Input::Cancel => state.review = None,
-            Input::Claude(name) => self.claude_resets(&name),
+            Input::Cancel => self.close_reset(),
+            Input::Select(key) => self.claude_select(key),
             Input::SignIn(name) => self.account_input(crate::accounts::Input::SignIn(name), tx),
             popup => self.usage_popup_input(&popup, tx),
         }
@@ -172,34 +187,66 @@ impl Studio {
     fn review_reset(&mut self, name: String) {
         let Some(worker) = &self.worker else { return };
         let state = &mut self.accounts.limits;
-        if state.busy.is_some() {
+        if state.busy.is_some() || state.review.is_some() {
             return;
         }
+        let claude = self
+            .data
+            .profiles
+            .iter()
+            .any(|p| p.name == name && p.command == "claude");
         state.focus = None;
         state.status = None;
+        state.request = state.request.saturating_add(1);
+        let request = state.request;
         state.review = Some(Review {
             name: name.clone(),
-            token: None,
+            ..Review::default()
         });
         let job = worker.task(move |store| {
-            let reply = store.reset_credit(&name, None).map_err(|e| e.to_string());
-            Event::Reset(Reply::Review(name, reply))
+            let reply = if claude {
+                store.review_claude_reset(&name)
+            } else {
+                store.reset_credit(&name, None)
+            };
+            Event::Reset(Reply::Review(
+                request,
+                name,
+                reply.map_err(|e| e.to_string()),
+            ))
         });
-        if job.is_err() {
+        if let Err(error) = job {
             self.accounts.limits.review = None;
+            self.note = Some(error.to_string());
         }
     }
 
     fn redeem_reset(&mut self) {
         let Some(worker) = &self.worker else { return };
         let state = &mut self.accounts.limits;
-        let Some(Review {
-            name,
-            token: Some(token),
-        }) = state.review.take()
-        else {
+        let Some(review) = state.review.as_mut() else {
             return;
         };
+        let Some(token) = review.token.take() else {
+            return;
+        };
+        let name = review.name.clone();
+        if review.claude.is_some() {
+            let request = state.request;
+            let job = worker.task(move |store| {
+                let menu = store
+                    .start_claude_reset(&name, &token)
+                    .map(Box::new)
+                    .map_err(|e| e.to_string());
+                Event::Reset(Reply::Menu(request, menu))
+            });
+            if let Err(error) = job {
+                state.review = None;
+                self.note = Some(error.to_string());
+            }
+            return;
+        }
+        state.review = None;
         state.busy = Some(name.clone());
         let job = worker.task(move |store| {
             let reply = store
@@ -212,7 +259,8 @@ impl Studio {
             }
             Event::Reset(Reply::Redeemed(name, reply))
         });
-        if job.is_err() {
+        if let Err(error) = job {
+            self.note = Some(error.to_string());
             self.accounts.limits.busy = None;
         }
     }
@@ -220,16 +268,35 @@ impl Studio {
     pub fn reset_reply(&mut self, reply: Reply) {
         let state = &mut self.accounts.limits;
         match reply {
-            Reply::Review(name, Ok(value))
-                if value.get("outcome").and_then(Value::as_str) == Some("review") =>
-            {
-                if let Some(review) = state.review.as_mut().filter(|r| r.name == name) {
-                    review.token = value.get("review").and_then(Value::as_str).map(Into::into);
+            Reply::Review(request, name, result) => {
+                let Some(review) = state
+                    .review
+                    .as_mut()
+                    .filter(|r| r.name == name && request == state.request)
+                else {
+                    return;
+                };
+                if let Ok(value) = &result
+                    && value.get("outcome").and_then(Value::as_str) == Some("review")
+                    && review.populate(value)
+                {
+                    return;
                 }
-            }
-            Reply::Review(name, result) => {
                 state.review = None;
                 state.status = Some((name, outcome(&result)));
+            }
+            Reply::Menu(request, result) => {
+                let Some(review) = state.review.as_mut().filter(|_| request == state.request)
+                else {
+                    return;
+                };
+                match result {
+                    Ok(menu) => review.claude = Some(claude::Session::Menu(menu, String::new())),
+                    Err(error) => {
+                        state.status = Some((review.name.clone(), error));
+                        state.review = None;
+                    }
+                }
             }
             Reply::Redeemed(name, result) => {
                 state.busy = None;
@@ -240,9 +307,98 @@ impl Studio {
     }
 }
 
+impl Review {
+    fn populate(&mut self, value: &Value) -> bool {
+        let field = |key| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        };
+        let (Some(token), Some(account)) = (field("review"), field("account")) else {
+            return false;
+        };
+        let count = value.get("available").and_then(Value::as_u64);
+        match field("provider") {
+            Some("Claude") => {
+                self.provider = "Claude".into();
+                self.claude = Some(claude::Session::Review(count));
+                self.expires = field("expires").map(str::to_owned);
+            }
+            Some("Codex") if count > Some(0) => {
+                self.provider = "Codex".into();
+                self.expires = value
+                    .get("expires")
+                    .and_then(Value::as_i64)
+                    .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok())
+                    .and_then(|at| at.format(&Rfc3339).ok());
+            }
+            _ => return false,
+        }
+        self.available = count.unwrap_or_default();
+        self.account = account.into();
+        self.token = Some(token.into());
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_reviews_ignore_replies_from_cancelled_requests() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = crate::check::open(&dir, (900., 640.))?;
+        rt.update(|s, tx| {
+            let state = &mut s.accounts.limits;
+            state.open = true;
+            state.request = 2;
+            state.review = Some(Review {
+                name: "Work".into(),
+                ..Review::default()
+            });
+            let answer = serde_json::json!({
+                "outcome":"review","provider":"Claude","account":"me@example.org",
+                "review":"fixture","available":2,"expires":"2099-01-01T00:00:00Z"
+            });
+            s.reset_reply(Reply::Review(1, "Work".into(), Ok(answer.clone())));
+            assert!(
+                s.accounts
+                    .limits
+                    .review
+                    .as_ref()
+                    .is_some_and(|r| r.token.is_none())
+            );
+            s.reset_reply(Reply::Review(2, "Work".into(), Ok(answer)));
+            s.reset_reply(Reply::Review(1, "Work".into(), Err("Old reply".into())));
+            assert!(s.accounts.limits.review.as_ref().is_some_and(|r| {
+                r.account == "me@example.org" && r.available == 2 && r.claude.is_some()
+            }));
+            tx.settle();
+        });
+        rt.frame(0.);
+        assert!(rt.find("limits-use-credit").is_some());
+        crate::check::click(&mut rt, "limits-cancel")?;
+        assert!(rt.find("usage-popup").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn codex_review_shows_the_live_account_and_unix_expiry() {
+        let mut review = Review::default();
+        let mut offer = serde_json::json!({
+            "provider":"Codex","account":"work@example.org","available":1,"expires":1_800_000_000
+        });
+        assert!(!review.populate(&offer));
+        assert!(review.token.is_none());
+        if let Some(map) = offer.as_object_mut() {
+            map.insert("review".into(), "offer".into());
+        }
+        assert!(review.populate(&offer));
+        assert_eq!(review.account, "work@example.org");
+        assert_eq!(review.expires.as_deref(), Some("2027-01-15T08:00:00Z"));
+    }
 
     fn account(name: &str, used: f64, credits: u64) -> UsageAccount {
         UsageAccount {

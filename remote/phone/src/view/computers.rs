@@ -6,6 +6,25 @@ use super::{
 use crate::{Invite, State, aside::Sheet, fleet::Place, net::Gateway};
 use rune::{Align, Color, El, col, el, row};
 
+pub(super) fn invite_words(s: &State) -> String {
+    let Some(Invite::Home(home)) = &s.invitation else {
+        return String::new();
+    };
+    if s.error.is_empty() {
+        format!("This phone will open threads on {}.", home.name)
+    } else {
+        s.error.clone()
+    }
+}
+
+pub(super) fn connect_label(s: &State) -> &'static str {
+    if s.error.is_empty() {
+        "Connect"
+    } else {
+        "Try again"
+    }
+}
+
 pub fn computer_name(s: &State, slot: u16) -> &str {
     known_name(s, slot).unwrap_or("Computer")
 }
@@ -182,22 +201,12 @@ impl Style<'_> {
 
     /// A code that came from outside the app.
     pub(super) fn invite(&self, s: &State) -> El {
-        let name = match &s.invitation {
-            Some(Invite::Home(home)) => home.name.as_str(),
-            _ => "",
-        };
         col()
             .w_full()
             .gap(14.)
-            .child(
-                self.note(format!("This phone will open threads on {name}."))
-                    .align(Align::Center),
-            )
-            .child(self.wide("pair", "Connect", true, |s, _| s.connect()))
-            .child(self.wide("cancel-pair", "Cancel", false, |s, _| {
-                s.invitation = None;
-                s.aside.sheet = None;
-            }))
+            .child(self.note(invite_words(s)).align(Align::Center))
+            .child(self.wide("pair", connect_label(s), true, |s, _| s.connect()))
+            .child(self.wide("cancel-pair", "Cancel", false, State::cancel_invite))
     }
 
     /// A computer is being added, or stands in the list now.

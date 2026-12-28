@@ -43,7 +43,7 @@ impl From<crate::Error> for Trouble {
 
 impl From<serde_json::Error> for Trouble {
     fn from(_: serde_json::Error) -> Self {
-        Self::Other("GitHub sent an answer BooCode cannot read.".into())
+        Self::Other("GitHub sent an answer CozyCode cannot read.".into())
     }
 }
 

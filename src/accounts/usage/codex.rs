@@ -108,7 +108,9 @@ fn account(profile: &Profile, enabled: bool) -> UsageAccount {
     let Some(path) = usage_file(profile) else {
         return view;
     };
-    let raw = if profile.home.is_some() {
+    // A named account in a shared collector must never inherit the active
+    // login's summary just because it also has its own CLI home.
+    let raw = if profile.home.is_some() && profile.usage_account.is_none() {
         report(&path)
     } else {
         selected(&path, profile)
@@ -123,9 +125,13 @@ fn account(profile: &Profile, enabled: bool) -> UsageAccount {
                 .filter(|w| !reading.expired(w.resets_at.as_deref()))
                 .collect();
             let credits = data.get("resetCredits");
-            if let Some(credits) = credits {
+            if let Some(credits) = credits.filter(|_| signed_in) {
                 view.credits = credits.get("available").and_then(Value::as_u64);
                 view.credit_expires = field(credits, "nextExpiresAt").map(str::to_owned);
+                if reading.expired(view.credit_expires.as_deref()) {
+                    view.credits = None;
+                    view.credit_expires = None;
+                }
             }
             if signed_in {
                 view.status = "Current".into();

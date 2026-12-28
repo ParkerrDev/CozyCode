@@ -20,7 +20,7 @@ impl Home {
         ensure!(raw.len() <= 2048, "This code is too long");
         let fields: Vec<&str> = raw
             .strip_prefix(PREFIX)
-            .context("This is not a BooCode code")?
+            .context("Expected a CozyCode pairing code")?
             .split('~')
             .take(8)
             .collect();

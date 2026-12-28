@@ -83,7 +83,7 @@
     center_y(cur);
     gap(cur, 13);
     plain_brand(48);
-    text(9, put(ar, ap, "Welcome to P3 Code"));
+    text(9, put(ar, ap, "Welcome to CozyCode"));
     text(3, put(ar, ap, "Bring your projects over or connect an agent."));
     nwrap[made] = 1;
     up();

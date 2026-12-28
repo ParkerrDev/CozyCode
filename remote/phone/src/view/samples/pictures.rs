@@ -1,5 +1,5 @@
 //! Pictures of every page, light and dark, for a person to look at:
-//! `BOOCODE_PHONE_SAMPLES=DIR cargo test -p omarchycode-phone samples`.
+//! `COZYCODE_PHONE_SAMPLES=DIR cargo test -p omarchycode-phone samples`.
 use super::{SCENES, Scene, workspace};
 use crate::{Page, State, aside::Look, view};
 use anyhow::{Result, ensure};
@@ -38,7 +38,7 @@ fn draw(dir: &Path, scene: &Scene, look: Look, gpu: &Gpu) -> Result<()> {
 #[test]
 fn every_page_draws_in_light_and_dark() -> Result<()> {
     let _fonts = rune::text::with_fonts(FONT, ("Inter", "Liberation Mono"));
-    let Some(dir) = std::env::var_os("BOOCODE_PHONE_SAMPLES") else {
+    let Some(dir) = std::env::var_os("COZYCODE_PHONE_SAMPLES") else {
         // Without a folder every page is still laid out.
         for (name, set) in SCENES {
             let mut state = State::initial();

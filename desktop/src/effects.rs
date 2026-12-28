@@ -36,7 +36,7 @@ fn notifier(title: &str, body: &str) -> Command {
         return cmd;
     }
     let mut cmd = Command::new("notify-send");
-    cmd.args(["-a", "BooCode", "-i", "omarchycode", "--", title, body]);
+    cmd.args(["-a", "CozyCode", "-i", "omarchycode", "--", title, body]);
     cmd
 }
 
@@ -50,7 +50,7 @@ fn holder() -> Command {
         cmd = Command::new("systemd-inhibit");
         cmd.args([
             "--what=idle:sleep",
-            "--who=BooCode",
+            "--who=CozyCode",
             "--why=An agent is working",
             "--mode=block",
             "cat",

@@ -1,4 +1,4 @@
-//! BooCode in a terminal. It uses the same store as the desktop app, so a
+//! CozyCode in a terminal. It uses the same store as the desktop app, so a
 //! conversation can move between the two.
 //!
 //! `app` holds the state and does the work, `draw` is the canvas, and every

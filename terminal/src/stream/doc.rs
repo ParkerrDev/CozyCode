@@ -226,6 +226,39 @@ impl Doc {
         Piece::source(from, self.text.len(), style)
     }
 
+    /// Puts another text with its rows below this one.
+    pub fn put(&mut self, other: Self) {
+        let (text, pieces) = (small(self.text.len()), small(self.pieces.len()));
+        let (links, rows) = (small(self.links.len()), self.rows.len());
+        self.text.push_str(&other.text);
+        self.links.extend(other.links);
+        self.wide = self.wide.max(other.wide);
+        self.pieces
+            .extend(other.pieces.into_iter().map(|mut piece| {
+                piece.from = piece.from.saturating_add(text);
+                piece.to = piece.to.saturating_add(text);
+                if piece.link > 0 {
+                    piece.link = piece.link.saturating_add(links);
+                }
+                piece
+            }));
+        self.rows.extend(other.rows.into_iter().map(|mut row| {
+            row.first = row.first.saturating_add(pieces);
+            row.from = row.from.saturating_add(text);
+            row.to = row.to.saturating_add(text);
+            row
+        }));
+        self.codes.extend(other.codes.into_iter().map(|mut code| {
+            code.row = code.row.saturating_add(rows);
+            code.from = code.from.saturating_add(large(text));
+            code.to = code.to.saturating_add(large(text));
+            code
+        }));
+        let presses = other.presses.into_iter();
+        self.presses
+            .extend(presses.map(|(row, press)| (row.saturating_add(rows), press)));
+    }
+
     /// The code of a block, without the room of the list it is in.
     pub fn code(&self, code: &Code) -> String {
         let words = part(&self.text, code.from, code.to);

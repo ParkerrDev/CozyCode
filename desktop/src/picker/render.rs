@@ -1,4 +1,4 @@
-use super::{Choice, Input, Listing};
+use super::{Choice, Input};
 use crate::{
     Action, Panel, Studio,
     controls::{CAPTION, Icon, LABEL, TITLE, button, named, scroll, small, turning},
@@ -94,7 +94,9 @@ impl Studio {
             panel
         };
         self.attach(
-            panel.child(self.picker_footer(current, narrow)),
+            panel
+                .children(self.selection_row(&self.active, true))
+                .child(self.picker_footer(current, narrow)),
             format!("pane-{}/providers", self.active.number),
             (Side::Top, Align::Start, 6.),
         )
@@ -103,9 +105,7 @@ impl Studio {
     fn picker_list(&self, models: &[Choice], cursor: usize) -> El {
         let c = self.data.colors;
         let mut items = scroll("picker-entries").gap(2.).px(8.).py(6.);
-        let choosing =
-            self.selector.listing == Listing::Accounts && self.field.text.trim().is_empty();
-        let models = if choosing { &[] } else { models };
+        let choosing = self.choosing_account();
         let older = self.legacy_count();
         let split = models.iter().position(|m| self.folded(m));
         for (i, m) in models.iter().enumerate() {
@@ -122,7 +122,10 @@ impl Studio {
         if !choosing && models.is_empty() && older == 0 {
             let label = if self.selector.loading {
                 "Looking for models…"
-            } else if self.selector.tab.is_none() && self.field.text.is_empty() {
+            } else if self.selector.tab.is_none()
+                && self.field.text.is_empty()
+                && self.selector.listing != super::Listing::All
+            {
                 "No favorites yet"
             } else {
                 "No models found"
@@ -201,10 +204,17 @@ impl Studio {
         let selected = &self.selector.tab;
         let first = button("favorites", "Favorites", c, Action::Pick(Input::Tab(None)))
             .help("Favorites")
+            .disabled(self.pick_busy())
             .child(filled_star(20., c.text));
+        let all = self.selector.listing == super::Listing::All;
+        let combined = button("all-models", "All providers", c, Action::Pick(Input::All))
+            .help("All providers")
+            .disabled(self.pick_busy())
+            .child(Icon::Models.draw(20., c.text));
         let mut rail = scroll("model-rail")
             .gap(4.)
-            .child(rail_button(first, selected.is_none(), c))
+            .child(rail_button(combined, all, c))
+            .child(rail_button(first, selected.is_none() && !all, c))
             .child(el().h(1.).fill(c.text.alpha(0.10)));
         let open = selected.as_ref().and_then(|name| self.pool_of(name));
         for pool in self.pools() {
@@ -243,14 +253,17 @@ impl Studio {
             && self.field.text.is_empty();
         let mark = self.provider_mark(&face, 20.);
         let (key, action) = if direct {
-            (format!("choose-{face}"), Action::Choose(face))
+            (
+                format!("choose-{face}"),
+                Action::Pick(Input::Tab(Some(face))),
+            )
         } else {
             let first = members.first().map_or(pool, |p| p.name.as_str());
             (format!("tab-{first}"), Action::Pick(Input::Tab(Some(face))))
         };
         button(key, label.clone(), c, action)
             .help(label)
-            .disabled(!pickable)
+            .disabled(!pickable || self.pick_busy())
             .child(mark)
     }
 
@@ -261,10 +274,8 @@ impl Studio {
         let enabled = self.members(pool).iter().any(|p| self.enabled(&p.name));
         if pickable && self.returns_to(name) {
             format!("Return to {provider}")
-        } else if pickable && self.transfers_to(name) && self.pending_handoff().is_some() {
-            format!("Hand off to {provider}")
         } else if pickable && self.transfers_to(name) {
-            format!("Hand off to {provider} on a new branch")
+            format!("Switch to {provider}")
         } else if pickable {
             provider
         } else if enabled {
@@ -309,6 +320,25 @@ impl Studio {
         if index < 9 {
             trailing = trailing.child(jump(index, c));
         }
+        if !m.options().is_empty() {
+            let label = if m.variants.is_empty() {
+                "Choose effort"
+            } else {
+                "Choose variant"
+            };
+            trailing = trailing.child(
+                small(
+                    format!("options-{}", m.row_key()),
+                    label,
+                    Icon::Chevron,
+                    c,
+                    Action::Pick(Input::Highlight(m.provider.clone(), m.id.clone())),
+                )
+                .w(22.)
+                .h(24.)
+                .disabled(self.pick_busy()),
+            );
+        }
         line.child(trailing)
     }
 
@@ -323,7 +353,7 @@ impl Studio {
             m.row_key(),
             format!("{name}, {provider}"),
             c,
-            Action::Pick(Input::Highlight(m.provider.clone(), m.id.clone())),
+            Action::Pick(Input::Select(m.provider.clone(), m.id.clone())),
         )
         .help(format!("{provider} · {}{context}", m.id))
         .min_w(0.)
@@ -332,7 +362,7 @@ impl Studio {
         .px(0.)
         .gap(8.)
         .h(32.)
-        .disabled(self.busy())
+        .disabled(self.pick_busy())
         .child(self.provider_mark(&m.provider, 16.))
         .child(
             text(name.to_owned())
@@ -472,17 +502,7 @@ impl Studio {
         let head = self.effort_header(model);
         let mut levels = scroll("levels").gap(2.).px(8.).pt(10.).pb(6.);
         if let Some(m) = model.filter(|v| !v.options().is_empty()) {
-            let default = m
-                .options()
-                .iter()
-                .position(|l| l == &m.default)
-                .map(|i| i.saturating_add(1));
-            let selected = self.effort_index(m);
-            let selected = if selected == 0 {
-                default.unwrap_or(0)
-            } else {
-                selected
-            };
+            let (selected, default) = self.effort_rows(m);
             let base = if m.variants.is_empty() {
                 "Default"
             } else {
@@ -539,6 +559,7 @@ impl Studio {
                 },
             )),
         )
+        .disabled(self.pick_busy())
         .px(7.)
         .h(32.)
         .radius(c.soft(4.))
@@ -602,13 +623,21 @@ impl Studio {
         {
             let speed = v.speed.map(|n| format!("{n:.0} t/s"));
             let time = v.all.time.map(|n| format!("{:.1} min", n / 60.));
-            let cost = v.all.cost.map(|n| format!("${n:.2}"));
-            let parts: Vec<String> = [speed, time, cost].into_iter().flatten().collect();
+            let cost = self.task_price(&m.provider, &m.id, v.all.cost);
+            let parts: Vec<String> = [cost, speed, time].into_iter().flatten().collect();
+            let account = self.account_label(&m.provider);
+            let tier = self
+                .plan_tier(&m.provider)
+                .map_or_default(|t| format!(" · {t}"));
+            let help = format!(
+                "{account}{tier}\n{}\nNet estimates use your saved fee and T3 usage.",
+                parts.join(" · ")
+            );
             card = card.child(
                 text(parts.join(" · "))
                     .font(CAPTION)
                     .color(c.muted)
-                    .help("Output tokens per second, and the time and cost of one benchmark task")
+                    .help(help)
                     .truncate(),
             );
         }
@@ -671,24 +700,19 @@ impl Studio {
         } else {
             self.picker_usage(choice)
         };
+        let staged = !self.choosing_account()
+            && (self.selector.cursor.is_some() || !self.field.text.trim().is_empty());
+        let action = if staged {
+            Action::Pick(Input::Apply)
+        } else {
+            Action::Dismiss
+        };
         bar.child(self.picker_account(choice, &caption)).child(
-            named(
-                "apply-pick",
-                if choice.is_some_and(|m| {
-                    self.transfers_to(&m.provider) && !self.returns_to(&m.provider)
-                }) {
-                    "Hand off"
-                } else {
-                    "Done"
-                },
-                Icon::Check,
-                c,
-                Action::Pick(Input::Apply),
-            )
-            .h(28.)
-            .px(8.)
-            .disabled(choice.is_none() || self.busy())
-            .fill(c.tint),
+            named("apply-pick", "Done", Icon::Check, c, action)
+                .h(28.)
+                .px(8.)
+                .disabled((staged && choice.is_none()) || self.pick_busy())
+                .fill(c.tint),
         )
     }
 

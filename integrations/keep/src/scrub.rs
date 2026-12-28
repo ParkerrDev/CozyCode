@@ -3,8 +3,8 @@
 //! and replaces each with a marker of the same length.
 
 use crate::item::Item;
-use boocode_sudo::scrub::Scrubber;
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::scrub::Scrubber;
+use cozycode_sudo::secret::Secret;
 
 /// A value shorter than this is in ordinary text by chance, and is left.
 const SHORTEST: usize = 5;

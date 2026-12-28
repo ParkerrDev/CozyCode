@@ -1,10 +1,10 @@
-//! The window's side of `BooCode`'s own MCP server: it opens what an agent
+//! The window's side of `CozyCode`'s own MCP server: it opens what an agent
 //! was asked to show, and holds the switch that lets agents in at all.
 use crate::{Action, Panel, Studio, Target, layout::SLOTS, settings::Page};
 use omarchycode::mcp::Show;
 use rune::{El, Tx};
 
-pub const ABOUT: &str = "Agents do in BooCode what you can: organize threads, add providers, \
+pub const ABOUT: &str = "Agents do in CozyCode what you can: organize threads, add providers, \
 build presets, change settings, start other agents and read this computer's state. Just ask.";
 
 /// The place a page's name stands for. `usage` and `scores` are the words a
@@ -141,7 +141,7 @@ impl Studio {
         let choice =
             |on: bool, key: &str, label| (key.to_owned(), label, on == now, Action::Control(on));
         self.ways(
-            "Agents manage BooCode",
+            "Agents manage CozyCode",
             [
                 choice(true, "control-on", "Allowed"),
                 choice(false, "control-off", "Off"),

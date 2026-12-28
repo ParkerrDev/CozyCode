@@ -9,6 +9,8 @@ use omarchycode::{
 };
 use rune::{El, TextEdit, Tx, col, row, text, text_input};
 
+#[cfg(test)]
+mod demo;
 mod stash;
 
 #[derive(Default)]
@@ -22,6 +24,7 @@ pub struct Shelf {
     editor: TextEdit,
     /// The pane whose stash menu is open.
     pub open: Option<u8>,
+    highlight: usize,
     /// The project the stash was last asked for.
     asked: i64,
 }
@@ -73,12 +76,17 @@ impl Shelf {
 }
 
 impl Studio {
+    fn stash_open(&mut self, open: Option<u8>, tx: &mut Tx) {
+        self.shelf.open = open;
+        self.shelf.highlight = 0;
+        if open.is_none() {
+            self.focus_editor(tx);
+        }
+    }
+
     pub fn draft_input(&mut self, input: Input, tx: &mut Tx) {
         let input = match input {
-            Input::Menu(open) => {
-                self.shelf.open = open;
-                return;
-            }
+            Input::Menu(open) => return self.stash_open(open, tx),
             Input::Stash(number) if self.opened_stash(number) => return,
             Input::Stash(number) => Input::Save(number),
             other => other,
@@ -104,12 +112,12 @@ impl Studio {
                 DraftOp::List { before }
             }
             Input::Insert(id) => {
-                self.insert_saved(&id, tx);
+                self.insert_saved(&id, false, tx);
                 return;
             }
             Input::Restore(id) => {
                 self.shelf.open = None;
-                if !self.insert_saved(&id, tx) {
+                if !self.insert_saved(&id, true, tx) {
                     return;
                 }
                 DraftOp::Remove { id }
@@ -141,7 +149,8 @@ impl Studio {
         if !self.pane(number).is_some_and(blank) {
             return false;
         }
-        let show = self.shelf.open.is_none() && !self.shelf.rows.is_empty();
+        let show = self.shelf.open.is_none();
+        self.shelf.highlight = 0;
         self.shelf.open = show.then_some(number);
         true
     }
@@ -271,7 +280,7 @@ impl Studio {
         if let Some((number, target, text)) = reply.saved
             && let Some(pane) = self.pane(number)
             && pane.target == target
-            && pane.draft.text == text
+            && crate::references::markdown(&pane.draft) == text
             && pane.files.is_empty()
             && pane.quotes.is_empty()
         {
@@ -283,6 +292,13 @@ impl Studio {
         }
         self.shelf.project = reply.project;
         self.shelf.rows = reply.rows;
+        self.shelf.highlight = self
+            .shelf
+            .highlight
+            .min(self.shelf.rows.len().saturating_sub(1));
+        if self.shelf.rows.is_empty() || reply.project != self.active.target.project {
+            self.shelf.open = None;
+        }
         self.shelf.before = reply.before;
         self.shelf.undo = reply.undo;
         self.shelf.editing = None;
@@ -290,25 +306,36 @@ impl Studio {
     }
 
     /// Puts a saved prompt in the active composer, and says whether it did.
-    fn insert_saved(&mut self, id: &str, tx: &mut Tx) -> bool {
+    fn insert_saved(&mut self, id: &str, append: bool, tx: &mut Tx) -> bool {
+        if append
+            && self
+                .active
+                .target
+                .thread
+                .is_some_and(|id| self.waiting_on(id).is_some())
+        {
+            self.note = Some("Answer the pending request before restoring a prompt.".into());
+            return false;
+        }
         if self.active.target.project != self.shelf.project {
             return false;
         }
         let Some(draft) = self.shelf.rows.iter().find(|v| v.id == id) else {
             return false;
         };
-        if self
-            .active
-            .draft
-            .text
-            .len()
-            .saturating_add(draft.body.len())
-            > omarchycode::MAX_PROMPT_BYTES
-        {
+        let separator = if append && !self.active.draft.text.is_empty() {
+            "\n\n"
+        } else {
+            ""
+        };
+        let body = format!("{separator}{}", draft.body);
+        if self.active.draft.text.len().saturating_add(body.len()) > omarchycode::MAX_PROMPT_BYTES {
             self.note = Some("Combined prompt exceeds 128 KiB.".into());
             return false;
         }
-        let body = draft.body.clone();
+        if append {
+            self.active.draft.set_caret(self.active.draft.text.len());
+        }
         let n = self.active.number;
         if !self.insert_threads(n, &body, tx) {
             self.active.draft.insert(&body);

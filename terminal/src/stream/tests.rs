@@ -911,6 +911,53 @@ fn no_frame_is_copied() {
 }
 
 #[test]
+fn an_opened_turn_shows_what_was_said_between_the_calls() {
+    let note = |words: &str| Step {
+        kind: StepKind::Note,
+        title: words.to_owned(),
+        output: words.to_owned(),
+        ..Step::default()
+    };
+    let call = |title: &str| Step {
+        kind: StepKind::Command,
+        title: title.to_owned(),
+        ..Step::default()
+    };
+    let steps = |open, steps| Entry::Steps { id: 2, steps, open };
+    let mut lab = Lab::new(samples::pane(), 60, 20);
+    let way = vec![
+        note("I look **first**."),
+        call("ls"),
+        call("pwd"),
+        note("Now `write` it."),
+        call("cargo test"),
+    ];
+    lab.pane.entries = vec![steps(false, way.clone())];
+    let folded = lab.text();
+    assert!(folded.contains("Ran 3 commands"), "{folded}");
+    assert!(!folded.contains("I look"), "{folded}");
+    lab.pane.entries = vec![steps(true, way)];
+    let text = lab.text();
+    let places = [
+        "Ran 3",
+        "I look first.",
+        "ls",
+        "pwd",
+        "Now write it.",
+        "cargo test",
+    ];
+    let places = places.map(|w| text.find(w));
+    assert!(places.iter().all(Option::is_some), "{text}");
+    assert!(places.is_sorted(), "{text}");
+    lab.pane.entries = vec![steps(false, vec![note("Only words")])];
+    let text = lab.text();
+    assert!(
+        text.contains("1 message") && !text.contains("Only"),
+        "{text}"
+    );
+}
+
+#[test]
 fn code_stands_in_a_box_with_its_language() {
     let long = "x".repeat(70);
     let body =

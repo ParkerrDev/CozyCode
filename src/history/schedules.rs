@@ -1,4 +1,4 @@
-//! T3 scheduled tasks, kept as paused records. P3 Code has no scheduler,
+//! T3 scheduled tasks, kept as paused records. CozyCode has no scheduler,
 //! so an imported task never runs, and webhook credentials stay in T3.
 use crate::{Result, Store, check};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -17,7 +17,7 @@ pub struct Schedule {
     pub prompt: String,
     pub schedule: Value,
     pub mode: String,
-    /// Whether T3 had the task enabled. P3 Code never runs it either way.
+    /// Whether T3 had the task enabled. CozyCode never runs it either way.
     pub enabled_in_t3: bool,
     /// T3 had a webhook trigger. Its token and secret were not imported.
     pub webhook: bool,

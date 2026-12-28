@@ -18,6 +18,7 @@ rust_half() {
   cargo test --workspace --locked --all-features --no-fail-fast
   cargo build --locked -p omarchycode-desktop
   target/debug/omarchycode-desktop --check-ui
+  target/debug/omarchycode-desktop --check-layout tests/live-ui.json
 }
 
 remote=
@@ -66,9 +67,11 @@ python3 tests/github.py "$app"
 python3 tests/created.py "$app"
 python3 tests/first_request.py "$app"
 python3 tests/password_gate.py "$app"
+python3 -B tests/connector_approvals.py "$app"
 python3 tests/watches.py "$app"
 python3 -B tests/claude_notices.py "$app"
 python3 -B tests/agent_steps.py "$app"
+python3 -B tests/live_reload.py "$app"
 python3 tests/incidents.py "$app"
 python3 tests/signing.py
 python3 tests/upstream.py "$app"
@@ -89,8 +92,10 @@ if [[ $(uname -s) == Linux ]]; then
 fi
 node omarchy/check.mjs
 node omarchy/check-accounts.mjs "$app"
+if [[ $(uname -s) == Linux ]]; then python3 -B tests/source_install.py; fi
+shellcheck -x bin/install bin/update-linux
 shellcheck openair/package openair/adapter/activity \
-  bin/{apple-stage,build-pbrain,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,mac-dmg,test,guard,offload,refresh-watchers,upstream-service} \
+  bin/{apple-stage,build-pbrain,check-mount,package-update,port-ci,activate,mac-build,mac-dmg,test,guard,offload,refresh-watchers,upstream-service} \
   tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then

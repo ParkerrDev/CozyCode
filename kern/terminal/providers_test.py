@@ -168,7 +168,7 @@ def controls(root):
         assert "Saved for future turns" in text(send(ENTER))
         send(ESC)
         panel = text(send(None))
-        assert "› "+CUSTOM in panel and "P3 Code lean" in panel
+        assert "› "+CUSTOM in panel and "CozyCode lean" in panel
         assert "OpenCode" in text(send(HOME+DOWN))
         send(ENTER)
         assert "Provider changed" in text(send(CONFIRM))

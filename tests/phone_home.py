@@ -69,10 +69,10 @@ def exercise(app, root):
         started = time.monotonic()
         code = one.code()
         ready = time.monotonic() - started
-        phone('a_scanned_code_opens', BOOCODE_PHONE_CODE=code)
+        phone('a_scanned_code_opens', COZYCODE_PHONE_CODE=code)
         other = Computer(app, root / 'other')
         try:
-            phone('two_scanned_codes', BOOCODE_PHONE_CODE=one.code(), BOOCODE_OTHER_CODE=other.code())
+            phone('two_scanned_codes', COZYCODE_PHONE_CODE=one.code(), COZYCODE_OTHER_CODE=other.code())
             met = one.computers() + other.computers()
             assert len(met) == 1 and met[0]['auto'], 'the phone did not introduce the computers'
         finally:

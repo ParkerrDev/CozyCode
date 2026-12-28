@@ -13,7 +13,7 @@ pub(crate) use read::alive;
 mod tests;
 
 /// The variable that ties a process to a thread of one workspace.
-pub(crate) const TAG: &str = "BOOCODE_SCRATCH";
+pub(crate) const TAG: &str = "COZYCODE_SCRATCH";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Command {

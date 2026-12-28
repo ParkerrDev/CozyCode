@@ -125,7 +125,7 @@ impl Brain {
             ("export", [name, n, scope]) => {
                 Self::Export((*name).into(), revision(n)?, (*scope).into())
             }
-            _ => return Err(invalid("Invalid pbrain command. Run boocode help")),
+            _ => return Err(invalid("Invalid pbrain command. Run cozycode help")),
         };
         Ok(action)
     }

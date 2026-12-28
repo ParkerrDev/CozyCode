@@ -2,7 +2,7 @@
 //! has no place for one: whoever holds it can make every code to come.
 
 use crate::wipe::{to_text, Parsed};
-use boocode_sudo::util::run_capture;
+use cozycode_sudo::util::run_capture;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
@@ -29,7 +29,7 @@ impl Codes {
         } else if cfg!(test) {
             Self::Missing
         } else {
-            boocode_sudo::util::which("twofa").map_or(Self::Missing, Self::To)
+            cozycode_sudo::util::which("twofa").map_or(Self::Missing, Self::To)
         }
     }
 }

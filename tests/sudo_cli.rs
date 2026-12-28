@@ -1,5 +1,5 @@
 //! The command line as a person, or Claude Code, meets it: the built program
-//! run as `boocode sudo` in a child process, in a home directory of its own.
+//! run as `cozycode sudo` in a child process, in a home directory of its own.
 //!
 //! The child has no environment but the two variables that say where its files
 //! are, so it finds no `secret-tool`, no `claude` and no real configuration,
@@ -37,7 +37,7 @@ mod harness {
         }
 
         /// Run the program with `args`, hand it `stdin`, and wait for it.
-        pub fn boocode(&self, args: &[&OsStr], stdin: &[u8]) -> anyhow::Result<Output> {
+        pub fn cozycode(&self, args: &[&OsStr], stdin: &[u8]) -> anyhow::Result<Output> {
             let mut child = Command::new(env!("CARGO_BIN_EXE_omarchycode"))
                 .arg("sudo")
                 .args(args)
@@ -54,7 +54,7 @@ mod harness {
 
         pub fn run(&self, args: &[&str], stdin: &[u8]) -> anyhow::Result<Output> {
             let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
-            self.boocode(&args, stdin)
+            self.cozycode(&args, stdin)
         }
     }
 
@@ -74,14 +74,14 @@ use harness::{Home, text};
 #[test]
 fn no_arguments_and_help_say_the_same_thing_and_it_names_the_version() -> anyhow::Result<()> {
     let home = Home::new("help")?;
-    let expected = boocode_sudo::usage::help();
+    let expected = cozycode_sudo::usage::help();
     for args in [&[][..], &["help"], &["--help"], &["-h"]] {
         let out = home.run(args, b"")?;
         assert_eq!(text(&out.stdout), expected, "{args:?}");
         assert_eq!(text(&out.stderr), "", "{args:?}");
         assert_eq!(out.status.code(), Some(0), "{args:?}");
     }
-    assert!(expected.starts_with("boocode sudo 0."));
+    assert!(expected.starts_with("cozycode sudo 0."));
     Ok(())
 }
 
@@ -91,7 +91,7 @@ fn the_version_is_one_line() -> anyhow::Result<()> {
     for flag in ["version", "--version", "-V"] {
         let out = home.run(&[flag], b"")?;
         let said = text(&out.stdout);
-        assert!(said.starts_with("boocode sudo 0.") && said.lines().count() == 1);
+        assert!(said.starts_with("cozycode sudo 0.") && said.lines().count() == 1);
         assert_eq!(out.status.code(), Some(0));
     }
     Ok(())
@@ -104,7 +104,7 @@ fn a_command_it_does_not_know_is_an_error_that_points_at_help() -> anyhow::Resul
     assert_eq!(text(&out.stdout), "");
     assert_eq!(
         text(&out.stderr),
-        "BooCode: unknown command \"frobnicate\". Run `boocode sudo help` for the list.\n"
+        "CozyCode: unknown command \"frobnicate\". Run `cozycode sudo help` for the list.\n"
     );
     assert_eq!(out.status.code(), Some(1));
     Ok(())
@@ -113,10 +113,10 @@ fn a_command_it_does_not_know_is_an_error_that_points_at_help() -> anyhow::Resul
 #[test]
 fn an_argument_that_is_not_text_is_turned_away() -> anyhow::Result<()> {
     let home = Home::new("bytes")?;
-    let out = home.boocode(&[OsStr::from_bytes(b"\xff\xfe")], b"")?;
+    let out = home.cozycode(&[OsStr::from_bytes(b"\xff\xfe")], b"")?;
     assert_eq!(
         text(&out.stderr),
-        "BooCode: an argument is not valid UTF-8\n"
+        "CozyCode: an argument is not valid UTF-8\n"
     );
     assert_eq!(out.status.code(), Some(1));
     Ok(())
@@ -151,13 +151,13 @@ fn with_nothing_set_up_the_hooks_say_nothing_and_let_everything_through() -> any
 fn a_hook_that_does_not_exist_is_an_error() -> anyhow::Result<()> {
     let home = Home::new("nohook")?;
     let out = home.run(&["hook", "bogus"], b"")?;
-    assert_eq!(text(&out.stderr), "BooCode: unknown hook \"bogus\"\n");
+    assert_eq!(text(&out.stderr), "CozyCode: unknown hook \"bogus\"\n");
     assert_eq!(out.status.code(), Some(1));
 
     let out = home.run(&["hook"], b"")?;
     assert_eq!(
         text(&out.stderr),
-        "BooCode: usage: boocode sudo hook <pre-tool-use|post-tool-use|user-prompt-submit|\
+        "CozyCode: usage: cozycode sudo hook <pre-tool-use|post-tool-use|user-prompt-submit|\
          session-start|session-end>\n"
     );
     assert_eq!(out.status.code(), Some(1));
@@ -229,21 +229,21 @@ fn commands_that_need_a_credential_say_that_nothing_is_set_up() -> anyhow::Resul
     assert_eq!(text(&status.stdout), "");
     assert_eq!(
         text(&status.stderr),
-        "BooCode: BooCode has no saved sudo password yet. Run: boocode sudo setup\n"
+        "CozyCode: CozyCode has no saved sudo password yet. Run: cozycode sudo setup\n"
     );
     assert_eq!(status.status.code(), Some(1));
 
     let usage = home.run(&["scrub-transcript"], b"")?;
     assert_eq!(
         text(&usage.stderr),
-        "BooCode: usage: boocode sudo scrub-transcript [--all] [--dry-run] [FILE...]\n"
+        "CozyCode: usage: cozycode sudo scrub-transcript [--all] [--dry-run] [FILE...]\n"
     );
     assert_eq!(usage.status.code(), Some(1));
 
     let all = home.run(&["scrub-transcript", "--all"], b"")?;
     assert_eq!(
         text(&all.stderr),
-        "BooCode: BooCode has no saved sudo password yet. Run: boocode sudo setup\n"
+        "CozyCode: CozyCode has no saved sudo password yet. Run: cozycode sudo setup\n"
     );
     assert_eq!(all.status.code(), Some(1));
     Ok(())
@@ -253,10 +253,10 @@ fn commands_that_need_a_credential_say_that_nothing_is_set_up() -> anyhow::Resul
 fn registering_with_claude_code_and_taking_it_out_again_touches_only_the_home_it_is_given()
 -> anyhow::Result<()> {
     let home = Home::new("claude")?;
-    // Without the link beside the program, the name alone is what is called.
-    let binary = std::path::Path::new("elevate");
+    // A build without an installed alias registers its own absolute path.
+    let binary = std::fs::canonicalize(env!("CARGO_BIN_EXE_omarchycode"))?;
     let settings = home.dir.join(".claude/settings.json");
-    let skill = home.dir.join(".claude/skills/elevate");
+    let skill = home.dir.join(".claude/skills/cozycode-sudo");
 
     let out = home.run(&["install-claude"], b"")?;
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
@@ -264,7 +264,7 @@ fn registering_with_claude_code_and_taking_it_out_again_touches_only_the_home_it
         text(&out.stdout),
         format!(
             "`claude` is not on PATH; register the server yourself:\n  \
-             claude mcp add -s user elevate -- {bin} mcp\n\
+             claude mcp add -s user cozycode-sudo -- {bin} sudo mcp\n\
              installed 5 hooks into {settings}\n\
              installed the skill into {skill}\n\
              \nDone. Restart Claude Code (or run /reload) to pick this up.\n",
@@ -274,10 +274,20 @@ fn registering_with_claude_code_and_taking_it_out_again_touches_only_the_home_it
         )
     );
     let written = std::fs::read_to_string(&settings)?;
-    assert!(written.contains(&format!(
-        "\"command\": \"\\\"{}\\\" hook pre-tool-use\"",
-        binary.display()
-    )));
+    let hooks: serde_json::Value = serde_json::from_str(&written)?;
+    let command = hooks
+        .pointer("/hooks/PreToolUse/0/hooks/0/command")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("Missing pre-tool hook"))?;
+    assert_eq!(
+        shlex::split(command),
+        Some(vec![
+            binary.display().to_string(),
+            "sudo".into(),
+            "hook".into(),
+            "pre-tool-use".into()
+        ])
+    );
     assert!(skill.join("SKILL.md").is_file());
 
     // Doing it again leaves one of each.
@@ -291,7 +301,7 @@ fn registering_with_claude_code_and_taking_it_out_again_touches_only_the_home_it
         text(&out.stdout),
         format!(
             "removed the hooks from {}\nremoved the skill\n\
-             \nThe stored credential is untouched. Run `boocode sudo revoke` to destroy it.\n",
+             \nThe stored credential is untouched. Run `cozycode sudo revoke` to destroy it.\n",
             settings.display()
         )
     );

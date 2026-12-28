@@ -33,7 +33,7 @@
 
 ## Use the comparison
 
-Open **Model scores**, keep **Artificial Analysis** and choose **Plans**.
+Open **Model scores** and choose **Your plans**.
 Intelligence ranks each account by its best measured, visible model and
 effort. Select **T3 usage** for the
 estimated USD cost of model calls in the latest saved report. Input and
@@ -56,11 +56,42 @@ daily buckets per summary. It matches Codex, Claude and Grok folders.
 A report with a model filter cannot serve as a plan total. The report
 dates and timezone appear above the graph. Hover for the scan timestamp.
 
-The app keeps monthly amounts in the local P3 Code database. Changing
+The app keeps monthly amounts in the local CozyCode database. Changing
 profiles or plan tiers starts a separate fee record. Benchmark requests
 contain no usage data. Artificial Analysis supplies model measurements,
 T3 supplies historical cost estimates and the user supplies the actual
 fee. No third-party opinions enter the arithmetic.
+
+## How the composer compares accounts
+
+The slider and Auto consider enabled accounts across providers, even in a
+conversation that has already started. **Advanced** has an **All providers**
+view. Opening it leaves the current selection alone. Provider tabs, favorites
+and custom presets still work. Choosing a model by hand turns off Auto.
+
+The selector compares every available measured effort of a visible model.
+It keeps the lowest-cost login for each provider, model and effort, avoiding
+accounts close to a limit. The slider keeps choices that improve intelligence
+as cost rises. One provider can still win every position. A sole winner
+keeps its account and effort. Without scores, the selector spreads the
+available stops across providers. With Auto on, a new task can switch provider
+inside the same thread. Short follow-ups keep the current conversation model.
+
+**Model scores > Your plans > Net value** stores the amount you actually
+pay each month after credits and subsidies. For a subscription with a usable
+T3 report, CozyCode multiplies the benchmark cost per task by the plan fee
+for the report period divided by its API-equivalent usage. For example, a
+$10 fee for a month with $50 of usage makes a $2 benchmark task about $0.40.
+This allocates past costs. It cannot predict the charge for your next prompt.
+
+Without enough usage data, the selector shows a known monthly fee or the API
+equivalent. It never labels a missing fee as zero. An explicit zero still
+uses quota. For ranking only, the default subscription weight is one tenth
+of the API benchmark, reduced by any explicit allowance multiplier such as
+5x in the tier name. Higher tiers break ties. Limits running ahead of their
+reset schedule raise the weight. Metered models keep their API price.
+Automatic fallback compares costs among similarly capable models at a
+compatible effort. Manual fallback order and exclusions still apply.
 
 ## Choose an effort in the composer
 
@@ -78,7 +109,7 @@ the composer. It never submits a message.
 
 A new ranking cannot move a stop under your pointer. If a suggested
 provider runs out of quota or a different computer changes the saved
-list before release, P3 Code asks you to choose again. **Edit presets**
+list before release, CozyCode asks you to choose again. **Edit presets**
 keeps your manual order separate from the automatic suggestions.
 **Reset** returns to suggestions. **Advanced** opens the complete picker.
 
@@ -114,7 +145,7 @@ the checks from commit 20ef2c9 to repeat them.
 Section 3.3 of the site's
 [terms of use](https://artificialanalysis.ai/terms-of-use), read on
 2026-12-23, forbids automated requests to the site and mining data from it,
-so BooCode has no reader for it and uses none of its keys. Do not add one
+so CozyCode has no reader for it and uses none of its keys. Do not add one
 without the site's permission.
 
 The page shows the site itself in a browser the person drives. The popup's
@@ -138,7 +169,7 @@ pinned model's below. Green marks the better of two reported numbers and
 nothing else. Red is kept for errors. Every other number is muted gray.
 
 Each number says where it came from. The line above the list names the
-source and the date the source gives its data, or the day P3 Code read it
+source and the date the source gives its data, or the day CozyCode read it
 when the source dates nothing. Hover a row, a column or a popup box for the
 column's origin and the number's own note: the provider that offers a
 price, or the model card, date and verification of a benchmark result.
@@ -159,7 +190,7 @@ account, model choice, usage or other local data.
 [Slopalytics](https://slopalytics.com/) compares models by intelligence,
 cost, speed and how much they think, from Artificial Analysis runs, and
 shows how often T3 Code users pick each model. It has no API and no
-model data file. On December 14, 2026 P3 Code read:
+model data file. On December 14, 2026 CozyCode read:
 
 * `https://slopalytics.com/`, a 629 byte HTML shell whose module script
   is `/assets/index-<hash>.js`. The hash changes with each deploy, so P3
@@ -168,7 +199,7 @@ model data file. On December 14, 2026 P3 Code read:
 * `https://slopalytics.com/assets/index-B0VPEIib.js` (684 KB). It holds
   the snapshot as a JavaScript object literal that starts with
   `{fetchedAt:` and lists `sources` (four Artificial Analysis addresses)
-  and `models`. P3 Code reads that one literal as JSON without running
+  and `models`. CozyCode reads that one literal as JSON without running
   any script: unquoted keys, template strings, `!0`, `!1` and numbers such
   as `.45` are converted, and anything computed is rejected. The snapshot
   read was dated `2026-12-12T23:32:40.347Z` and had 800 rows.
@@ -206,7 +237,7 @@ read.
 ### Hugging Face
 
 Hugging Face publishes no overall intelligence score, and the page says
-so. Its open leaderboards are task specific. P3 Code reads what fits a
+so. Its open leaderboards are task specific. CozyCode reads what fits a
 model comparison from three public addresses, without signing in:
 
 * `https://router.huggingface.co/v1/models` (297 KB, 103 models). For

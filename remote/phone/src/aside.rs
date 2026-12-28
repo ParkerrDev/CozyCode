@@ -118,7 +118,7 @@ pub enum Next {
     Files,
 }
 
-type Answer = (bool, anyhow::Result<Reply>);
+type Answer = (bool, bool, anyhow::Result<Reply>);
 
 #[expect(clippy::struct_excessive_bools, reason = "each is its own switch")]
 #[derive(Default)]
@@ -145,6 +145,8 @@ pub struct Aside {
     pub models_find: TextEdit,
     pub rows: usize,
     pub usage: Option<Usage>,
+    pub usage_failed: bool,
+    usage_checked: Option<Instant>,
     pub pulls: Option<Pulls>,
     pub open_pulls: bool,
     pub tasks: Vec<Task>,
@@ -258,9 +260,9 @@ impl State {
         };
         if let Some((change, query)) = self.aside.waiting.pop_front() {
             self.aside.asking = true;
-            self.aside
-                .worker
-                .request(query, move |q| (change, connection.execute(q)));
+            self.aside.worker.request(query, move |q| {
+                (change, matches!(q, Query::Usage(_)), connection.execute(q))
+            });
         }
     }
 
@@ -268,8 +270,14 @@ impl State {
         let idle = !self.aside.worker.is_busy();
         let answer = self.aside.worker.take();
         let changed = answer.is_some();
-        if let Some((change, reply)) = answer {
+        if let Some((change, usage, reply)) = answer {
             self.aside.asking = false;
+            if usage {
+                self.aside.usage_failed = reply.is_err();
+                if reply.is_err() {
+                    self.aside.usage = None;
+                }
+            }
             match reply {
                 Ok(reply) => self.accept_aside(reply, tx),
                 Err(error) => self.aside_failed(change, &error, tx),
@@ -287,6 +295,18 @@ impl State {
         let here = self.page == Page::Projects && tx.window_visible();
         if !here || self.gateway.is_none() || self.aside.asking {
             return;
+        }
+        if self.aside.tab == Tab::Usage && self.aside.section == Section::Limits {
+            let age = self
+                .aside
+                .usage_checked
+                .map_or(Duration::MAX, |at| at.elapsed());
+            let left = Duration::from_secs(60).saturating_sub(age);
+            if left.is_zero() {
+                self.load_usage();
+                return;
+            }
+            tx.wake_after(left);
         }
         let running = self.ws.threads.iter().any(|t| t.status == "running");
         let pace = Duration::from_secs(if running || self.aside.offline { 3 } else { 10 });
@@ -362,6 +382,10 @@ impl State {
     }
 
     pub fn load_usage(&mut self) {
+        self.aside.usage_checked = Some(Instant::now());
+        if let Some(fleet) = self.fleet() {
+            fleet.wake();
+        }
         let (range, _) = RANGES.get(self.aside.range).unwrap_or(&("week", "7d"));
         self.ask(Query::Usage(range));
     }

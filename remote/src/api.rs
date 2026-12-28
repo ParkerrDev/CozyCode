@@ -130,8 +130,16 @@ pub struct Transcript {
 struct MobileMessage {
     #[serde(flatten)]
     message: Message,
+    /// The words to show, when what was sent names files and the like.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shown: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     files: Vec<omarchycode::Attachment>,
+}
+
+fn shown(message: &Message) -> Option<String> {
+    let words = omarchycode::mentions::plain(&message.body);
+    (message.role == "user" && words != message.body).then_some(words)
 }
 
 fn may_stop(state: &Shared, id: i64, turn: &str) -> Result<bool, StatusCode> {
@@ -199,7 +207,7 @@ fn following(store: &Store, thread: i64, turn: &str) -> omarchycode::Result<crat
 }
 
 fn answerable(ask: &omarchycode::Permission) -> bool {
-    matches!(ask.wants, omarchycode::access::Wants::Tool)
+    !ask.is_question() && matches!(ask.wants, omarchycode::access::Wants::Tool)
 }
 
 fn transcript(state: &Shared, live: bool, page: omarchycode::PhonePage) -> Reply<Transcript> {
@@ -220,17 +228,21 @@ fn transcript(state: &Shared, live: bool, page: omarchycode::PhonePage) -> Reply
     } else {
         None
     };
+    // The store can finish a turn just before the worker releases its slot.
+    // Keep the phone from sending into that gap and getting a conflict.
+    let running = active.status == "running" || state.jobs.reserved(active.thread)?;
     Ok(Json(Transcript {
         activity,
         rewind,
-        running: active.status == "running",
-        succeeded: active.status == "idle",
+        running,
+        succeeded: !running && active.status == "idle",
         delivery,
         stopping: active.stopping,
         turn,
         messages: messages
             .into_iter()
             .map(|mut message| MobileMessage {
+                shown: shown(&message),
                 files: std::mem::take(&mut message.attachments),
                 message,
             })

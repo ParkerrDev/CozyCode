@@ -118,7 +118,7 @@ fn the_script_quotes_where_it_is_and_what_it_starts() {
 #[test]
 #[ignore = "needs a container of its own"]
 fn an_agent_gets_root_as_far_as_its_thread_may() -> anyhow::Result<()> {
-    anyhow::ensure!(std::env::var_os("BOOCODE_SUDO_CONTAINER").is_some());
+    anyhow::ensure!(std::env::var_os("COZYCODE_SUDO_CONTAINER").is_some());
     let dir = tempfile::tempdir()?;
     let store = Store::at(dir.path())?;
     let (id, watch) = running(&store)?;

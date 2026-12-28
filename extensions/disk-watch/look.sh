@@ -9,8 +9,8 @@ if [ "$free" -ge "$below" ]; then
 fi
 # Once for each time it gets full, not every half hour.
 if [ ! -e data/told ]; then
-  text="$free GB left. BooCode's Storage page shows what can go."
-  if command -v notify-send >/dev/null; then notify-send -a BooCode "The disk is nearly full" "$text"
+  text="$free GB left. CozyCode's Storage page shows what can go."
+  if command -v notify-send >/dev/null; then notify-send -a CozyCode "The disk is nearly full" "$text"
   elif command -v osascript >/dev/null; then osascript -e "display notification \"$text\" with title \"The disk is nearly full\""
   fi
   touch data/told

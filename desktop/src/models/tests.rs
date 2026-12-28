@@ -91,6 +91,12 @@ fn unknown_efforts_and_duplicate_variants_stay_unscored() -> Result<()> {
     duplicate.variants.extend(board().variants);
     s.accept_scores(Update::Board(Ok(duplicate)));
     assert!(s.selector.scores.get("gpt-6.3-astra", "high").is_none());
+    assert!(
+        s.selector
+            .scores
+            .standing("gpt-6.3-astra", Some("high"))
+            .is_none()
+    );
     Ok(())
 }
 
@@ -412,6 +418,37 @@ fn models_are_searched_added_carried_and_undone_in_the_preset_editor() -> Result
 }
 
 #[test]
+fn the_model_name_applies_even_with_effort_choices() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let mut rt = open(&dir, (1120., 760.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    pump_until(&mut rt, |s| s.selector.available.contains_key("Codex"))?;
+    rt.update(|s, tx| {
+        let models = ["first", "second"].map(|name| Choice {
+            provider: "Codex".into(),
+            id: name.into(),
+            name: name.into(),
+            levels: vec!["low".into(), "high".into()],
+            ..Choice::default()
+        });
+        s.selector.available.insert("Codex".into(), models.to_vec());
+        s.active.provider = "Codex".into();
+        s.active.draft.insert("Keep my draft");
+        s.show(crate::Panel::Picker, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "pick-Codex-second")?;
+    pump_until(&mut rt, |s| !s.pending.write && s.panel.is_none())?;
+    let id = rt.state.active.target.thread.context("new thread")?;
+    assert_eq!(store.thread_by_id(id)?.model.as_deref(), Some("second"));
+    assert_eq!(rt.state.active.draft.text, "Keep my draft");
+    assert!(store.messages(id)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn native_picker_keeps_identity_across_refresh_and_rejects_lost_options() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let store = Store::at(dir.path())?;
@@ -430,8 +467,13 @@ fn native_picker_keeps_identity_across_refresh_and_rejects_lost_options() -> Res
         tx.settle();
     });
     rt.frame(0.);
-    click(&mut rt, "pick-OpenCode-lab/neon")?;
-    click(&mut rt, "effort-2")?;
+    click(&mut rt, "options-pick-OpenCode-lab/neon")?;
+    rt.update(|s, tx| {
+        s.handle_pick(
+            crate::picker::Input::Effort(("OpenCode".into(), "lab/neon".into()), "removed".into()),
+            tx,
+        );
+    });
     rt.update(|s, _| s.discovery_result(&profile, Ok(vec![neon("lab", &["careful"])])));
     rt.frame(0.);
     click(&mut rt, "apply-pick")?;
@@ -443,10 +485,9 @@ fn native_picker_keeps_identity_across_refresh_and_rejects_lost_options() -> Res
             .as_deref()
             .is_some_and(|n| n.contains("no longer available"))
     );
-    click(&mut rt, "effort-1")?;
     rt.update(|s, _| s.discovery_result(&profile, Ok(vec![neon("lab", &["fast", "careful"])])));
     rt.frame(0.);
-    click(&mut rt, "apply-pick")?;
+    click(&mut rt, "effort-2")?;
     pump_until(&mut rt, |s| {
         !s.pending.write && s.active.target.thread.is_some()
     })?;
@@ -477,5 +518,88 @@ fn a_list_read_in_the_background_fails_without_a_message() -> Result<()> {
     });
     let note = rt.state.note.clone().context("message")?;
     assert!(note.contains("OpenCode could not refresh models"));
+    Ok(())
+}
+
+#[test]
+fn choosing_effort_applies_without_done_and_keeps_fallback_enabled() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let id = store.thread(1, "Codex", None)?;
+    store.save_layout(&[id])?;
+    let mut rt = open(&dir, (1120., 760.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    pump_until(&mut rt, |s| s.selector.available.contains_key("Codex"))?;
+    rt.update(|s, tx| {
+        fixture(s);
+        s.active.draft.insert("Keep this");
+        s.show(crate::Panel::Picker, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "effort-1")?;
+    pump_until(&mut rt, |s| {
+        !s.pending.write && s.panel.is_none() && s.effective_selection(&s.active).1 == Some("low")
+    })?;
+    let row = store.thread_by_id(id)?;
+    assert_eq!(row.model.as_deref(), Some("gpt-6.3-astra"));
+    assert_eq!(row.effort.as_deref(), Some("low"));
+    assert_eq!(rt.state.active.draft.text, "Keep this");
+    assert_eq!(
+        store.fallback_state()?.settings.mode,
+        omarchycode::fallback::Mode::Automatic
+    );
+    assert_eq!(store.snapshot()?.threads.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn all_providers_lists_both_families_without_switching_accounts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (1120., 760.))?;
+    rt.update(|s, tx| {
+        fixture(s);
+        s.active.provider = "Codex".into();
+        s.show(crate::Panel::Picker, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "all-models")?;
+    assert!(rt.find("pick-Claude-claude-fable-5-2").is_some());
+    assert!(rt.find("pick-Codex-gpt-6.3-astra").is_some());
+    assert_eq!(rt.state.active.provider, "Codex");
+    assert!(!rt.state.pending.write);
+    Ok(())
+}
+
+#[test]
+fn the_slider_reprices_when_a_net_fee_arrives_and_ignores_it_after_a_tier_change() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let mut rt = open(&dir, (1120., 760.))?;
+    let s = &mut rt.state;
+    fixture(s);
+    s.active.provider = "Claude".into();
+    s.panel = Some(crate::Panel::Presets);
+    s.open_presets();
+    let before = s.presets();
+    let report = store.plan_report(dir.path())?;
+    store.set_plan_fee(
+        "Codex",
+        report.accounts.get("Codex").context("account")?,
+        "0",
+    )?;
+    s.accept_scores(Update::Plans(Ok(store.plan_report(dir.path())?)));
+    let top = before.last().context("strongest")?;
+    assert!(s.stop_facts(top).iter().any(|v| v.contains("$0.00 est.")));
+    assert_eq!(s.presets(), vec![top.clone()]);
+    s.data.usage.push(omarchycode::UsageAccount {
+        name: "Codex".into(),
+        plan: Some("Plus".into()),
+        signed_in: true,
+        ..omarchycode::UsageAccount::default()
+    });
+    assert!(s.current_plan("Codex").is_none());
+    assert!(!s.stop_facts(top).iter().any(|v| v.contains("$0.00 est.")));
     Ok(())
 }

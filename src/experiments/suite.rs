@@ -161,6 +161,8 @@ impl Case {
             .iter()
             .enumerate()
             .map(|(i, (opening, ..))| Proposal {
+                placement: None,
+                context: crate::organize::Context::default(),
                 id: i64::try_from(i).unwrap_or_default().saturating_add(1),
                 project: 1,
                 before: "New thread".into(),

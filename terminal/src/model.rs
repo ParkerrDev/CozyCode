@@ -179,6 +179,8 @@ pub enum StepKind {
     Change,
     Search,
     Agent,
+    /// Not a call: what the agent said between them. The output is all of it.
+    Note,
     #[default]
     Other,
 }

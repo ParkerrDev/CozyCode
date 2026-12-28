@@ -159,7 +159,7 @@ impl Studio {
                 Input::AnswerTrust(!answer.trusted),
             ))
             .child(
-                text("It goes to keep. The agent uses it by name and never sees it.")
+                text("CozyCode saves it in your login keyring. The agent uses it by name.")
                     .font(CAPTION)
                     .color(c.muted)
                     .wrap(),

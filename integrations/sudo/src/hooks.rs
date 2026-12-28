@@ -19,7 +19,7 @@
 //!
 //! # Failure behaviour
 //!
-//! Every hook here **fails silent and open** when BooCode is not configured or
+//! Every hook here **fails silent and open** when CozyCode is not configured or
 //! the keystore is unavailable: it prints nothing and exits 0, leaving Claude
 //! Code exactly as it was. A hook that errored loudly on every tool call in an
 //! unconfigured project would be worse than no hook at all.
@@ -39,7 +39,7 @@ pub enum Error {
     #[error("unknown hook {0:?}")]
     Unknown(String),
     #[error(
-        "usage: boocode sudo hook <pre-tool-use|post-tool-use|user-prompt-submit|\
+        "usage: cozycode sudo hook <pre-tool-use|post-tool-use|user-prompt-submit|\
          session-start|session-end>"
     )]
     Usage,
@@ -102,7 +102,7 @@ pub enum Hook {
 }
 
 impl Hook {
-    /// The hook that `boocode sudo hook <name>` names.
+    /// The hook that `cozycode sudo hook <name>` names.
     ///
     /// # Errors
     ///
@@ -199,9 +199,9 @@ fn post_tool_use(raw: Option<&str>) -> Result<Verdict, Error> {
         // Should be unreachable: markers contain no quote or backslash. If it
         // does happen, say so loudly rather than letting the original through.
         return Ok(Verdict::stop(format!(
-            "BooCode: the {tool} result contains your stored credential, and the redacted \
+            "CozyCode: the {tool} result contains your stored credential, and the redacted \
              version could not be re-encoded. Treat that output as compromised and run \
-             `boocode sudo revoke`."
+             `cozycode sudo revoke`."
         )));
     };
 
@@ -211,7 +211,7 @@ fn post_tool_use(raw: Option<&str>) -> Result<Verdict, Error> {
             "updatedToolOutput": rewritten,
         },
         "systemMessage": format!(
-            "BooCode: redacted your stored credential from {tool} output ({hits} occurrence(s)). \
+            "CozyCode: redacted your stored credential from {tool} output ({hits} occurrence(s)). \
              Something printed it back. Worth finding out what."
         ),
     })))
@@ -230,8 +230,10 @@ fn post_tool_use(raw: Option<&str>) -> Result<Verdict, Error> {
 /// hundred ways. See the note in `policy.rs`.
 fn credential_probe(command: &str) -> Option<&'static str> {
     let c = command.to_lowercase();
-    let mentions_us =
-        c.contains(config::SERVICE) || c.contains("elevate") || c.contains("boocode sudo");
+    let mentions_us = c.contains(config::SERVICE)
+        || c.contains("elevate")
+        || c.contains("cozycode sudo")
+        || c.contains("cozycode sudo");
 
     if c.contains("secret-tool") && (c.contains("lookup") || c.contains("search")) && mentions_us {
         return Some("reading the credential out of the Secret Service keyring");
@@ -240,17 +242,17 @@ fn credential_probe(command: &str) -> Option<&'static str> {
         return Some("reading the credential out of the login Keychain");
     }
     if mentions_vault_path(&c) {
-        return Some("reading BooCode's encrypted vault files");
+        return Some("reading CozyCode's encrypted vault files");
     }
     if mentions_us && (c.contains("gdb ") || c.contains("lldb ") || c.contains("strace ")) {
-        return Some("attaching a debugger to the BooCode broker");
+        return Some("attaching a debugger to the CozyCode broker");
     }
     None
 }
 
-/// `security`, asked for BooCode's item or for every item with its secret.
+/// `security`, asked for CozyCode's item or for every item with its secret.
 /// The Keychain asks the user before it gives the item to anything but
-/// BooCode, and this stops the agent from putting that question to them.
+/// CozyCode, and this stops the agent from putting that question to them.
 fn keychain_probe(lowercased: &str, mentions_us: bool) -> bool {
     let security = lowercased
         .split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')'))
@@ -274,14 +276,14 @@ fn keychain_probe(lowercased: &str, mentions_us: bool) -> bool {
 ///
 /// The MCP tools ask the user before anything privileged runs, and it is
 /// Claude Code that does the asking, when it sees the tool call. The same
-/// broker started from a shell (`boocode sudo mcp` with a request piped in, or
-/// `boocode sudo run`) would do the work with nobody asked. `boocode sudo run` refuses
+/// broker started from a shell (`cozycode sudo mcp` with a request piped in, or
+/// `cozycode sudo run`) would do the work with nobody asked. `cozycode sudo run` refuses
 /// that itself (it wants a terminal); this is the same guardrail for the
 /// server, and like the other one here it stops the helpful mistake, not a
 /// determined adversary.
 ///
 /// Registering the server with Claude Code names it too
-/// (`claude mcp add ... -- boocode sudo mcp`) and is left alone.
+/// (`claude mcp add ... -- cozycode sudo mcp`) and is left alone.
 fn broker_bypass(command: &str) -> Option<&'static str> {
     let c = command.to_lowercase();
     if c.contains("mcp add") || c.contains("mcp remove") {
@@ -293,17 +295,17 @@ fn broker_bypass(command: &str) -> Option<&'static str> {
         })
         .filter(|word| !word.is_empty())
         .collect();
-    let mut boocode = false;
+    let mut cozycode = false;
     for pair in words.windows(2) {
         // A window of two is two words: the program, and what it is told.
         let [program, verb] = pair else { continue };
         let program = program.trim_matches(|ch| ch == '"' || ch == '\'');
         let name = program.rsplit('/').next().unwrap_or(program);
-        let ours = name == "elevate" || (name == "sudo" && boocode);
-        boocode = matches!(name, "boocode" | "omarchycode");
+        let ours = name == "elevate" || (name == "sudo" && cozycode);
+        cozycode = matches!(name, "cozycode" | "boocode" | "omarchycode");
         if ours && matches!(*verb, "mcp" | "serve" | "run") {
             return Some(
-                "running the BooCode broker directly, which would skip the approval the user \
+                "running the CozyCode broker directly, which would skip the approval the user \
                  gets when you call its tools",
             );
         }
@@ -311,7 +313,7 @@ fn broker_bypass(command: &str) -> Option<&'static str> {
     None
 }
 
-/// Does this text name one of BooCode's private files?
+/// Does this text name one of CozyCode's private files?
 ///
 /// Compares against the absolute path and the two spellings a person or an
 /// agent actually types: `~/...` and `$HOME/...`. An earlier version matched
@@ -365,7 +367,7 @@ fn pre_tool_use(raw: Option<&str>) -> Result<Verdict, Error> {
     let Some(payload) = raw.and_then(|raw| serde_json::from_str::<Value>(raw).ok()) else {
         return Ok(Verdict::quiet());
     };
-    // Where BooCode was never set up there is nothing to guard.
+    // Where CozyCode was never set up there is nothing to guard.
     let Ok(cfg) = config::Config::load() else {
         return Ok(Verdict::quiet());
     };
@@ -399,10 +401,10 @@ fn refuse_private_files(input: &Value) -> Option<Verdict> {
             continue;
         };
         if mentions_vault_path(&value.to_lowercase()) {
-            audit::event("probe.blocked", "reading BooCode's vault files by path");
+            audit::event("probe.blocked", "reading CozyCode's vault files by path");
             return Some(deny(
-                "BooCode refused this: it reads the broker's own credential files. \
-                 Use the BooCode MCP tools to run the privileged command instead: \
+                "CozyCode refused this: it reads the broker's own credential files. \
+                 Use the CozyCode MCP tools to run the privileged command instead: \
                  they supply the password without disclosing it.",
             ));
         }
@@ -416,7 +418,7 @@ fn refuse_command(command: &str) -> Option<Verdict> {
     if let Some(what) = broker_bypass(command) {
         audit::event("bypass.blocked", what);
         return Some(deny(format!(
-            "BooCode refused this: it is {what}. Call the tool instead \
+            "CozyCode refused this: it is {what}. Call the tool instead \
              ({}): it does the same work and the user is asked first.",
             Platform::current().running_tools_qualified()
         )));
@@ -424,8 +426,8 @@ fn refuse_command(command: &str) -> Option<Verdict> {
     if let Some(what) = credential_probe(command) {
         audit::event("probe.blocked", what);
         return Some(deny(format!(
-            "BooCode refused this: it is {what}. The credential is deliberately \
-             unavailable to you. Use the BooCode MCP tools to run the privileged \
+            "CozyCode refused this: it is {what}. The credential is deliberately \
+             unavailable to you. Use the CozyCode MCP tools to run the privileged \
              command instead: they supply the password without disclosing it."
         )));
     }
@@ -443,7 +445,7 @@ fn strip_credential(input: &Value, scrubber: &Scrubber) -> Result<Verdict, Error
     }
     let Ok(rewritten) = serde_json::from_slice::<Value>(&clean) else {
         return Ok(Verdict::stop(
-            "BooCode: refusing to run a command containing your stored credential.".to_string(),
+            "CozyCode: refusing to run a command containing your stored credential.".to_string(),
         ));
     };
 
@@ -456,8 +458,8 @@ fn strip_credential(input: &Value, scrubber: &Scrubber) -> Result<Verdict, Error
             "hookEventName": "PreToolUse",
             "updatedInput": rewritten,
         },
-        "systemMessage": "BooCode: your stored credential appeared in a tool input and was \
-                          removed. Run `boocode sudo revoke` if you did not expect this.",
+        "systemMessage": "CozyCode: your stored credential appeared in a tool input and was \
+                          removed. Run `cozycode sudo revoke` if you did not expect this.",
     })))
 }
 
@@ -496,12 +498,12 @@ fn user_prompt_submit(raw: Option<&str>) -> Verdict {
     // window is to stop the turn. Exit 2 blocks processing and discards the
     // prompt; the text never reaches the model and is not persisted.
     Verdict::stop(format!(
-        "\n  BooCode blocked this message: it contains {} your stored credential.\n\n\
+        "\n  CozyCode blocked this message: it contains {} your stored credential.\n\n\
          \x20 Nothing was sent to the model and nothing was written to the transcript.\n\
-         \x20 You do not need to give Claude your password: that is what BooCode is for.\n\
+         \x20 You do not need to give Claude your password: that is what CozyCode is for.\n\
          \x20 Ask for the privileged action in plain language and the broker supplies it.\n\n\
-         \x20 If you did intend to disclose it, treat it as compromised: run `boocode sudo revoke`,\n\
-         \x20 change the password, then run `boocode sudo setup` again.\n",
+         \x20 If you did intend to disclose it, treat it as compromised: run `cozycode sudo revoke`,\n\
+         \x20 change the password, then run `cozycode sudo setup` again.\n",
         if exact { "" } else { "part of" }
     ))
 }
@@ -524,13 +526,13 @@ fn session_start() -> Verdict {
     }))
 }
 
-/// What a new session is told: that BooCode is here, and which of its tools
+/// What a new session is told: that CozyCode is here, and which of its tools
 /// to reach for on this system.
 fn session_context(platform: Platform, cfg: &config::Config) -> String {
     match platform {
         Platform::Omarchy => format!(
-            "BooCode holds the sudo password on this machine{} (keystore: {}, policy: {:?}). When a \
-             task needs sudo or a command that prompts for a password, call the BooCode MCP \
+            "CozyCode holds the sudo password on this machine{} (keystore: {}, policy: {:?}). When a \
+             task needs sudo or a command that prompts for a password, call the CozyCode MCP \
              tools rather than running the command directly: they supply the password \
              without revealing it to you. On Omarchy the narrow ones come first: \
              omarchy_commands finds Omarchy's own command for a job, omarchy_run runs the \
@@ -547,8 +549,8 @@ fn session_context(platform: Platform, cfg: &config::Config) -> String {
             cfg.policy.mode,
         ),
         Platform::Mac => format!(
-            "BooCode holds the sudo password on this Mac (keystore: {}, policy: {:?}). When a task \
-             needs sudo or a command that prompts for a password, call the BooCode MCP tools \
+            "CozyCode holds the sudo password on this Mac (keystore: {}, policy: {:?}). When a task \
+             needs sudo or a command that prompts for a password, call the CozyCode MCP tools \
              rather than running the command directly: they supply the password without \
              revealing it to you. On macOS the narrow ones come first: pkg installs and \
              removes Homebrew formulae and casks (as the user: Homebrew rarely needs root, and \
@@ -580,10 +582,10 @@ fn session_end(raw: Option<&str>) -> Verdict {
         Ok(n) => {
             audit::event("transcript.scrubbed", &format!("{n} line(s) rewritten"));
             Verdict::note(format!(
-                "BooCode: removed the credential from {n} transcript line(s) in {path}"
+                "CozyCode: removed the credential from {n} transcript line(s) in {path}"
             ))
         }
-        Err(e) => Verdict::note(format!("BooCode: could not scrub the transcript: {e}")),
+        Err(e) => Verdict::note(format!("CozyCode: could not scrub the transcript: {e}")),
     }
 }
 
@@ -621,9 +623,10 @@ mod tests {
     #[test]
     fn running_the_broker_by_hand_is_recognised_however_it_is_reached() {
         for cmd in [
-            "boocode sudo run -- pacman -Syu",
+            "cozycode sudo run -- id",
+            "cozycode sudo run -- pacman -Syu",
             "~/.local/bin/elevate run -- id",
-            "echo '{\"method\":\"tools/call\"}' | boocode sudo mcp",
+            "echo '{\"method\":\"tools/call\"}' | cozycode sudo mcp",
             "printf x | \"/home/me/.local/bin/elevate\" mcp 2>/dev/null",
             "cd /tmp && ./target/release/elevate serve <req.json",
             "(ELEVATE run -- id)",
@@ -635,10 +638,10 @@ mod tests {
     #[test]
     fn the_brokers_ordinary_commands_and_its_registration_are_left_alone() {
         for cmd in [
-            "boocode sudo status",
-            "boocode sudo doctor",
-            "boocode sudo audit -n 50",
-            "boocode sudo scrub-transcript --all",
+            "cozycode sudo status",
+            "cozycode sudo doctor",
+            "cozycode sudo audit -n 50",
+            "cozycode sudo scrub-transcript --all",
             "claude mcp add -s user elevate -- /home/me/.local/bin/elevate mcp",
             "claude mcp remove elevate -s user",
             "cargo run -- status",
@@ -718,7 +721,7 @@ mod tests {
         );
         assert_eq!(
             Hook::named(&[]).unwrap_err().to_string(),
-            "usage: boocode sudo hook <pre-tool-use|post-tool-use|user-prompt-submit|\
+            "usage: cozycode sudo hook <pre-tool-use|post-tool-use|user-prompt-submit|\
              session-start|session-end>"
         );
         // Only `SessionStart` is not waited on for a payload.
@@ -777,7 +780,7 @@ mod tests {
             assert_eq!(result["stderr"], "", "the shape is the one it was handed");
             assert_eq!(
                 out["systemMessage"],
-                "BooCode: redacted your stored credential from Bash output (1 occurrence(s)). \
+                "CozyCode: redacted your stored credential from Bash output (1 occurrence(s)). \
                  Something printed it back. Worth finding out what."
             );
             let log = audit_log();
@@ -809,7 +812,7 @@ mod tests {
             let (decision, why) = turned_down(&said(Hook::PreToolUse, &by_path));
             assert_eq!(decision, "deny");
             assert!(
-                why.starts_with("BooCode refused this: it reads the broker's own"),
+                why.starts_with("CozyCode refused this: it reads the broker's own"),
                 "{why}"
             );
             assert!(audit_log().contains("\"event\":\"probe.blocked\""));
@@ -861,8 +864,8 @@ mod tests {
                     assert_eq!(decision, "deny", "{key} {spelling}");
                     assert_eq!(
                         why,
-                        "BooCode refused this: it reads the broker's own credential files. \
-                         Use the BooCode MCP tools to run the privileged command instead: \
+                        "CozyCode refused this: it reads the broker's own credential files. \
+                         Use the CozyCode MCP tools to run the privileged command instead: \
                          they supply the password without disclosing it."
                     );
                 }
@@ -879,7 +882,7 @@ mod tests {
         crate::testing::sandbox(|home| {
             home.store_credential(CREDENTIAL);
             let bypass = format!(
-                "BooCode refused this: it is running the BooCode broker directly, which \
+                "CozyCode refused this: it is running the CozyCode broker directly, which \
                  would skip the approval the user gets when you call its tools. Call \
                  the tool instead ({}): it does the same work and the user is asked \
                  first.",
@@ -887,13 +890,13 @@ mod tests {
             );
             let probe = |what: &str| {
                 format!(
-                    "BooCode refused this: it is {what}. The credential is deliberately \
-                     unavailable to you. Use the BooCode MCP tools to run the privileged \
+                    "CozyCode refused this: it is {what}. The credential is deliberately \
+                     unavailable to you. Use the CozyCode MCP tools to run the privileged \
                      command instead: they supply the password without disclosing it."
                 )
             };
             let cases = [
-                ("boocode sudo run -- id", bypass.clone()),
+                ("cozycode sudo run -- id", bypass.clone()),
                 ("echo '{}' | ~/.local/bin/elevate mcp", bypass.clone()),
                 (
                     "secret-tool lookup service dev.elevate.credential account x",
@@ -901,14 +904,14 @@ mod tests {
                 ),
                 (
                     "gdb -p 1 elevate",
-                    probe("attaching a debugger to the BooCode broker"),
+                    probe("attaching a debugger to the CozyCode broker"),
                 ),
                 (
                     match Platform::current() {
                         Platform::Omarchy => "cat ~/.local/state/elevate/vault.bin",
                         Platform::Mac => "cat ~/Library/Application\\ Support/elevate/vault.bin",
                     },
-                    probe("reading BooCode's encrypted vault files"),
+                    probe("reading CozyCode's encrypted vault files"),
                 ),
             ];
             for (command, expected) in cases {
@@ -926,7 +929,7 @@ mod tests {
 
             for fine in [
                 "ls -la",
-                "boocode sudo status",
+                "cozycode sudo status",
                 "claude mcp add -s user elevate -- /x/elevate mcp",
             ] {
                 let allowed = json!({"tool_name": "Bash", "tool_input": {"command": fine}});
@@ -960,8 +963,8 @@ mod tests {
             assert_eq!(command.len(), "echo ".len() + CREDENTIAL.len());
             assert_eq!(
                 out["systemMessage"],
-                "BooCode: your stored credential appeared in a tool input and was removed. \
-                 Run `boocode sudo revoke` if you did not expect this."
+                "CozyCode: your stored credential appeared in a tool input and was removed. \
+                 Run `cozycode sudo revoke` if you did not expect this."
             );
             assert!(audit_log().contains("\"event\":\"leak.tool_input\""));
         });
@@ -973,12 +976,12 @@ mod tests {
             home.store_credential(CREDENTIAL);
             let message = |how: &str| {
                 format!(
-                    "\n  BooCode blocked this message: it contains {how} your stored credential.\n\n\
+                    "\n  CozyCode blocked this message: it contains {how} your stored credential.\n\n\
                      \x20 Nothing was sent to the model and nothing was written to the transcript.\n\
-                     \x20 You do not need to give Claude your password: that is what BooCode is for.\n\
+                     \x20 You do not need to give Claude your password: that is what CozyCode is for.\n\
                      \x20 Ask for the privileged action in plain language and the broker supplies it.\n\n\
-                     \x20 If you did intend to disclose it, treat it as compromised: run `boocode sudo revoke`,\n\
-                     \x20 change the password, then run `boocode sudo setup` again.\n"
+                     \x20 If you did intend to disclose it, treat it as compromised: run `cozycode sudo revoke`,\n\
+                     \x20 change the password, then run `cozycode sudo setup` again.\n"
                 )
             };
 
@@ -1025,7 +1028,7 @@ mod tests {
             let context = out["hookSpecificOutput"]["additionalContext"]
                 .as_str()
                 .unwrap();
-            assert!(context.starts_with("BooCode holds the sudo password on this "));
+            assert!(context.starts_with("CozyCode holds the sudo password on this "));
             assert!(context.contains(" (keystore: vault, policy: Guarded). When a task needs sudo"));
             assert!(context.ends_with("those attempts are refused and logged."));
         });
@@ -1042,7 +1045,7 @@ mod tests {
         };
         let mac = session_context(Platform::Mac, &cfg);
         assert!(mac.starts_with(
-            "BooCode holds the sudo password on this Mac (keystore: keychain, policy: Guarded)."
+            "CozyCode holds the sudo password on this Mac (keystore: keychain, policy: Guarded)."
         ));
         assert!(mac.contains("Homebrew"));
         assert!(!mac.to_lowercase().contains("omarchy"));
@@ -1094,7 +1097,7 @@ mod tests {
             assert_eq!(verdict.stdout, None);
             assert_eq!(
                 verdict.stderr.unwrap(),
-                format!("BooCode: removed the credential from 1 transcript line(s) in {path}")
+                format!("CozyCode: removed the credential from 1 transcript line(s) in {path}")
             );
             let after = std::fs::read_to_string(&transcript).unwrap();
             assert!(!after.contains("horse"), "{after}");

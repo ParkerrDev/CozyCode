@@ -154,9 +154,9 @@ fn look(store: &Store, id: i64, live: &mut Live, first: bool) -> (bool, bool) {
 /// Puts what a turn says under the conversation.
 pub fn show(slot: &Slot, pane: &mut Pane) {
     let at = slot.base.min(pane.entries.len());
-    let old = pane.entries.split_off(at);
+    let mut old = pane.entries.split_off(at);
     let mut new = slot.live.as_ref().map_or_else(Vec::new, Live::entries);
-    page::keep_open(&old, &mut new);
+    page::keep_open(&mut old, &mut new);
     if let Some(report) = &slot.report {
         new.push(Entry::Reply {
             id: i64::MIN,

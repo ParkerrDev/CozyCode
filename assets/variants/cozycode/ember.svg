@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <title>CozyCode, Ember</title>
+  <defs>
+    <linearGradient id="flame" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop stop-color="#ffbb36"/>
+      <stop offset="1" stop-color="#ff5127"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop stop-color="#fff0a8"/>
+      <stop offset="1" stop-color="#ffb03a"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#flame)" d="M32 62C17 62 6 52 6 38Q6 27 16 17Q15 26 21 29C21 18 34 13 29 1C43 6 47 18 44 27Q50 24 51 19C56 25 58 31 58 38C58 52 47 62 32 62Z"/>
+  <path fill="url(#core)" d="M32 62C22 62 14 54 14 45C14 33 35 29 35 17C40 29 50 32 50 45C50 54 42 62 32 62Z"/>
+  <path fill="none" stroke="#542416" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" d="M24 39L30 45L24 51M35 51H42"/>
+</svg>

@@ -1,12 +1,11 @@
-//! `boocode sudo`: the saved password that agents use without seeing it.
+//! `cozycode sudo`: the saved password that agents use without seeing it.
 //!
-//! This is the command line over the `boocode-sudo` library, which never
-//! prints. `elevate`, the name it had as a program of its own, still works:
-//! hooks and settings outside `BooCode` call it that.
+//! This is the command line over the `cozycode-sudo` library, which never
+//! prints. Hooks and standalone clients use the same subcommand.
 
 use anyhow::{anyhow, bail};
-use boocode_sudo::report::Say;
-use boocode_sudo::{
+use cozycode_sudo::report::Say;
+use cozycode_sudo::{
     audit, claude, doctor, filter, harden, hooks, mcp, person, policy_cli, setup, transcript,
     usage, util,
 };
@@ -18,18 +17,17 @@ use std::process::ExitCode;
 /// The exit status a hook gives to stop what Claude Code was about to do.
 const EXIT_BLOCK: u8 = 2;
 
-/// The exit status `boocode sudo scrub` gives when it found the credential.
+/// The exit status `cozycode sudo scrub` gives when it found the credential.
 const EXIT_FOUND: u8 = 10;
 
-/// Answer for `boocode sudo`, for `elevate`, and for the `sudo` that agents
+/// Answer for `cozycode sudo` and the `sudo` shim that agents
 /// find first. Any other command line is not for here.
 pub fn asked() -> Option<ExitCode> {
     let mut args = std::env::args_os();
-    let program = args.next()?;
-    let called = std::path::Path::new(&program).file_name()? == "elevate";
-    let first = if called { None } else { args.next() };
+    args.next()?;
+    let first = args.next();
     let shim = first.as_deref().is_some_and(|name| name == "sudo-run");
-    if !called && !shim && first.is_none_or(|name| name != "sudo") {
+    if !shim && first.is_none_or(|name| name != "sudo") {
         return None;
     }
     // Before any credential is read: make this process undumpable and
@@ -46,7 +44,7 @@ pub fn asked() -> Option<ExitCode> {
     let status = match outcome {
         Ok(status) => status,
         Err(error) => {
-            let name = if shim { "sudo" } else { "BooCode" };
+            let name = if shim { "sudo" } else { "CozyCode" };
             terminal.err_line(format!("{name}: {error}"));
             1
         }
@@ -105,14 +103,14 @@ fn dispatch(args: &[String], gaps: &[String], term: &mut Terminal) -> anyhow::Re
         "install-claude" => done(claude::install(term)),
         "uninstall-claude" => done(claude::uninstall(term)),
         "version" | "--version" | "-V" => {
-            term.line(format!("boocode sudo {}", env!("CARGO_PKG_VERSION")));
+            term.line(format!("cozycode sudo {}", env!("CARGO_PKG_VERSION")));
             Ok(0)
         }
         "help" | "--help" | "-h" => {
             term.out(&usage::help());
             Ok(0)
         }
-        other => bail!("unknown command {other:?}. Run `boocode sudo help` for the list."),
+        other => bail!("unknown command {other:?}. Run `cozycode sudo help` for the list."),
     }
 }
 
@@ -125,36 +123,59 @@ where
     Ok(0)
 }
 
-/// `boocode sudo mcp`: speak MCP on standard input and output. An agent's own
-/// settings may start this one too. In a thread of ours it then goes as far
-/// as that thread may, and asks where the thread asks.
+/// Outside CozyCode, existing clients keep their own approval path.
 fn serve(term: &mut Terminal) -> anyhow::Result<u8> {
+    if thread().is_some() {
+        stand_down()?;
+    } else {
+        mcp::serve(
+            &mut std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+            term,
+        )?;
+    }
+    Ok(0)
+}
+
+/// Some providers start every configured server. Complete the handshake
+/// without duplicating CozyCode's tools or accepting stale calls.
+pub(crate) fn stand_down() -> anyhow::Result<()> {
+    use std::io::{BufRead as _, Read as _};
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();
-    let Some((thread, home)) = thread() else {
-        mcp::serve(&mut input, &mut output, term)?;
-        return Ok(0);
-    };
-    let store = match home {
-        Some(home) => omarchycode::Store::at(&home)?,
-        None => omarchycode::Store::open()?,
-    };
-    let root = omarchycode::access::Root::new(&store, Some(thread));
-    mcp::serve_with(&mut input, &mut output, term, &|params| {
-        let name = params.get("name").and_then(Value::as_str);
-        let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-        root.call(name.unwrap_or_default(), &arguments)
-            .unwrap_or_else(
-                |e| json!({"content": [{"type": "text", "text": e.to_string()}], "isError": true}),
-            )
-    })?;
-    Ok(0)
+    let mut line = String::new();
+    while input.by_ref().take(4 << 20).read_line(&mut line)? > 0 {
+        let message: Value = serde_json::from_str(&line)?;
+        line.clear();
+        let Some(id) = message.get("id") else {
+            continue;
+        };
+        let reply = match message.get("method").and_then(Value::as_str) {
+            Some("initialize") => {
+                json!({"protocolVersion": message.pointer("/params/protocolVersion")
+                .and_then(Value::as_str).unwrap_or("2025-06-18"), "capabilities":{"tools":{}},
+                "serverInfo":{"name":"cozycode-compat", "version":env!("CARGO_PKG_VERSION")}})
+            }
+            Some("tools/list") => json!({"tools":[]}),
+            Some("ping") => json!({}),
+            _ => {
+                json!({"isError":true,"content":[{"type":"text","text":"Use this thread's CozyCode tools."}]})
+            }
+        };
+        writeln!(
+            output,
+            "{}",
+            json!({"jsonrpc":"2.0","id":id,"result":reply})
+        )?;
+        output.flush()?;
+    }
+    Ok(())
 }
 
 /// The thread this process works for, and its workspace where that is known.
 /// Some agents start their servers without the environment they were given
 /// themselves, so the processes above this one are looked at too.
-fn thread() -> Option<(i64, Option<PathBuf>)> {
+pub(crate) fn thread() -> Option<(i64, Option<PathBuf>)> {
     if let Some(id) = std::env::var_os("OMARCHYCODE_THREAD") {
         return Some((id.to_str()?.parse().ok()?, None));
     }
@@ -192,7 +213,7 @@ fn named(environment: &[u8]) -> Option<(i64, Option<PathBuf>)> {
     Some((thread, value("PBRAINCODE_HOME").map(PathBuf::from)))
 }
 
-/// `boocode sudo run -- <command>`: the command's own exit status is ours.
+/// `cozycode sudo run -- <command>`: the command's own exit status is ours.
 fn run(args: &[String], term: &mut Terminal) -> anyhow::Result<u8> {
     let code = setup::run_command(args, person::at_a_terminal(), term)?;
     Ok(exit_status(code))
@@ -204,7 +225,7 @@ fn exit_status(code: i32) -> u8 {
     u8::try_from(code & 0xff).unwrap_or(1)
 }
 
-/// `boocode sudo scrub`: standard input to standard output, without the credential.
+/// `cozycode sudo scrub`: standard input to standard output, without the credential.
 fn scrub(args: &[String], term: &mut Terminal) -> anyhow::Result<u8> {
     let input = util::read_all(&mut std::io::stdin().lock())
         .map_err(|e| anyhow!("cannot read stdin: {e}"))?;
@@ -216,7 +237,7 @@ fn scrub(args: &[String], term: &mut Terminal) -> anyhow::Result<u8> {
     Ok(if filtered.found { EXIT_FOUND } else { 0 })
 }
 
-/// `boocode sudo hook <name>`: what Claude Code asks of a hook, answered.
+/// `cozycode sudo hook <name>`: what Claude Code asks of a hook, answered.
 fn hook(args: &[String], term: &mut Terminal) -> anyhow::Result<u8> {
     let hook = hooks::Hook::named(args)?;
     // What Claude Code sends, if it sends anything readable. `SessionStart`
@@ -277,7 +298,7 @@ impl Terminal {
             Some(e) => {
                 let mut stderr = std::io::stderr().lock();
                 // Nowhere left to say it if this fails too.
-                let _ = writeln!(stderr, "BooCode: cannot write to stdout: {e}");
+                let _ = writeln!(stderr, "CozyCode: cannot write to stdout: {e}");
                 ExitCode::FAILURE
             }
         }

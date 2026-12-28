@@ -79,12 +79,17 @@ impl Studio {
     /// Threads in the main list: neither put away below, nor only opened, nor
     /// on another computer, whose own list has them.
     pub fn listed(&self, t: &Thread) -> bool {
+        self.visible_thread(t) && !self.continued_elsewhere(t)
+    }
+
+    fn visible_thread(&self, t: &Thread) -> bool {
         self.shelf_of(t).is_none() && !self.unwritten(t) && self.origin(t.id).is_none()
     }
 
     /// A thread with nothing said in it and no draft for it.
     fn unwritten(&self, t: &Thread) -> bool {
         self.facts(t.id).is_some_and(|f| f.blank)
+            && self.active_goal(t.id).is_none()
             && !self.jobs.contains_key(&t.id)
             && !self.popped(t.id)
             && !self
@@ -101,7 +106,29 @@ impl Studio {
         }
     }
 
-    /// Every listed thread, the last one worked on first.
+    fn recent_key(&self, t: &Thread) -> (bool, Option<i64>) {
+        (
+            self.thread_running(t.id),
+            self.facts(t.id).and_then(|f| f.active),
+        )
+    }
+
+    // Only fold an unchanged handoff source while its continuation is listed.
+    fn continued_elsewhere(&self, t: &Thread) -> bool {
+        self.facts(t.id).is_some_and(|f| {
+            !f.unread
+                && !f.approval
+                && f.continued
+                    .and_then(|id| self.thread(id))
+                    .is_some_and(|next| self.visible_thread(next))
+        }) && self.waiting_draft(t.id).is_none()
+            && self.active_goal(t.id).is_none()
+            && !self.thread_running(t.id)
+            && self.home(t.id).is_none()
+            && !self.popped(t.id)
+    }
+
+    /// Working threads lead each device's list.
     pub fn recent_threads(&self) -> Vec<&Thread> {
         let mut threads: Vec<_> = self
             .data
@@ -110,24 +137,30 @@ impl Studio {
             .iter()
             .filter(|t| self.listed(t))
             .collect();
-        threads.sort_by_key(|t| Reverse(self.facts(t.id).and_then(|f| f.active)));
+        threads.sort_by_key(|t| Reverse(self.recent_key(t)));
         threads
     }
 
     /// Threads of every computer in one list, the last one worked on first.
     pub fn recent_rows(&self, mut list: El) -> El {
-        let mut all: Vec<(Option<i64>, El)> = self
+        let mut all: Vec<_> = self
             .recent_threads()
             .into_iter()
             .take(ROWS)
             .map(|t| {
-                let at = self.facts(t.id).and_then(|f| f.active);
+                let at = self.recent_key(t);
                 (at, self.thread_row(t, self.shape(true)))
             })
             .collect();
         all.extend(self.away_cards());
         all.sort_by_key(|(at, _)| Reverse(*at));
+        let idle = all.partition_point(|((working, _), _)| *working);
+        let rest = all.split_off(idle);
         for (_, card) in all {
+            list = list.child(card);
+        }
+        list = self.draft_rows(list);
+        for (_, card) in rest {
             list = list.child(card);
         }
         list
@@ -138,7 +171,7 @@ impl Studio {
     }
 
     /// Snoozed, settled and archived threads, each folded behind a count.
-    pub fn shelf_rows(&self, mut list: El) -> El {
+    pub fn shelf_rows(&self, mut list: El, groups: &mut crate::sidebar::Groups) -> El {
         let c = self.data.colors;
         for shelf in Shelf::ALL {
             let threads: Vec<_> = self
@@ -152,6 +185,7 @@ impl Studio {
             if threads.is_empty() {
                 continue;
             }
+            groups.shelves.push(shelf);
             let open = self.threads.shelves.contains(&shelf);
             let name = shelf.name();
             list = list.child(
@@ -214,8 +248,7 @@ impl Studio {
         let c = self.data.colors;
         let id = t.id;
         let open = self.row_menu(id);
-        let active = self.active.target;
-        let selected = active.thread == Some(id) && active.parent.is_none();
+        let pane = self.thread_pane(id);
         let editing = self
             .threads
             .editing
@@ -225,7 +258,7 @@ impl Studio {
             self.row_body(t, shape, row().px(9.).center_y())
         } else {
             let menu = references::Input::Menu(Some(id));
-            self.row_button(t, shape)
+            self.row_button(t, shape, pane)
                 .hover(c.text.alpha(0.))
                 .on_double_press(move |s: &mut Self, tx: &mut rune::Tx| {
                     s.act(Action::Thread(Input::Edit(id, Field::Title)), tx);
@@ -240,7 +273,7 @@ impl Studio {
             .key(format!("thread-row-{id}"))
             .hover_group()
             .child(item.grow(1.).min_w(0.).shrink());
-        let mut item = self.card(item, self.card_tone(t.project), selected || open);
+        let mut item = self.card(item, self.card_tone(t.project), pane, open);
         if editing.is_none() {
             item = item.child(
                 self.row_controls(t, open)
@@ -257,9 +290,9 @@ impl Studio {
 
     /// A thread's button outside the sidebar, as in search results.
     pub fn thread_item(&self, t: &Thread) -> El {
-        let selected = self.active.target.thread == Some(t.id);
-        let item = self.row_button(t, self.shape(true));
-        self.card(item, self.card_tone(t.project), selected)
+        let pane = self.thread_pane(t.id);
+        let item = self.row_button(t, self.shape(true), pane);
+        self.card(item, self.card_tone(t.project), pane, false)
     }
 
     fn row_controls(&self, t: &Thread, open: bool) -> El {
@@ -300,7 +333,7 @@ impl Studio {
             .group_opacity(if open { 1. } else { 0. }, 1.)
     }
 
-    fn row_button(&self, t: &Thread, shape: Shape) -> El {
+    fn row_button(&self, t: &Thread, shape: Shape, pane: Option<u8>) -> El {
         let c = self.data.colors;
         let id = t.id;
         let target = Target {
@@ -308,29 +341,33 @@ impl Studio {
             thread: Some(id),
             parent: None,
         };
-        let frame = button(
-            format!("thread-{id}"),
-            self.display_title(t),
-            c,
-            self.open_action(target),
-        )
-        .help(self.row_help(t))
-        .on_press_with(rune::Mods::CMD, move |s: &mut Self, tx: &mut rune::Tx| {
-            s.act(Action::Thread(Input::Beside(id)), tx);
-        })
-        .draggable(move |_: &Self| Some(rune::DragPayload::new(Carried(id))))
-        .drag_preview_label(self.display_title(t));
-        self.row_body(t, shape, frame)
+        let title = self.display_title(t);
+        let label = if self.active_goal(id).is_some() {
+            format!("{title}, active goal")
+        } else {
+            title.to_owned()
+        };
+        let frame = button(format!("thread-{id}"), label, c, self.open_action(target))
+            .help(self.row_help(t))
+            .on_press_with(rune::Mods::CMD, move |s: &mut Self, tx: &mut rune::Tx| {
+                s.act(Action::Thread(Input::Beside(id)), tx);
+            })
+            .draggable(move |_: &Self| Some(rune::DragPayload::new(Carried(id))))
+            .drag_preview_label(self.display_title(t));
+        self.row_body(t, shape, self.pane_button(frame, pane))
     }
 
     fn row_body(&self, t: &Thread, shape: Shape, frame: El) -> El {
         let face = Face {
+            icon: self
+                .thread_mark(t.id, 14.)
+                .map(|icon| icon.key(format!("thread-icon-{}", t.id))),
             project: self.card_project(t.project),
             branch: self
                 .thread_place(t.id)
                 .filter(|_| !self.loose(t.project))
                 .map(|p| p.branch.as_str()),
-            title: self.row_title(t),
+            title: self.marked_title(t),
             slot: self.row_slot(t),
             provider: self.provider_mark(&t.provider, 13.),
             draft: self.waiting_draft(t.id),
@@ -340,13 +377,51 @@ impl Studio {
         self.card_face(frame, shape, face)
     }
 
+    fn active_goal(&self, id: i64) -> Option<&str> {
+        self.data
+            .goals
+            .get(&id)
+            .filter(|goal| goal.state == omarchycode::goal::State::Active)
+            .map(|goal| goal.wanted.as_str())
+    }
+
+    // The title stays visible even in compact mode and when hover controls
+    // replace the status. A goal can also be active between two turns.
+    fn marked_title(&self, t: &Thread) -> El {
+        let title = self.row_title(t);
+        if self.active_goal(t.id).is_none() {
+            return title;
+        }
+        row()
+            .center_y()
+            .gap(5.)
+            .min_w(0.)
+            .shrink()
+            .grow(1.)
+            .child(
+                Icon::Goal
+                    .draw(14., self.data.colors.signal)
+                    .key(format!("thread-goal-{}", t.id))
+                    .label("Active goal"),
+            )
+            .child(title)
+    }
+
     /// The title, or the field that changes it or the thread's group.
     fn row_title(&self, t: &Thread) -> El {
         if let Some(field) = self.edit_field(t.id, false) {
             return field;
         }
         let unread = self.facts(t.id).is_some_and(|f| f.unread);
-        text(self.display_title(t).to_owned())
+        let name = self.display_title(t);
+        let title = if self.shelf_of(t) == Some(Shelf::Archived) && self.finding.found.is_some() {
+            format!("Archived · {name}")
+        } else if self.facts(t.id).is_some_and(|f| f.continued.is_some()) {
+            format!("Earlier · {name}")
+        } else {
+            name.to_owned()
+        };
+        text(title)
             .font(if unread { TITLE } else { LABEL })
             .color(self.data.colors.text)
             .truncate()
@@ -410,6 +485,12 @@ impl Studio {
         let facts = self.facts(t.id);
         if job.is_some_and(crate::worker::Job::stopping) {
             return status("Stopping", Icon::Stop, c.muted);
+        }
+        if self
+            .waiting_on(t.id)
+            .is_some_and(omarchycode::Permission::is_question)
+        {
+            return status("Question", Icon::Talk, Tone::Warning.ink(c));
         }
         if job.is_some_and(|j| j.permission.is_some()) || facts.is_some_and(|f| f.approval) {
             return status("Approval", Icon::Ask, Tone::Warning.ink(c));
@@ -550,6 +631,16 @@ impl Studio {
             self.display_title(t).to_owned(),
             format!("{} · {}", t.provider, self.thread_detail(t)),
         ];
+        if let Some(goal) = self.active_goal(t.id) {
+            let preview: String = goal
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(120)
+                .collect();
+            lines.push(format!("Active goal · {preview}"));
+        }
         if let Some(place) = self.thread_place(t.id) {
             lines.push(format!("Branch {}", place.branch));
             if place.worktree

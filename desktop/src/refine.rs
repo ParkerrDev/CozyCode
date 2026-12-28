@@ -34,8 +34,9 @@ const ASKS: [(&str, &str); 4] = [
 
 #[derive(Clone)]
 pub enum Input {
-    /// Refines what is selected in the prompt, or opens all of it.
+    /// The keyboard shortcut can also open the whole prompt.
     Open,
+    Selection,
     StopPart,
     UndoPart,
     /// Asks the model, with what to change.
@@ -137,11 +138,12 @@ fn act(input: Input) -> Action {
 impl Studio {
     pub fn refine_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
-            Input::Open => {
-                if !self.refine_part(tx) {
-                    self.open_refine(tx);
-                }
+            Input::Open
+                if self.active.draft.selected().is_empty() && !self.refine.inline.busy() =>
+            {
+                self.open_refine(tx);
             }
+            Input::Open | Input::Selection => self.refine_part(tx),
             Input::StopPart => self.refine.inline.stop(),
             Input::UndoPart => self.undo_part(tx),
             Input::Ask(change) => self.ask_refine(change),
@@ -323,24 +325,6 @@ impl Studio {
         self.dismiss(tx);
         self.focus_pane(number, tx);
         self.put_prompt(&text, tx);
-    }
-
-    pub fn refine_button(&self, number: u8) -> El {
-        let label = if self.part_chosen() {
-            "Refine selection"
-        } else {
-            "Refine prompt"
-        };
-        small(
-            format!("pane-{number}/refine"),
-            label,
-            Icon::Wand,
-            self.data.colors,
-            act(Input::Open),
-        )
-        .help(self.keys.hint(label, "refine"))
-        .w(24.)
-        .h(24.)
     }
 
     pub fn refine_view(&self) -> El {

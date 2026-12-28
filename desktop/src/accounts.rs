@@ -142,16 +142,22 @@ impl Studio {
     }
 
     /// A button under an error that says nobody is signed in.
-    pub fn sign_in_again(&self, account: &str, message: &omarchycode::Message) -> Option<El> {
+    pub fn sign_in_again(&self, pane: &crate::Pane, message: &omarchycode::Message) -> Option<El> {
+        if message.role != "error" || !omarchycode::fallback::signed_out(&message.body) {
+            return None;
+        }
+        // A fallback may already have changed the account in the composer.
+        let account = pane
+            .target
+            .thread
+            .and_then(|id| self.data.histories.get(&id))
+            .and_then(|h| h.prompts.range(..message.id).next_back())
+            .map_or(pane.provider.as_str(), |(_, p)| p.provider.as_str());
         let connected = matches!(
             self.accounts.known.get(account),
             Some(Ok(Status::Connected(_)))
         );
-        if message.role != "error"
-            || connected
-            || !omarchycode::fallback::signed_out(&message.body)
-            || !self.data.profiles.iter().any(|p| p.name == account)
-        {
+        if connected || !self.data.profiles.iter().any(|p| p.name == account) {
             return None;
         }
         let go = Action::Limits(crate::limits::Input::SignIn(account.to_owned()));
@@ -435,7 +441,7 @@ impl Studio {
         list.child(row().center_y().gap(10.)
             .child(self.provider_mark(provider, 23.))
             .child(text(format!("New {provider} account")).font(TITLE).color(c.text)))
-            .child(text("Choose a name for the model picker. BooCode will create a separate account folder on this device.")
+            .child(text("Choose a name for the model picker. CozyCode will create a separate account folder on this device.")
                 .font(BODY).color(c.muted).wrap())
             .child(row().child(self.field(&self.suggested_name(provider), true)))
             .child(row().center_y().gap(10.)

@@ -78,7 +78,8 @@ impl Server<'_> {
         if ask.changes.is_empty() {
             return Err(invalid("Say what to change"));
         }
-        self.store.edit_tasks(&ask.changes, By::Agent)?;
-        self.store.read_tasks(thread).map(Value::from)
+        self.store
+            .update_agent_tasks(thread, &ask.changes)
+            .map(Value::from)
     }
 }

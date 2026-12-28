@@ -361,7 +361,7 @@ impl Studio {
                         let found = SyncProfile::inspect(&path)
                             .map(|profile| Computer::of(path, &profile))
                             .map_err(|_| {
-                                "Choose a private sync profile created by boocode remote pair."
+                                "Choose a private sync profile created by cozycode remote pair."
                                     .to_owned()
                             });
                         s.contacted(String::new(), Contact::Joined(found, Ok(())));
@@ -636,7 +636,7 @@ fn join_error(error: &anyhow::Error) -> String {
     let text = error.to_string();
     if text.contains("rejected this key") {
         "This code was already used or has expired. Make a new one on the other computer.".into()
-    } else if text.contains("Expected a BooCode invitation") || text.contains("Invalid") {
+    } else if text.contains("Expected a CozyCode invitation") || text.contains("Invalid") {
         "That is not a pairing code. Copy it again from Settings, Sharing & access on the other computer.".into()
     } else if text.contains("Scan another") {
         "Use a code for adding a computer, made on another computer than this one.".into()

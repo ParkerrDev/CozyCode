@@ -76,6 +76,11 @@ fn a_goal_sends_its_thread_on_until_it_is_reached() -> Result<()> {
     wait_until(&mut rt, |s| stands(s, id).is_some_and(|(_, n)| n >= 1))?;
     assert_eq!(stands(&rt.state, id).map(|g| g.0), Some(State::Active));
     assert!(rt.find("pane-1/goal").is_some());
+    let mark = format!("thread-goal-{id}");
+    assert!(rt.find(&mark).is_some());
+    rt.update(|s, _| s.display.compact = true);
+    rt.frame(0.);
+    assert!(rt.find(&mark).is_some());
     say(dir.path(), "All of it.\nGOAL REACHED")?;
     hurry(&store, id)?;
     rt.state.goals_wait = None;
@@ -83,6 +88,7 @@ fn a_goal_sends_its_thread_on_until_it_is_reached() -> Result<()> {
     wait_until(&mut rt, |s| {
         s.goals_wait.is_none() && stands(s, id).is_some_and(|g| g.0 == State::Reached)
     })?;
+    assert!(rt.find(&mark).is_none());
     let messages = store.messages(id)?;
     assert!(messages.iter().any(|m| m.body == GO_ON));
     assert_eq!(messages.last().context("reply")?.body, "All of it.");
@@ -102,6 +108,11 @@ fn the_switches_change_a_goal_that_runs() -> Result<()> {
     store.set_goal(id, "Try")?;
     rt.update(|s, _| s.refresh());
     wait_until(&mut rt, |s| stands(s, id).is_some_and(|g| g.1 >= 1))?;
+    click(&mut rt, &format!("goal-edit-{id}"))?;
+    wait_until(&mut rt, |s| {
+        !s.busy() && s.data.goals.get(&id).is_some_and(|g| g.can_edit)
+    })?;
+    assert!(store.goal(id)?.is_some_and(|g| g.can_edit));
     let pause = format!("goal-pause-{id}");
     assert!(rt.find(&pause).is_none(), "it cannot be paused");
     click(&mut rt, &format!("goal-pausing-{id}"))?;
@@ -112,6 +123,7 @@ fn the_switches_change_a_goal_that_runs() -> Result<()> {
     wait_until(&mut rt, |s| {
         !s.busy() && stands(s, id).is_some_and(|g| g.0 == State::Paused)
     })?;
+    assert!(rt.find(&format!("thread-goal-{id}")).is_none());
     click(&mut rt, &format!("goal-pausing-{id}"))?;
     wait_until(&mut rt, |s| {
         stands(s, id).is_some_and(|g| g.0 == State::Active)

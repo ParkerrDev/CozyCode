@@ -31,6 +31,7 @@ pub enum Shape {
 
 /// The parts of one card.
 pub struct Face<'a> {
+    pub icon: Option<El>,
     /// The project's icon and name. Without one the thread is a plain chat.
     pub project: Option<(El, String)>,
     /// The branch its folder has checked out.
@@ -85,31 +86,51 @@ impl Studio {
         (!self.loose(project)).then(|| tone(self.project_name(project), self.data.colors))
     }
 
-    /// The card itself, in its project's color and stronger when open.
-    pub(super) fn card(&self, card: El, tone: Option<Color>, open: bool) -> El {
+    /// Keep the project color. An open pane has a stronger outline and the
+    /// focused one shares its accent and number with the pane header.
+    pub(super) fn card(
+        &self,
+        card: El,
+        tone: Option<Color>,
+        pane: Option<u8>,
+        highlighted: bool,
+    ) -> El {
         let c = self.data.colors;
-        let (fill, edge) = match (tone, open) {
-            (Some(tone), true) => (tone.alpha(0.16), tone.alpha(0.55)),
-            (Some(tone), false) => (tone.alpha(0.06), tone.alpha(0.16)),
-            (None, true) => (c.text.alpha(0.1), c.text.alpha(0.3)),
-            (None, false) => (c.text.alpha(0.035), c.text.alpha(0.09)),
+        let ink = tone.unwrap_or(c.text);
+        let (fill, edge, hover) = match pane {
+            Some(n) if n == self.active.number => (ink.alpha(0.21), c.signal, 0.25),
+            Some(_) => (ink.alpha(0.14), ink.alpha(0.60), 0.18),
+            None if highlighted => (ink.alpha(0.12), ink.alpha(0.30), 0.15),
+            None if tone.is_some() => (ink.alpha(0.06), ink.alpha(0.16), 0.12),
+            None => (ink.alpha(0.035), ink.alpha(0.09), 0.10),
         };
         card.radius(f32::from(self.options.shown().row_corner))
             .fill(fill)
             .border(1., edge)
-            .hover(tone.unwrap_or(c.text).alpha(0.12))
+            .hover(ink.alpha(hover))
+    }
+
+    pub(super) fn pane_button(&self, button: El, pane: Option<u8>) -> El {
+        button
+            .a11y_selected(pane == Some(self.active.number))
+            .children(pane.and_then(|n| {
+                let place = self.place(n);
+                self.pane_badge(n)
+                    .map(|badge| badge.key(format!("thread-pane-{place}")))
+            }))
     }
 
     /// Lays a card out in `frame`, as tall as what it says.
     pub(super) fn card_face(&self, frame: El, shape: Shape, face: Face<'_>) -> El {
         let c = self.data.colors;
         let named = shape != Shape::Folder;
-        let mark = match &face.project {
-            Some(_) => None,
-            None => Some(Icon::Chat.draw(14., c.muted)),
-        };
+        let mut mark = face.icon.or_else(|| {
+            face.project
+                .is_none()
+                .then(|| Icon::Chat.draw(14., c.muted))
+        });
         if shape == Shape::Slim {
-            let mark = face.project.map(|(mark, _)| mark).or(mark);
+            let mark = mark.or_else(|| face.project.map(|(mark, _)| mark));
             return frame
                 .h(34.)
                 .children(mark)
@@ -121,10 +142,10 @@ impl Studio {
         let mut slot = Some(face.slot);
         let mut lines = Vec::new();
         match face.project.filter(|_| named) {
-            Some((mark, name)) => {
+            Some((project_icon, name)) => {
                 let ink = tone(&name, c);
                 let head = line(LINE)
-                    .child(mark)
+                    .child(mark.take().unwrap_or(project_icon))
                     .child(cut(name, ink))
                     .children(branch.take().map(|b| self.branch_words(b)))
                     .child(el().grow(1.))
@@ -200,6 +221,7 @@ impl Studio {
         let words = first_line(pane);
         let ink = super::Tone::Warning.ink(c);
         let face = Face {
+            icon: None,
             project: self.card_project(project),
             branch: self
                 .project_root(project)
@@ -253,7 +275,7 @@ impl Studio {
                     .shrink(),
             )
             .child(drop);
-        self.card(row, self.card_tone(project), false)
+        self.card(row, self.card_tone(project), None, false)
     }
 
     /// A project's icon and name on a card. A chat has neither.

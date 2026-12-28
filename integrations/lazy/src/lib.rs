@@ -52,7 +52,7 @@ where
     let path = cache_path(&config);
     let cache = Cache::load(&path).unwrap_or_else(|e| {
         log.warn(format_args!(
-            "boocode lazy[{}]: ignoring the cache: {e}",
+            "cozycode lazy[{}]: ignoring the cache: {e}",
             config.name
         ));
         None

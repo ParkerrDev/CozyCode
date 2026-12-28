@@ -21,7 +21,7 @@ from workspace_fixture import empty_conversations
 LAUNCH = B + b"h"
 RELOAD, ESC, ENTER = b"\x12", b"\x1b", b"\r"
 RUST = STORE / "harness"
-MODES = ("Harness default", "P3 Code lean")
+MODES = ("Harness default", "CozyCode lean")
 APP = HERE.parent / "provider"
 
 
@@ -117,7 +117,7 @@ def controls(root):
         send(b"l")
         assert "Enter saves" not in text(send(ENTER, 80, 18))
         assert (store / "log.ktl").read_bytes() == baseline
-        assert "P3 Code lean for Claude Code? Enter saves" in text(send(b"l"))
+        assert "CozyCode lean for Claude Code? Enter saves" in text(send(b"l"))
         assert "Saved for future turns" in text(send(ENTER))
         assert "Already selected" in text(send(b"l"))
         assert "Reply 1 " in text(send(ENTER))
@@ -158,7 +158,7 @@ def stale(root):
             send(b"l")
             assert "Saved for future turns" in text(other(ENTER))
             assert "Ctrl+R to reload" in text(send(ENTER))
-            assert "Claude Code   P3 Code lean" in text(send(RELOAD))
+            assert "Claude Code   CozyCode lean" in text(send(RELOAD))
             assert "Already selected" in text(send(b"l"))
         assert changes(store, baseline) == 1
     print("terminal launch: stale reply version, changed measurement and two competing sessions")
@@ -288,7 +288,7 @@ def lost_reply(root):
             send(LAUNCH + b"l")
             for key in (ENTER, ENTER, b"l\r"):
                 assert "Ctrl+R to reload" in text(send(key))
-            assert "Claude Code   P3 Code lean" in text(send(RELOAD))
+            assert "Claude Code   CozyCode lean" in text(send(RELOAD))
             assert "Already selected" in text(send(b"l"))
     finally:
         terminal.TASK = d.BIN / "terminal"

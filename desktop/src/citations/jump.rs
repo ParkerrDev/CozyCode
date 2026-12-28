@@ -102,7 +102,7 @@ impl Studio {
         let thread = quote.thread;
         let row = format!("live-reply-{thread}");
         let mark = Hit {
-            row: Row::Reply,
+            row: Row::Reply(0),
             before: None,
             version: 0,
             ranges: std::iter::once(quote.span.clone()).collect(),
@@ -126,14 +126,16 @@ impl Studio {
         }
     }
 
-    pub fn live_marks(&self, thread: i64, job: &crate::Job) -> Marks<'_> {
+    /// What is marked in one message of a running turn.
+    pub fn live_marks(&self, thread: i64, job: &crate::Job, at: usize) -> Marks<'_> {
         if self.find.open_in(Some(thread)) {
-            return self.find.marks(Row::Reply, 0);
+            return self.find.marks(Row::Reply(at), 0);
         }
         if let Some((q, hit)) = &self.citing.live
             && q.thread == thread
             && let QuoteSource::Stream { turn } = &q.source
             && job.live.turn.as_ref() == Some(turn)
+            && job.live.writes(at)
         {
             return Marks::quote(hit);
         }

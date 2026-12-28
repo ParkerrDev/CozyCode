@@ -1,6 +1,6 @@
 //! Apple's own controls on the iPhone: where each stands and what it does.
 //!
-//! The pages describe a control as JSON. `boocode_native` builds it from `UIKit`
+//! The pages describe a control as JSON. `cozycode_native` builds it from `UIKit`
 //! inside a view that Rune places. A tap or a typed word comes back as a key,
 //! and [`State::poll_native`] runs what the page tied to it. Other systems have
 //! no such controls and draw their own.
@@ -83,13 +83,13 @@ impl Native {
         known.deeds.clear();
         if known.page != page {
             if !known.page.is_empty() {
-                boocode_native::blur();
+                cozycode_native::blur();
             }
             known.page = page;
         }
         if known.look != Some(look) {
             known.look = Some(look);
-            boocode_native::look(look.0, look.1);
+            cozycode_native::look(look.0, look.1);
         }
     }
 
@@ -109,7 +109,7 @@ impl Native {
                 spec: String::new(),
             });
         if place.spec != words {
-            boocode_native::put(&place.view, name, &words);
+            cozycode_native::put(&place.view, name, &words);
             place.spec = words;
         }
         el().key(name.to_owned()).native_view(&place.view)
@@ -120,7 +120,7 @@ impl Native {
         let words = spec.map_or_else(String::new, Value::to_string);
         let mut known = self.known.borrow_mut();
         if known.over != words {
-            boocode_native::present(&words);
+            cozycode_native::present(&words);
             known.over = words;
         }
     }
@@ -207,7 +207,7 @@ impl State {
     pub fn poll_native(&mut self, tx: &mut Tx) -> bool {
         let mut any = false;
         for _ in 0..MOST {
-            let Some((key, value)) = boocode_native::take() else {
+            let Some((key, value)) = cozycode_native::take() else {
                 break;
             };
             any = true;
@@ -224,7 +224,7 @@ impl State {
             return;
         };
         if !deed.quiet {
-            boocode_native::blur();
+            cozycode_native::blur();
             tx.blur();
         }
         let text = match counted(value) {

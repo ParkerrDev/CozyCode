@@ -26,6 +26,23 @@ impl Studio {
     }
 }
 
+/// The logo of an agent, and the color it is known by when it has one.
+pub struct Artwork {
+    pub icon: Option<&'static rune::Icon>,
+    pub logo: Option<u32>,
+}
+
+pub fn artwork(command: &str, dark: bool) -> Artwork {
+    Artwork {
+        icon: marks::logo(command, dark),
+        logo: match command {
+            "claude" => Some(0x00d9_7757),
+            "agy" | "antigravity" => Some(0x005b_87bf),
+            _ => None,
+        },
+    }
+}
+
 pub fn monogram(name: &str, size: f32, c: Colors) -> El {
     marks::monogram(name, size, c.dark())
 }

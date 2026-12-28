@@ -210,7 +210,7 @@ pub(super) async fn communicate(
         answer: Reply::default(),
         plan: req.planned(),
     };
-    let init = json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"p3code","version":env!("CARGO_PKG_VERSION")}});
+    let init = json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"cozycode","version":env!("CARGO_PKG_VERSION")}});
     let response = client.call(req, (1, "initialize"), init, &mut emit).await?;
     check(
         response.get("protocolVersion").and_then(Value::as_u64) == Some(1),

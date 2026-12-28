@@ -72,9 +72,9 @@ pub fn draw(mark: &'static Icon, size: f32, color: Color) -> El {
     icon(mark, size).color(color)
 }
 
-/// A plain file.
-pub fn file_mark(size: f32, color: Color) -> El {
-    draw(&FILES, size, color)
+/// The icon of a pull request in this state.
+pub fn phase_icon(state: Phase) -> &'static Icon {
+    phase(Kind::Pull, state).0
 }
 
 /// Where a pull request stands, in its color.

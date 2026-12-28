@@ -30,7 +30,6 @@ impl Studio {
     /// Nobody can tell whether a message arrived. It stays in sight, and the
     /// person says whether it goes again.
     pub fn may_have_arrived(&mut self, id: i64, doubt: Doubt) {
-        self.follow_work(id);
         let Some(job) = self.jobs.remove(&id) else {
             return;
         };

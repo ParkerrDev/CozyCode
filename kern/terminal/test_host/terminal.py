@@ -387,7 +387,7 @@ def main(args):
                 interact(task)
                 return task.wait(timeout=2)
     except WorkspaceError as error:
-        print(f"P3 Code: {error}", file=sys.stderr)
+        print(f"CozyCode: {error}", file=sys.stderr)
         return 2
     except Interrupted as error:
         return 128 + error.args[0]

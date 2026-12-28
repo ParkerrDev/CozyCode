@@ -58,14 +58,14 @@ impl Studio {
         let c = self.data.colors;
         if !self.keep.ready {
             let detail = if self.keep.saved.is_none() {
-                "Looking for keep…"
+                "Loading passwords…"
             } else {
-                "keep is the password manager agents ask through. Install it with ./install.sh in its folder, or update it if you already have it. This page fills in by itself."
+                "Check that CozyCode is up to date and your login keyring is unlocked."
             };
             return list.child(section(
                 c,
                 "Passwords",
-                [Line::new("no-keep", "keep is not ready", detail).show(c, row())],
+                [Line::new("no-keep", "Passwords unavailable", detail).show(c, row())],
             ));
         }
         list.child(self.check_section())

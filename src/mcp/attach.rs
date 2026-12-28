@@ -31,9 +31,7 @@ fn quoted(text: &str) -> String {
 
 impl Attachment {
     pub(crate) fn new(store: &Store, db: &rusqlite::Connection, thread: i64) -> Result<Self> {
-        let program = std::env::current_exe()?
-            .canonicalize()?
-            .with_file_name("omarchycode");
+        let program = crate::install_dir()?.join("omarchycode");
         let listen = (Switch::Aware.on(db)? || crate::tasks::planned(db)?).then(|| {
             format!(
                 "PBRAINCODE_HOME={} {} overheard {thread}",
@@ -73,11 +71,24 @@ impl Attachment {
             .collect()
     }
 
-    fn variables(&self) -> [(&'static str, String); 2] {
-        [
+    fn variables(&self) -> Vec<(&'static str, String)> {
+        let mut variables = vec![
             ("OMARCHYCODE_THREAD", self.thread.to_string()),
             ("PBRAINCODE_HOME", self.data.to_string_lossy().into_owned()),
-        ]
+        ];
+        // Some clients start servers with a minimal environment. Pass only
+        // the session addresses needed by the keyring and approval dialogs.
+        for key in [
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+            "WAYLAND_DISPLAY",
+            "DISPLAY",
+        ] {
+            if let Ok(value) = std::env::var(key) {
+                variables.push((key, value));
+            }
+        }
+        variables
     }
 
     fn entry(&self) -> Value {
@@ -108,7 +119,9 @@ impl Attachment {
         let name = format!("mcp_servers.{NAME}");
         let env = self
             .variables()
+            .into_iter()
             .map(|(k, v)| format!("{k}={}", json!(v)))
+            .collect::<Vec<_>>()
             .join(",");
         let mut values = vec![
             format!("{name}.command={}", json!(self.program)),

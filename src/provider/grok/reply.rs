@@ -29,7 +29,7 @@ impl Reply {
         self.requested = true;
         if !self.text.is_empty() {
             self.text.clear();
-            emit(Output::Preview("\n\n"));
+            emit(Output::NextMessage);
         }
     }
 

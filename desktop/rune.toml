@@ -1,0 +1,10 @@
+[dev]
+package = "omarchycode-desktop"
+bin = "omarchycode-desktop"
+interactive = false
+patch = [
+  "src/view.rs", "src/top.rs", "src/sidebar.rs", "src/side.rs", "src/frame.rs",
+  "src/controls.rs", "src/theme.rs", "src/prose.rs", "src/strip.rs",
+  "src/limits/*.rs", "src/work/*.rs", "src/tasks/*.rs", "src/threads/*.rs",
+  "src/settings/*.rs", "src/pictures/*.rs", "src/picker/*.rs", "src/extend/*.rs",
+]

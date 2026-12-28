@@ -380,7 +380,8 @@ impl Cache {
             Some(Entry::Said { body, files, .. }) => {
                 if !slot.holds(body) {
                     let whole = self.more.contains(&(slot.key, None));
-                    slot.doc = plain::said(body, files, width, whole);
+                    let words = omarchycode::mentions::plain(body);
+                    slot.doc = plain::said(&words, files, width, whole);
                     slot.raw = Some(body.clone());
                     slot.done = true;
                 }

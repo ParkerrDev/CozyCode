@@ -6,6 +6,7 @@ use crate::{
     over::{Row, Sheet},
 };
 use anyhow::{Result, ensure};
+use omarchycode::mentions::plain;
 
 /// Messages one box holds at most.
 const MOST: usize = 20_000;
@@ -25,7 +26,8 @@ impl App {
         let id = self.active_id()?;
         let (messages, older) = self.store.search_message_page(id, find.trim(), before)?;
         let row = |m: &omarchycode::Message| {
-            let words: Vec<&str> = m.body.split_whitespace().take(WORDS).collect();
+            let body = plain(&m.body);
+            let words: Vec<&str> = body.split_whitespace().take(WORDS).collect();
             Row::new(words.join(" "), Act::Revise(m.id))
                 .detail(if m.role == "user" { "You" } else { "Agent" })
                 .hint(if m.edited { "edited" } else { "" })
@@ -51,7 +53,8 @@ impl App {
     fn some_prompts(&self, find: &str) -> Result<Vec<Row>> {
         let all = self.store.prompts(find.trim())?.into_iter();
         let row = |body: String| {
-            let words: Vec<&str> = body.split_whitespace().take(WORDS).collect();
+            let shown = plain(&body);
+            let words: Vec<&str> = shown.split_whitespace().take(WORDS).collect();
             let words = words.join(" ");
             Row::new(words, Act::Put(body))
         };

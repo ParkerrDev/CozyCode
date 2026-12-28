@@ -69,6 +69,9 @@ pub struct Message {
     pub id: i64,
     pub role: String,
     pub body: String,
+    /// What to show of a message that names files, skills and the like.
+    #[serde(default)]
+    pub shown: Option<String>,
     pub edited: bool,
     #[serde(default)]
     pub can_redo: bool,
@@ -138,6 +141,20 @@ impl std::fmt::Display for Removed {
 }
 
 impl std::error::Error for Removed {}
+
+/// No address answered, so the one-use code has not been sent.
+#[derive(Debug)]
+struct Unreachable(u16);
+
+impl std::fmt::Display for Unreachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "No response. On the computer, check Phone access and port {} in Settings > Sharing & access.",
+            self.0
+        )
+    }
+}
 
 pub fn removed(error: &anyhow::Error) -> bool {
     error.is::<Removed>()
@@ -238,6 +255,8 @@ pub enum Reply {
     Disconnected,
     /// Connected, and whether the phone will remember it.
     Paired(Box<Gateway>, bool),
+    /// The invitation is still usable after the person fixes network access.
+    UnsentInvite(Box<Home>, String),
     /// No computer is remembered.
     Alone,
     Projects(Workspace),
@@ -305,15 +324,16 @@ impl Gateway {
     /// the computers the phone has.
     pub fn join((mut fleet, mut home): (Fleet, Home)) -> Result<Reply> {
         fleet.check_room(&home)?;
-        let data = Self::Home(home.clone())
-            .exchange(PAIR, Some(&home.claim()), 1024)
-            .map_err(|error| {
-                if removed(&error) {
-                    anyhow::anyhow!("This code was used or is too old. Show a new one.")
-                } else {
-                    error
-                }
-            })?;
+        let attempt = Self::Home(home.clone()).exchange(PAIR, Some(&home.claim()), 1024);
+        let data = match attempt {
+            Err(error) if error.is::<Unreachable>() => {
+                return Ok(Reply::UnsentInvite(Box::new(home), error.to_string()));
+            }
+            Err(error) if removed(&error) => {
+                bail!("This code was used or is too old. Show a new one.")
+            }
+            other => other?,
+        };
         home.accept(serde_json::from_slice(&data)?)?;
         fleet.put(home);
         fleet.eager = false;
@@ -397,7 +417,8 @@ impl Gateway {
                 20
             }));
         if let Self::Home(home) = self {
-            client = client.resolve(NAME, home.reach(TUNNEL)?);
+            let address = home.reach(TUNNEL).with_context(|| Unreachable(home.port))?;
+            client = client.resolve(NAME, address);
         }
         let client = client.build()?;
         let (origin, auth) = self.destination()?;

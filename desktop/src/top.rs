@@ -1,7 +1,7 @@
 //! The bar over the conversation. On the left, whose thread this is and a
-//! menu with what can be done with it. On the right three buttons: details,
-//! the way to the terminal app and the side panel. Splitting and a shell in
-//! this folder are lines in the menu.
+//! menu with what can be done with it. On the right four buttons: details, a
+//! second pane, the way to the terminal app and the side panel. A shell in
+//! this folder is a line in the menu.
 use crate::{
     Action, Panel, Studio,
     controls::{CAPTION, Icon, LABEL, TITLE, button, small},
@@ -71,7 +71,7 @@ impl Studio {
             .center_y()
             .pl(14. + if rail { 0. } else { frame.leading })
             .pr(14. + frame.trailing)
-            .gap(4.);
+            .gap(self.live.size("toolbar_gap"));
         if !rail {
             let toggle = if narrow {
                 Action::Show(Panel::Navigation)
@@ -107,30 +107,45 @@ impl Studio {
         let c = self.data.colors;
         let act = Action::Bar;
         let lit = |on: bool| if on { c.tint } else { c.text.alpha(0.) };
-        let mut buttons = vec![
-            small(
-                "details",
-                "Thread details",
-                Icon::Details,
-                c,
-                act(Input::Details),
-            )
-            .has_popup(rune::HasPopup::Dialog)
-            .fill(lit(self.top.details)),
-        ];
-        // With more panes each has its own.
-        if self.others.is_empty() {
-            buttons.push(self.popout_button(self.active.number));
-        }
-        if self.side_fits(room) {
-            let open = self.side_open();
-            buttons.push(
-                small("side", "Side panel", Icon::Panel, c, act(Input::Side))
-                    .checked(open)
-                    .fill(lit(open)),
-            );
-        }
-        buttons
+        self.live
+            .order("toolbar")
+            .into_iter()
+            .filter_map(|part| match part {
+                "details" => Some(
+                    small(
+                        "details",
+                        "Thread details",
+                        Icon::Details,
+                        c,
+                        act(Input::Details),
+                    )
+                    .has_popup(rune::HasPopup::Dialog)
+                    .fill(lit(self.top.details)),
+                ),
+                "split" => Some(self.split_button()),
+                "popout" if self.others.is_empty() => Some(self.popout_button(self.active.number)),
+                "side" if self.side_fits(room) => {
+                    let open = self.side_open();
+                    Some(
+                        small("side", "Side panel", Icon::Panel, c, act(Input::Side))
+                            .checked(open)
+                            .fill(lit(open)),
+                    )
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// One for the window, so no pane needs its own.
+    fn split_button(&self) -> El {
+        let c = self.data.colors;
+        let help = if self.space() {
+            self.keys.hint("Split pane", "split")
+        } else {
+            "Close a pane to open another".into()
+        };
+        small("split", "Split pane", Icon::Split, c, Action::Split).help(help)
     }
 
     pub fn side_fits(&self, room: f32) -> bool {
@@ -150,7 +165,7 @@ impl Studio {
     fn place_button(&self) -> El {
         let c = self.data.colors;
         let project = self.active.target.project;
-        let mark = self.project_mark(project, 18.);
+        let mark = self.target_mark(self.active.target, 18.);
         let place = if self.is_away(&self.active) {
             let help = format!("On {}", self.runs_on(&self.active).0);
             button("folder", "Project", c, Action::Bar(Input::Details)).help(help)
@@ -382,7 +397,7 @@ mod tests {
     use crate::{check::click, tests::workspace};
 
     #[test]
-    fn three_buttons_lead_to_everything() -> anyhow::Result<()> {
+    fn a_few_buttons_lead_to_everything() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let mut rt = workspace(&dir, 1)?;
         for gone in [
@@ -391,7 +406,6 @@ mod tests {
             "activity",
             "devices-bar",
             "find-in-thread",
-            "split",
             "terminal",
         ] {
             assert!(rt.find(gone).is_none(), "{gone} is still there");
@@ -424,7 +438,6 @@ mod tests {
         click(&mut rt, "pane-2/menu")?;
         assert!(rt.find("thread-menu-split").is_some());
         assert!(rt.find("thread-menu-rename").is_none());
-        assert!(rt.find("split").is_none(), "the split button is back");
         rt.key(rune::Key::Escape.into());
         rt.frame(0.);
         let shortcut = rune::KeyEvent {
@@ -434,6 +447,36 @@ mod tests {
         rt.update(|s, tx| assert!(s.key(&shortcut, tx)));
         rt.frame(0.);
         assert_eq!(rt.state.panes().count(), 3, "the shortcut did not split");
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_thread_splits_from_the_top_bar() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 1)?;
+        rt.update(|s, tx| {
+            s.select(crate::Target::blank(s.active.target.project), tx);
+            tx.settle();
+        });
+        rt.frame(0.);
+        assert_eq!(rt.state.active.target.thread, None);
+        for panes in 2..=4 {
+            click(&mut rt, "split")?;
+            assert_eq!(rt.state.panes().count(), panes);
+        }
+        for pane in 1..=4 {
+            let own = format!("pane-{pane}/split");
+            assert!(rt.find(&own).is_none(), "a pane has its own button");
+        }
+        // With no room left it stays where it is and says why nothing opens.
+        assert_eq!(rt.state.note, None);
+        click(&mut rt, "split")?;
+        assert_eq!(rt.state.panes().count(), 4);
+        assert!(rt.state.note.is_some(), "it does not say why");
+        rt.update(|s, tx| s.close_pane(4, tx));
+        rt.frame(0.);
+        click(&mut rt, "split")?;
+        assert_eq!(rt.state.panes().count(), 4);
         Ok(())
     }
 }

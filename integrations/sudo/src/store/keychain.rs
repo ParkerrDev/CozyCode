@@ -10,7 +10,7 @@
 //!
 //! The item is a generic password under the service [`SERVICE`] and the
 //! per-install account. macOS puts the program that created it on the item's
-//! list of programs allowed to read it, so BooCode reads it without a word,
+//! list of programs allowed to read it, so CozyCode reads it without a word,
 //! and any other program that asks makes macOS ask the user first.
 //!
 //! [`SERVICE`]: crate::config::SERVICE

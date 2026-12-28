@@ -120,6 +120,7 @@ pub(super) fn folder(folder: &Path, origin: Origin, prefix: Option<&str>) -> Vec
             let name = head.name.unwrap_or_else(|| file.to_owned());
             Some(Skill {
                 name: prefix.map_or_else(|| name.clone(), |p| format!("{p}:{name}")),
+                title: None,
                 detail: head.detail,
                 origin,
                 path: Some(path),
@@ -143,7 +144,7 @@ pub(super) fn upward(folder: &Path) -> Vec<&Path> {
 }
 
 /// Where each agent looks, nearest first. A name found twice counts once.
-fn places(profile: &Profile, project: &Path) -> Vec<(PathBuf, Origin)> {
+pub(super) fn places(profile: &Profile, project: &Path) -> Vec<(PathBuf, Origin)> {
     let Some(home) = home() else {
         return Vec::new();
     };

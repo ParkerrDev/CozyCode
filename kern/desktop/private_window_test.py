@@ -81,12 +81,12 @@ def window(program, root, private, *, args=None, refused=False, slot=1, clipboar
                         return
                     expect(peer, message(1, 1, 2), message(1, 0, 3))
                     if command[1] == "--new-workspace":
-                        configure(peer, minimum=True, title=b"P3 Code (new workspace)")
+                        configure(peer, minimum=True, title=b"CozyCode (new workspace)")
                     elif command[1] == "--workspace":
-                        title = f"P3 Code (local workspace, private session {slot})".encode()
+                        title = f"CozyCode (local workspace, private session {slot})".encode()
                         configure(peer, minimum=True, title=title)
                     elif command[1] == "--store":
-                        configure(peer, minimum=True, title=b"P3 Code (read-only snapshot)")
+                        configure(peer, minimum=True, title=b"CozyCode (read-only snapshot)")
                     else:
                         configure(peer, minimum=True)
                     if clipboard:

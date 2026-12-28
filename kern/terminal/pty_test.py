@@ -18,9 +18,9 @@ ENTER = b"\x1b[?1049h\x1b[?25l\x1b[?2004h"
 LEAVE = b"\x1b[0m\x1b[?25h\x1b[?2004l\x1b[?1049l"
 
 
-def read_until(fd, target):
+def read_until(fd, target, timeout=6):
     output = bytearray()
-    end = monotonic() + 6
+    end = monotonic() + timeout
     while len(output) < 4194304:
         left = end - monotonic()
         if left <= 0 or not select.select([fd], [], [], left)[0]:

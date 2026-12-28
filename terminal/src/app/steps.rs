@@ -17,6 +17,7 @@ fn kind(name: &str) -> StepKind {
         | "apply_patch" | "patch" | "Create file" | "Write" | "write" | "Delete file" => {
             StepKind::Change
         }
+        NOTE => StepKind::Note,
         "Subagent" | "subagent" | "Agent" | "Task" | "task" => StepKind::Agent,
         _ => StepKind::Other,
     }
@@ -38,7 +39,7 @@ fn title(tool: &Tool, kind: StepKind) -> String {
     match (tool.name.as_str(), words) {
         (NOTE, _) if !asked.is_empty() => asked.to_owned(),
         (name, "") => name.to_owned(),
-        (name, words) if kind == StepKind::Other && name != NOTE => format!("{name}: {words}"),
+        (name, words) if kind == StepKind::Other => format!("{name}: {words}"),
         (_, words) => words.to_owned(),
     }
 }

@@ -1,9 +1,8 @@
-"""Compare the sent prompt catalog to the SQL used by the Rust store."""
+"""Compare the sent prompt catalog to the original SQLite substring search."""
 from contextlib import closing
 import json
 import os
 from pathlib import Path
-import re
 import sqlite3
 import tempfile
 
@@ -34,8 +33,9 @@ def results(catalog, query):
 
 
 def reference(scene, cat):
-    source = (Path(__file__).resolve().parents[2] / "src/store.rs").read_text()
-    query = re.search(r'"(SELECT body FROM prompts WHERE instr[^"]+)"', source)[1]
+    # src/store.rs at 1518f07d, before the Rust app switched to fuzzy ranking.
+    query = ("SELECT body FROM prompts WHERE instr(lower(body),lower(?))>0 "
+             "AND reusable(body) ORDER BY id DESC LIMIT ?")
     before = image(scene)
     with closing(sqlite3.connect(":memory:")) as db:
         db.create_function("reusable", 1, lambda text: int(

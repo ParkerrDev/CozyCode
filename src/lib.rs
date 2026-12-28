@@ -1,4 +1,4 @@
-//! Shared local state and provider execution for `P3 Code`.
+//! Shared local state and provider execution for `CozyCode`.
 pub mod abilities;
 pub mod access;
 mod accounts;
@@ -9,6 +9,8 @@ mod brain;
 mod branches;
 pub mod browser;
 mod handoff;
+pub mod metal;
+pub mod questions;
 pub use handoff::{Endpoint, PromptModel, Shared, Transfer, TransferState};
 pub mod around;
 pub mod choices;
@@ -23,18 +25,20 @@ pub mod refine;
 pub mod routines;
 pub mod switches;
 pub mod typed;
-pub use branches::{Branch, BranchStart, RewindPoint};
+pub use branches::{Branch, BranchStart, EditedPrompt, PromptVersions, RewindPoint};
 pub use citation::{Citation, MAX_CITATIONS, MAX_EXCERPT, QuoteSource};
 mod rpc;
 pub use brain::skills;
 pub use brain::{
     ActionEvidence, ActionLog, ActionMatch, ActionRevision, Brain, CountLesson, CountReview,
-    FailedCounts, PickHistory, Suggestion, Teach,
+    FailedCounts, PickHistory, Reviewed, Suggestion, Teach,
 };
 mod appearance;
 pub use appearance::{
     Palette, desktop_corner, desktop_font, over, palette, system_sans, theme_path, vetro,
 };
+mod install;
+pub use install::install_dir;
 mod icon;
 pub use icon::{install_icon, themed_icon};
 mod analysis;
@@ -51,6 +55,7 @@ mod listing;
 pub use listing::folder_files;
 mod folder;
 pub use folder::REPLACED;
+pub mod checkout;
 pub mod frontier;
 pub mod fuzzy;
 mod git;
@@ -60,16 +65,20 @@ pub mod github;
 pub mod goal;
 pub mod habits;
 mod history;
+pub mod identity;
 pub mod incidents;
 pub mod interface;
 pub mod lab;
 pub mod ladder;
+pub mod live_ui;
 mod lock;
 pub mod machine;
 pub mod manifest;
 pub mod mcp;
+pub mod mentions;
 pub mod meter;
 mod model;
+pub use model::{CONTINUE_SELECTION, QueuedSelection, Selection, SelectionChange, SelectionResume};
 pub mod names;
 pub mod notices;
 pub mod organize;
@@ -81,6 +90,7 @@ pub use history::{
 pub mod pools;
 mod provider;
 pub use provider::auth::{AccountRequest, AccountStatus};
+pub use provider::discovery::claude_reset::{ClaudeMenu, ResetKey};
 pub use provider::discovery::{
     AvailableModel, Challenge, ListedModel, OpenCodeModel, split_effort,
 };
@@ -89,7 +99,13 @@ pub mod quota;
 pub mod recovery;
 mod run;
 mod send_grace;
-pub use send_grace::{MAX_PROMPT_BYTES, local_prompt};
+pub use send_grace::MAX_PROMPT_BYTES;
+
+/// Local commands never start a model turn.
+#[must_use]
+pub fn local_prompt(body: &str) -> bool {
+    metal::local_prompt(body).unwrap_or_else(|| send_grace::local_prompt(body))
+}
 mod harness;
 mod scratch;
 pub mod seat;
@@ -146,8 +162,8 @@ pub enum Error {
     Data(#[from] serde_json::Error),
     #[error("Stopped")]
     Stopped,
-    /// A newer P3 Code wrote this workspace. Retrying cannot help.
-    #[error("This workspace needs a compatible version of BooCode.")]
+    /// A newer CozyCode wrote this workspace. Retrying cannot help.
+    #[error("This workspace needs a compatible version of CozyCode.")]
     Incompatible,
 }
 

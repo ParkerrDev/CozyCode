@@ -166,7 +166,7 @@ impl Studio {
         } else {
             (
                 "Connect a phone",
-                "Scan with BooCode on your phone, once per computer.",
+                "Scan with CozyCode on your phone, once per computer.",
             )
         };
         let mark = if self.devices.scan.connected {
@@ -189,33 +189,40 @@ impl Studio {
 
     /// The top of the devices list.
     pub(crate) fn phone_card(&self) -> El {
-        col()
+        let card = col()
             .key("phone-card")
             .w_full()
             .gap(12.)
-            .child(row().w_full().center().child(self.phone_code()))
-            .child(self.phone_words())
             .children(self.wall_line())
+            .child(row().w_full().center().child(self.phone_code()))
+            .child(self.phone_words());
+        if matches!(self.devices.status, Some(Err(_))) {
+            return self.devices.feedback(card, self.data.colors);
+        }
+        card
     }
 
     fn wall_line(&self) -> Option<El> {
         let c = self.data.colors;
         let door = self.devices.door;
-        (door.on && door.walled).then(|| {
+        (door.on && door.firewall == omarchycode_remote::Firewall::Enabled).then(|| {
             row()
                 .gap(8.)
                 .center_y()
                 .child(
-                    text("The firewall blocks phones.")
-                        .font(LABEL)
-                        .color(c.muted)
-                        .grow(1.)
-                        .shrink()
-                        .min_w(0.)
-                        .wrap(),
+                    text(format!(
+                        "For Wi-Fi, allow port {} on private networks.",
+                        door.port
+                    ))
+                    .font(LABEL)
+                    .color(c.muted)
+                    .grow(1.)
+                    .shrink()
+                    .min_w(0.)
+                    .wrap(),
                 )
                 .child(
-                    outline(
+                    primary(
                         "phone-wall-menu",
                         "Open port",
                         c,

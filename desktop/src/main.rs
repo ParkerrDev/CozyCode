@@ -3,12 +3,14 @@ mod access;
 mod accounts;
 mod actions;
 mod activity;
+mod aside;
 mod ask;
 mod auto;
 #[cfg(test)]
 mod auto_tests;
 mod branches;
 mod check;
+mod chips;
 mod citations;
 mod clock;
 mod control;
@@ -45,6 +47,7 @@ mod keep;
 mod keys;
 mod lab;
 mod layout;
+mod layout_check;
 mod library;
 mod limits;
 mod market;
@@ -55,6 +58,7 @@ mod notices;
 mod outbox;
 mod panels;
 mod picker;
+mod pictures;
 mod places;
 mod popout;
 mod popup;
@@ -62,6 +66,7 @@ mod presets;
 mod profiles;
 mod projects;
 mod prose;
+mod questions;
 mod reading;
 mod recovery;
 mod references;
@@ -86,6 +91,7 @@ mod update;
 use layout::{Pane, PaneAction};
 #[cfg(test)]
 mod beside_tests;
+mod recall;
 #[cfg(test)]
 mod steady_tests;
 mod tasks;
@@ -111,6 +117,7 @@ use omarchycode::Target;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Panel {
+    NewThread,
     Import,
     Manage,
     Organize,
@@ -164,8 +171,10 @@ enum Action {
     Queue(i64, outbox::Tag, outbox::Input),
     ShowQueue(i64),
     InPlace(inplace::Input),
-    Rewind(i64, String),
-    Work(i64, Option<i64>),
+    Withdraw(i64, String),
+    DeleteMessage(i64, i64, i64, Option<i64>),
+    ConfirmDelete(Option<i64>),
+    Work(i64, i64),
     WorkRow(String),
     Speech(speech::Input),
     Dictate(dictation::Input),
@@ -177,6 +186,7 @@ enum Action {
     Citation(citations::Input),
     Reference(references::Input),
     Thread(threads::Input),
+    StopTurn(i64, String),
     Place(places::Input),
     /// To the terminal app, or back from it.
     Popout(popout::Input),
@@ -203,6 +213,7 @@ enum Action {
     Abilities(abilities::Input),
     Reach(omarchycode::Reach),
     Access(access::Input),
+    Question(questions::Input),
     Goal(goals::Input),
     Task(tasks::Input),
     Lab(lab::Input),
@@ -229,9 +240,16 @@ enum Action {
     /// Threads on a paired computer.
     Guest(guests::Input),
     Files(recovery::Input),
+    /// An image in a prompt or a message, near by or enlarged.
+    Picture(pictures::Input),
+    /// Something a prompt or a message points to.
+    Chip(chips::Input),
+    /// Take back that the next message of a pane begins a new session.
+    KeepSession(u8),
     Dismiss,
     ToggleSidebar,
     Fold(i64),
+    FoldAll(Box<sidebar::Groups>, bool),
     Section(settings::Page),
     Display(settings::Display),
     Look(settings::Look),
@@ -254,6 +272,7 @@ enum Action {
     TreePage(i64),
     PastPage(i64),
     Copy(i64),
+    SwitchNow(i64, String),
     Pick(picker::Input),
     Preset(presets::Input),
     Template(usize),
@@ -277,6 +296,7 @@ enum Action {
 
 #[derive(Default)]
 struct Studio {
+    live: Box<omarchycode::live_ui::Layout>,
     source: projects::Source,
     repos: projects::Repos,
     remote_url: TextEdit,
@@ -286,6 +306,7 @@ struct Studio {
     references: references::State,
     threads: threads::State,
     update: update::State,
+    retry: Option<update::retry::Retry>,
     accounts: accounts::Accounts,
     welcome: welcome::State,
     instep: instep::State,
@@ -347,15 +368,19 @@ struct Studio {
     find: find::State,
     /// The height of each pane's composer, which lies over its timeline.
     docks: BTreeMap<u8, f32>,
+    /// Usable height below the pane header and search bar.
+    stages: BTreeMap<u8, f32>,
     /// The theme whose fonts and window glass are in place.
     dressed: String,
     /// Tells this window from others in the process.
     serial: u64,
     suggest: suggest::State,
+    files_ui: files::State,
     inline: inline::State,
     abilities: abilities::State,
     keep: Box<keep::State>,
     access: access::State,
+    questions: questions::State,
     sync: sync::State,
     /// Goals are left alone until then.
     tasks: Box<tasks::State>,
@@ -366,6 +391,7 @@ struct Studio {
     activity: Box<activity::State>,
     talk: Box<talk::State>,
     typed: Box<typed::State>,
+    recall: recall::State,
     tall: tall::State,
     cues: cues::State,
     refine: Box<refine::State>,
@@ -382,6 +408,8 @@ struct Studio {
     notices: notices::State,
     fallback: fallback::State,
     holds: popup::Holds,
+    pictures: Box<pictures::State>,
+    chips: Box<chips::State>,
 }
 
 static WINDOWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -396,6 +424,7 @@ enum RequestState {
 
 #[derive(Default)]
 struct Pending {
+    delete_message: Option<i64>,
     draft_save: omarchycode::DraftSave,
     read: RequestState,
     layout: RequestState,
@@ -408,14 +437,51 @@ struct Pending {
     sending: Option<unsend::Stage>,
     copied: Option<(i64, std::time::Instant)>,
     code: prose::Copied,
-    /// The thread `p3code open LINK` named, opened once the window runs.
+    /// The thread `cozycode open LINK` named, opened once the window runs.
     open: Option<i64>,
 }
 
 fn main() -> anyhow::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
+        use std::io::Write;
+        writeln!(
+            std::io::stdout().lock(),
+            "CozyCode {} build {}",
+            env!("CARGO_PKG_VERSION"),
+            env!("COZYCODE_BUILD")
+        )?;
+        return Ok(());
+    }
+    update::record_running();
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-shared-update"))
+    {
+        use std::io::Write;
+        writeln!(
+            std::io::stdout().lock(),
+            "{}",
+            update::check_shared_update()?
+        )?;
+        return Ok(());
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--agent-turn")) {
+        return worker::background::serve();
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-workspace")) {
+        if std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--prepare-turn")) {
+            return worker::background::upgrade::accept();
+        }
+        return Ok(Store::check_update()?);
+    }
     omarchycode::incidents::watch_panics("desktop");
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-ui")) {
-        return check::check_ui();
+        if std::env::args().nth(2).as_deref() == Some("--resume-window") {
+            update::handoff::receive()?;
+        } else {
+            return check::check_ui();
+        }
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-layout")) {
+        return layout_check::run();
     }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-render")) {
         let destination = std::env::args_os().nth(2).map(std::path::PathBuf::from);
@@ -424,6 +490,11 @@ fn main() -> anyhow::Result<()> {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-voice")) {
         return speech::check_voice();
     }
+    run_window();
+    Ok(())
+}
+
+fn run_window() {
     rune::set_app_id("omarchycode");
     let spec = AppSpec {
         min_size: Some((540., 420.)),
@@ -432,7 +503,7 @@ fn main() -> anyhow::Result<()> {
         on_key: Some(Studio::key),
         fonts: typography::FONTS,
         families: typography::FAMILIES,
-        ..AppSpec::new("BooCode", (1220., 790.), Studio::init, Studio::view)
+        ..AppSpec::new("CozyCode", (1220., 790.), Studio::init, Studio::view)
     };
     let app = App::new(spec)
         .font_smoothing(typography::SMOOTHING)
@@ -450,22 +521,32 @@ fn main() -> anyhow::Result<()> {
     .on_close(Studio::shutdown)
     .on_quit(Studio::shutdown)
     .run();
-    Ok(())
 }
 
 impl Studio {
     fn init() -> Self {
         let initial = std::env::var("OMARCHYCODE_DRAFT").unwrap_or_default();
         let trouble = fresh::begin();
+        Self::open(Self::open_store(), initial).launch_workspace(trouble)
+    }
+
+    fn open_store() -> omarchycode::Result<Store> {
         let store = Store::open();
         if let Ok(s) = &store {
             // Before the list is read. It can wait for the next start.
             let _tidied = s.gather_loose();
             omarchycode::manifest::load(s.directory());
-            s.monitor_actions();
         }
-        let mut app = Self::open(store, initial);
+        store
+    }
+
+    fn launch_workspace(self, trouble: Option<String>) -> Self {
+        let mut app = self;
         app.library_ui.interactive = true;
+        let Some(store) = &app.store else {
+            return app;
+        };
+        store.monitor_actions();
         app.note = trouble.or(app.note);
         if app.session.as_ref().is_some_and(|s| s.primary) {
             app.serve_phones();
@@ -519,11 +600,23 @@ impl Studio {
     }
 
     fn setup(&mut self, wake: Waker) {
+        // Rune re-enters setup when it applies a patch to the existing window.
+        if self.worker.is_some() {
+            return;
+        }
         self.speech.wake = Some(wake.clone());
+        if self.store.is_none() {
+            return;
+        }
         self.forge.pictures.start(wake.clone());
         self.threads.marks.start(wake.clone());
+        self.pictures.start(wake.clone());
+        self.chips.start(wake.clone());
         self.speech.dictation.discover();
         self.worker = self.store.clone().map(|s| Worker::new(s, wake));
+        if self.library_ui.interactive {
+            self.connect_agents();
+        }
         if self.speech.enabled() {
             self.discover_voices();
         }
@@ -543,6 +636,9 @@ impl Studio {
     }
 
     fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
+        if self.store.is_none() {
+            return self.poll_reopen();
+        }
         let mut changed = self.expire_code(tx)
             | self.check_dictation()
             | self.poll_update(tx)
@@ -551,7 +647,7 @@ impl Studio {
         changed |= self.expire_note(tx);
         self.sync_stash();
         self.sync_suggest();
-        changed |= self.style_drafts();
+        changed |= self.poll_side_chat(tx) | self.style_drafts();
         self.sync_notices();
         if self.pending.open.is_some() {
             self.open_requested(tx);
@@ -562,20 +658,10 @@ impl Studio {
             self.pending.copied = None;
             changed = true;
         }
-        let note = self.note.clone();
-        for _ in 0..64 {
-            let Some(worker) = &self.worker else { break };
-            let Ok(event) = worker.events.try_recv() else {
-                break;
-            };
-            if self.glides(&event) {
-                tx.animated();
-            }
-            self.receive(event, tx);
-            changed = true;
-        }
-        if self.note != note {
-            tx.animated();
+        changed |= self.read_events(tx) | self.poll_reset(tx) | self.poll_customization(tx);
+        if self.pending.quit {
+            self.quit_if_ready(tx);
+            return changed;
         }
         changed |= self.dress(tx);
         if self.reviewing()
@@ -585,6 +671,8 @@ impl Studio {
         {
             self.inspect();
         }
+        self.poll_peer_limits(tx, false);
+        self.poll_marks(tx);
         self.refresh_limits(tx);
         self.refresh_plans(tx);
         self.refresh_source(tx);
@@ -604,8 +692,29 @@ impl Studio {
             | changed
     }
 
+    fn read_events(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        let note = self.note.clone();
+        for _ in 0..64 {
+            let Some(worker) = &self.worker else { break };
+            let Ok(event) = worker.events.try_recv() else {
+                break;
+            };
+            if self.glides(&event) {
+                tx.animated();
+            }
+            self.receive(event, tx);
+            changed = true;
+        }
+        if self.note != note {
+            tx.animated();
+        }
+        changed
+    }
+
     fn poll_beside(&mut self, tx: &mut Tx) -> bool {
-        self.poll_typed(tx)
+        self.poll_workspace_card(tx)
+            | self.poll_typed(tx)
             | self.poll_cues(tx)
             | self.poll_upkeep(tx)
             | self.poll_activity(tx)
@@ -614,6 +723,8 @@ impl Studio {
             | self.poll_in_step(tx)
             | self.poll_guests(tx)
             | self.poll_popout(tx)
+            | self.poll_pictures()
+            | self.poll_chips()
     }
 
     fn poll_turns(&mut self, tx: &mut Tx) -> bool {
@@ -752,10 +863,20 @@ impl Studio {
     }
 
     fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.record_key(event) || self.local_shortcut(event, tx) {
+        if self.stash_key(event, tx) || self.reset_key(event, tx) {
+            return true;
+        }
+        if self.record_key(event) || self.picture_key(event, tx) || self.local_shortcut(event, tx) {
             return true;
         }
         let action = match event.key {
+            Key::Escape
+                if self.panel.is_none()
+                    && event.mods == rune::Mods::default()
+                    && self.dismiss_turn_preview() =>
+            {
+                return true;
+            }
             Key::Escape if self.panel.is_none() && self.find.open_in(self.active.target.thread) => {
                 Action::Find(find::Input::Close)
             }
@@ -768,7 +889,7 @@ impl Studio {
             _ => match self.shortcut_action(event) {
                 Some(Action::Quit) if self.quit_again(tx) => return true,
                 Some(action) => action,
-                None => return false,
+                None => return self.paste_inline(event, tx),
             },
         };
         self.act(action, tx);
@@ -811,7 +932,9 @@ impl Studio {
 
     fn busy(&self) -> bool {
         self.active.target.thread.is_some_and(|id| {
-            self.jobs.contains_key(&id) || self.thread(id).is_some_and(|t| t.status == "running")
+            self.switching_account(id)
+                || self.jobs.contains_key(&id)
+                || self.thread(id).is_some_and(|t| t.status == "running")
         })
     }
 
@@ -855,6 +978,10 @@ impl Studio {
         if self.pending.write && !draws {
             return self.keep_for_later(action);
         }
+        self.dispatch_action(action, tx);
+    }
+
+    fn dispatch_action(&mut self, action: Action, tx: &mut Tx) {
         match action {
             Action::Update(input) => self.update_input(input, tx),
             Action::Experiment(op) => self.experiment_input(op, tx),
@@ -863,16 +990,18 @@ impl Studio {
             Action::Drafts(input) => self.draft_input(input, tx),
             Action::Account(event) => self.account_input(event, tx),
             Action::Queue(id, tag, input) => self.queue_input(id, tag, input, tx),
+            Action::SwitchNow(id, turn) => self.switch_now(id, &turn, tx),
             Action::ShowQueue(id) => self.queue_open = Some(id),
             Action::InPlace(input) => self.in_place_input(input, tx),
             Action::ReloadActions => self.load_actions(),
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
             Action::Fold(id) => self.fold_project(id),
+            Action::FoldAll(groups, collapse) => self.fold_all(*groups, collapse),
             Action::Section(section) => self.go_to_section(section, tx),
             Action::Look(look) => self.apply_look(look),
             Action::Display(options) => self.show_display(options),
             Action::Bar(input) => self.bar_input(input, tx),
-            Action::New => self.select(self.blank_here(self.active.target.project), tx),
+            Action::New => self.show(Panel::NewThread, tx),
             Action::Select(target) => self.select(target, tx),
             Action::ReadPage(id, before) => self.read_page(id, before),
             Action::Split => self.split(None, self.data.default_provider(), tx),
@@ -895,6 +1024,7 @@ impl Studio {
             Action::Citation(input) => self.citation_input(input, tx),
             Action::Reference(input) => self.reference_input(input, tx),
             Action::Thread(input) => self.thread_input(input, tx),
+            Action::StopTurn(id, turn) => self.stop_turn(id, turn),
             Action::Place(input) => self.place_input(input, tx),
             Action::Show(panel) => self.show(panel, tx),
             Action::Dismiss => self.dismiss(tx),
@@ -918,6 +1048,9 @@ impl Studio {
             Action::Market(input) => self.market_input(input, tx),
             Action::Guest(input) => self.guest_input(input, tx),
             Action::Popout(input) => self.popout_input(input, tx),
+            Action::Picture(input) => self.picture_input(input, tx),
+            Action::Chip(input) => self.chip_input(input, tx),
+            Action::KeepSession(n) => self.keep_session(n),
             Action::More(open) => {
                 self.close_menus();
                 self.notices.more = open;
@@ -943,6 +1076,7 @@ impl Studio {
                 | Action::Look(_)
                 | Action::Display(_)
                 | Action::Fold(_)
+                | Action::FoldAll(..)
                 | Action::ToggleSidebar
                 | Action::Bar(_)
                 | Action::New
@@ -979,7 +1113,12 @@ impl Studio {
 
     /// Reads everything again, project icons included.
     fn reload(&mut self) {
+        if self.store.is_none() {
+            self.retry_open(Self::open_store);
+            return;
+        }
         self.threads.marks.forget();
+        self.pictures.forget_media();
         self.refresh();
     }
 
@@ -988,7 +1127,11 @@ impl Studio {
             Action::Launch(app) => self.launch(app),
             Action::Evidence(rev) => self.inspect_evidence(rev),
             Action::InspectRevision(name) => self.pick_action(name),
-            Action::Rewind(id, turn) => self.rewind(id, turn, tx),
+            Action::Withdraw(id, turn) => self.withdraw_send(id, turn),
+            Action::ConfirmDelete(id) => self.pending.delete_message = id,
+            Action::DeleteMessage(thread, id, version, branch) => {
+                self.confirm_removal(thread, id, version, branch);
+            }
             Action::Option(input) => self.option_input(input, tx),
             Action::Keys(input) => self.key_input(input, tx),
             Action::ChatWidth(width, wide) => self.set_chat_width(width, wide, tx),
@@ -1051,6 +1194,7 @@ impl Studio {
             Action::Twofa(input) => self.twofa_input(input, tx),
             Action::Harness(command, lean) => self.write(Change::Harness(command, lean)),
             Action::Access(input) => self.access_input(input),
+            Action::Question(input) => self.question_input(input, tx),
             Action::Goal(input) => self.goal_input(input),
             Action::Task(input) => self.task_input(input, tx),
             Action::Lab(input) => self.write(Change::Lab(input)),
@@ -1077,7 +1221,7 @@ impl Studio {
     }
 
     fn launch(&mut self, app: worker::App) {
-        if let Some(root) = self.working_folder() {
+        if let Some(root) = self.review_folder().or_else(|| self.working_folder()) {
             self.write(Change::Launch(
                 app,
                 self.active.target.project,
@@ -1110,7 +1254,7 @@ impl Studio {
     }
 
     fn quit(&mut self, tx: &mut Tx) {
-        if self.pending.write {
+        if self.pending.write || self.pictures.busy() {
             self.note = Some("Wait for the pending edit to finish before closing.".into());
             return;
         }
@@ -1132,6 +1276,10 @@ impl Studio {
     }
 
     fn finish_quit(&mut self, tx: &mut Tx) {
+        if self.switching_now() {
+            self.note = Some("Wait for the new agent to start before closing.".into());
+            return;
+        }
         self.finish_typing();
         if self.panel != Some(Panel::Discard)
             && self.store.is_some()
@@ -1145,12 +1293,22 @@ impl Studio {
             return;
         }
         self.pending.quit = true;
-        if self.pending.layout == RequestState::Idle {
+        self.quit_if_ready(tx);
+    }
+
+    // Let a just-dispatched request reach its provider process, and let a
+    // deliberate Stop settle before the window releases its session.
+    fn quit_if_ready(&self, tx: &mut Tx) {
+        let waiting = self
+            .jobs
+            .values()
+            .any(|job| job.independent && (job.live.turn.is_none() || job.stopping()));
+        if self.pending.quit && self.pending.layout == RequestState::Idle && !waiting {
             tx.quit();
         }
     }
+
     fn shutdown(&mut self, _: &mut Tx) {
-        self.update.close();
         self.effects.release();
         self.speech = speech::State::default();
         self.accounts.stop();
@@ -1158,8 +1316,11 @@ impl Studio {
         self.pending.quit = true;
         self.settle_post();
         let away = &self.data.copies.threads;
-        // An agent on another computer works on without this window.
-        for (_, job) in self.jobs.extract_if(.., |id, _| away.contains_key(id)) {
+        // Local provider processes and remote agents outlive the window.
+        for (_, job) in self
+            .jobs
+            .extract_if(.., |id, job| job.independent || away.contains_key(id))
+        {
             job.leave();
         }
         for job in self.jobs.values_mut().take(16) {
@@ -1175,6 +1336,8 @@ impl Studio {
         if open {
             self.part_in_step();
         }
+        self.session = None;
+        self.update.close();
     }
 
     fn refresh(&mut self) {
@@ -1259,6 +1422,7 @@ impl Studio {
             Event::Files(reply) => self.file_reply(*reply),
             Event::Devices(response) => self.device_result(*response),
             Event::Lab(thread, preview) => self.lab_read(thread, preview),
+            Event::Checkout(reply) => self.checkout_read(*reply),
             Event::Tasks(project, all) => self.tasks_read(project, *all),
             Event::Scores(result) => self.accept_scores(result),
             Event::Discovery(profile, models) => self.discovery_result(&profile, models),
@@ -1266,7 +1430,7 @@ impl Studio {
             Event::Drafts(reply) => self.draft_reply(reply, tx),
             Event::Suggest(found) => self.accept_suggest(found),
             Event::Habits(counted) => self.accept_habits(*counted),
-            Event::Abilities(key, found) => self.accept_abilities(key, *found),
+            Event::Abilities(key, found, stamp) => self.received_catalog(key, *found, stamp),
             Event::Keep(reply) => self.keep_reply(reply, tx),
             Event::Sync(reply) => self.sync_reply(reply),
             Event::Root(reply) => self.access_reply(reply, tx),
@@ -1300,6 +1464,7 @@ impl Studio {
                 self.matches = self.search_result(found).or(self.matches.take());
             }
             Event::Failed(error) => self.note = Some(error),
+            Event::PeerLimits(answer) => self.received_peer_limits(answer),
             Event::Usage => self.received_usage(),
             Event::Reset(reply) => self.reset_reply(reply),
             Event::Statistics(range, report) => self.statistics_loaded(range, *report),
@@ -1323,7 +1488,7 @@ impl Studio {
     }
 
     fn finished(&mut self, id: i64, error: Option<String>, tx: &mut Tx) {
-        self.follow_work(id);
+        self.pictures.forget_media();
         let Some(job) = self.jobs.remove(&id) else {
             return;
         };
@@ -1333,6 +1498,10 @@ impl Studio {
         if job.input.way.stand() == omarchycode_remote::Stand::Arrived {
             return self.answered(id, &job, error);
         }
+        if self.finish_selection(id, job.live.turn.as_deref(), job.stopping()) {
+            self.refresh();
+            return;
+        }
         let success = !job.stopping() && error.is_none() && job.live.turn.is_some();
         if let Some(text) = error.as_deref().filter(|_| !job.stopping())
             && self.continue_elsewhere(id, &job, text)
@@ -1340,44 +1509,57 @@ impl Studio {
             self.refresh();
             return;
         }
+        self.finished_switches(id);
         let goal = self.goal_after_turn(id);
         if !job.stopping() && !job.input.local() && goal.is_none() {
             self.post_turn(id, error.as_deref());
         }
         self.turn_ended(id, success);
-        let unsent = job.live.turn.is_none() && !job.input.local();
-        let workspace = self.data.workspace;
         if let Some(error) = error
-            && (!job.stopping() || unsent)
             && goal.is_none()
         {
-            let retry = layout::SLOTS.into_iter().find(|n| {
-                self.pane(*n)
-                    .is_some_and(|p| p.target.thread == Some(id) && !p.composing())
-            });
-            if unsent && (job.input.delivery.is_some() || retry.is_none()) {
-                self.return_to_queue(id, job.input, error);
-            } else if let Some(number) = retry
-                && let Some(pane) = self.pane_mut(number)
-            {
-                let reviewed = job.input.reviewed.is_some();
-                pane.recover_input(job.input, workspace);
-                self.note = Some(if reviewed || unsent {
-                    format!("{error} Draft restored in pane {number}.")
-                } else {
-                    "Your message is back in the composer.".into()
-                });
-                if unsent && let Err(e) = self.save_workspace() {
-                    self.note = Some(format!("{error} Draft is only in this window. {e}"));
-                }
-                if self.active.number == number && self.panel.is_none() {
-                    self.focus_editor(tx);
-                }
-            } else {
-                self.note = Some(error);
-            }
+            self.recover_failed(id, job, error, tx);
         }
         self.refresh();
+    }
+
+    fn recover_failed(&mut self, id: i64, job: Job, error: String, tx: &mut Tx) {
+        let unsent = job.live.turn.is_none() && !job.input.local();
+        if job.stopping() && !unsent {
+            return;
+        }
+        if job.input.resume.is_some() {
+            self.note = Some(error);
+            return;
+        }
+        let workspace = self.data.workspace;
+        let retry = layout::SLOTS.into_iter().find(|n| {
+            self.pane(*n)
+                .is_some_and(|p| p.target.thread == Some(id) && !p.composing())
+        });
+        if unsent && self.restore_edit(id, &job.input, tx) {
+            self.note = Some(format!("{error} Your edit is still open."));
+        } else if unsent && (job.input.delivery.is_some() || retry.is_none()) {
+            self.return_to_queue(id, job.input, error);
+        } else if let Some(number) = retry
+            && let Some(pane) = self.pane_mut(number)
+        {
+            let reviewed = job.input.reviewed.is_some();
+            pane.recover_input(job.input, workspace);
+            self.note = Some(if reviewed || unsent {
+                format!("{error} Draft restored in pane {number}.")
+            } else {
+                "Your message is back in the composer.".into()
+            });
+            if unsent && let Err(e) = self.save_workspace() {
+                self.note = Some(format!("{error} Draft is only in this window. {e}"));
+            }
+            if self.active.number == number && self.panel.is_none() {
+                self.focus_editor(tx);
+            }
+        } else {
+            self.note = Some(error);
+        }
     }
 
     fn loaded(&mut self, result: Result<Box<Data>, String>, tx: &mut Tx) {
@@ -1396,6 +1578,8 @@ impl Studio {
                 }
                 if self.data.profiles != data.profiles {
                     self.selector.available.clear();
+                    self.selector.catalog_at = None;
+                    self.selector.failed.clear();
                     self.accounts.forget();
                 }
                 let revision = |d: &Data| d.interface.as_ref().ok().map(|p| p.revision);
@@ -1405,11 +1589,12 @@ impl Studio {
                 }
                 self.reread_options();
                 self.options.now.apply(&mut data.colors);
-                self.extend.dress(&mut data.colors);
+                self.extend.dress(&mut data.colors, &self.live.look);
                 if let Some(id) = self.active.target.thread {
                     self.find.invalidate(id);
                 }
                 self.data = *data;
+                self.follow_selections();
                 self.tasks.stale();
                 self.lab.stale();
                 self.talk_stale();
@@ -1422,9 +1607,10 @@ impl Studio {
                 self.fetch_marks();
                 self.leave_missing();
                 self.check_reading_source();
+                self.read_message_skills();
                 self.resume_quote(true);
                 self.reconcile_live_source();
-                self.restore_work();
+                self.open_unanswered();
                 if updated {
                     self.restore_interface();
                 }
@@ -1447,19 +1633,23 @@ impl Studio {
     fn stays(&self, done: &Done) -> bool {
         match done {
             Done::Tree(_) | Done::GithubLinks(..) | Done::Preferences => true,
-            Done::Picked(..) => self.panel == Some(Panel::Presets),
+            Done::Picked(..) => {
+                self.panel == Some(Panel::Presets)
+                    || self.panel == Some(Panel::Picker) && self.selector.keep_open
+            }
             Done::Configured(_) => self.panel == Some(Panel::Access),
             _ => false,
         }
     }
     fn changed(&mut self, done: Done, tx: &mut Tx) {
+        let move_draft = self.panel == Some(Panel::Project) && self.repos.move_draft;
         if !self.stays(&done) {
             self.panel = None;
         }
         self.edited_in_place(&done);
         match done {
             Done::Open(id) => {
-                self.select(Target::blank(id), tx);
+                self.start_in(id, move_draft, tx);
                 return;
             }
             Done::Tree(rows) => {
@@ -1470,10 +1660,14 @@ impl Studio {
                 return;
             }
             Done::Files(applied) => self.files_applied(applied),
-            Done::Rewound(thread) => self.open_rewind(*thread, tx),
+            Done::Withdrawn(thread, input) => self.restore_send(thread, *input),
+            Done::DeletedMessage(thread) => self.removed_message(thread),
             Done::Branch(t, start) => self.open_branch(*t, start, tx),
             Done::Organizer(t) => self.open_organizer(*t, tx),
             Done::Collected(project, reply) => self.use_reply(project, &reply, tx),
+            Done::SelectedVersion(thread, next, before) => {
+                self.selected_version(thread, next, before, tx);
+            }
             Done::Saved => (),
             Done::GithubLinks(thread, rows) => {
                 if self.panel == Some(Panel::Github) && self.active.target.thread == Some(thread) {
@@ -1482,10 +1676,7 @@ impl Studio {
                 return;
             }
             Done::Published(note) => self.note = Some(note),
-            Done::Picked(id, provider) => {
-                self.active.provider = provider;
-                self.configured(id);
-            }
+            Done::Picked(pick) => self.selection_changed(*pick),
             Done::Configured(id) => self.configured(id),
             Done::Tested(profile) => return self.tested_profile(&profile),
             // A form that saved goes back to Settings. A switch stays put.
@@ -1515,21 +1706,26 @@ impl Studio {
             self.note = Some("Queue full. Review a paused message before sending.".into());
             return;
         }
-        let unchanged = self
-            .active
-            .composed()
-            .is_ok_and(|text| text == submission.original_prompt());
+        let editing = submission.edit.is_some();
+        let unchanged = !editing
+            && self
+                .active
+                .composed()
+                .is_ok_and(|text| text == submission.original_prompt());
         let same_quotes = self.active.citations() == submission.quotes;
         match worker.run(id, submission) {
             Ok(job) => {
                 let attached = !self.active.files.is_empty()
                     || !self.active.quotes.is_empty()
                     || self.active.organizer;
-                self.active.files.clear();
-                if same_quotes {
-                    self.active.quotes.clear();
+                if !editing {
+                    self.active.files.clear();
+                    if same_quotes {
+                        self.active.quotes.clear();
+                    }
+                    self.active.organizer = false;
+                    self.active.fresh = false;
                 }
-                self.active.organizer = false;
                 self.reports.remove(&id);
                 let waits = job.gate.is_some();
                 self.jobs.insert(id, job);

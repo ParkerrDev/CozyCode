@@ -19,7 +19,7 @@ json.load(sys.stdin)
 print((root/"reply").read_text())
 '''
 
-# Claude's stream-json protocol as P3 Code drives it. The case file decides whether a pull request
+# Claude's stream-json protocol as CozyCode drives it. The case file decides whether a pull request
 # update arrives during the turn and whether Claude reads the hook's context before it finishes.
 CLAUDE = '''
 import json, os, subprocess, sys

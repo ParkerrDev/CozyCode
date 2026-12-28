@@ -88,6 +88,7 @@ impl Studio {
             .child(self.preset_order())
             .child(el().h(12.))
             .child(rule(c))
+            .children(self.selection_row(&self.active, true))
             .child(self.preset_footer())
     }
 
@@ -150,12 +151,7 @@ impl Studio {
         if let Some(level) = level {
             head = head.child(text(level).font(TextStyle::new(17., 500.)).color(soft(c)));
         }
-        let caption = text(facts)
-            .key("preset-facts")
-            .font(CAPTION)
-            .color(c.muted)
-            .truncate()
-            .help(self.selector.scores.info().unwrap_or_default());
+        let caption = self.preset_caption(facts);
         let line = row().h(66.).px(20.).gap(10.).center_y().child(
             col()
                 .grow(1.)
@@ -172,6 +168,20 @@ impl Studio {
         }
     }
 
+    fn preset_caption(&self, facts: String) -> El {
+        let c = self.data.colors;
+        let source = self.selector.scores.info().unwrap_or_default();
+        let help = format!(
+            "{facts}\nNet estimates use your saved fee and T3 usage. Set fees in Model scores > Your plans > Net value.\n{source}"
+        );
+        text(facts)
+            .key("preset-facts")
+            .font(CAPTION)
+            .color(c.muted)
+            .truncate()
+            .help(help)
+    }
+
     /// What the automatic stops favor, or the user's own ones, and the
     /// button that works them out again.
     fn preset_order(&self) -> El {
@@ -184,7 +194,7 @@ impl Studio {
             let key = "preset-mode-mine".to_owned();
             bar = bar.child(segment(key, "Custom", own, c, mode(None)).help("Your own stops"));
         }
-        let words = "Recommend an order again from fresh scores, prices and limits";
+        let words = "Refresh model scores, plan fees and usage limits";
         let refresh = small(
             "presets-refresh",
             words,
@@ -213,7 +223,7 @@ impl Studio {
             c,
             Action::Preset(Input::Fast),
         )
-        .disabled(self.presets.drag.is_some())
+        .disabled(self.presets.drag.is_some() || self.pick_busy())
         .help("Faster replies on this thread. Uses more of the plan.")
         .h(32.)
         .gap(7.)

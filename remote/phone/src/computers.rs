@@ -10,9 +10,9 @@ use rune::Tx;
 use std::collections::BTreeSet;
 
 /// Opens the camera. `scanner.m` answers it before the system sees it.
-pub const CAMERA: &str = "https://camera.boocode.internal/";
+pub const CAMERA: &str = "https://camera.cozycode.internal/";
 /// The camera was closed without a code.
-pub const CLOSED: &str = "boocode://closed";
+pub const CLOSED: &str = "cozycode://closed";
 
 impl State {
     pub fn fleet(&self) -> Option<&Fleet> {
@@ -79,6 +79,20 @@ impl State {
         } else if self.page != Page::Connect {
             self.aside.sheet = Some(Sheet::Invite);
         }
+    }
+
+    /// A failed address lookup never used the code. Wait for a deliberate retry.
+    pub fn offer_retry(&mut self, home: crate::home::Home, message: String) {
+        self.aside.joining = None;
+        self.invitation = Some(Invite::Home(home));
+        self.aside.sheet = (self.page != Page::Connect).then_some(Sheet::Invite);
+        self.error = message;
+    }
+
+    pub fn cancel_invite(&mut self, _: &mut Tx) {
+        self.invitation = None;
+        self.aside.sheet = None;
+        self.error.clear();
     }
 
     /// A computer was added just now. One from last time comes in quietly.

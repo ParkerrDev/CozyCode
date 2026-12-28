@@ -119,7 +119,7 @@ def entry(task):
 class Controller:
     def __init__(self, recovery, clock, *, excerpts=False):
         self.excerpts = excerpts
-        mode = "bound-panel" if excerpts else "bound"
+        mode = "bound-retry" if excerpts else "bound"
         self.clock = clock
         self.task = subprocess.Popen([BIN / "durable", *recovery.args, str(recovery.slot), mode],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

@@ -3,7 +3,7 @@ use crate::{Error, Provider, Result, Store, check};
 use serde::{Deserialize, Serialize};
 mod homes;
 mod t3;
-mod usage;
+pub(crate) mod usage;
 pub use homes::MULTI_ACCOUNT;
 use std::{
     fs,

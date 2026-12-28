@@ -58,7 +58,7 @@ pub fn about(reach: Reach) -> &'static str {
     match reach {
         Reach::Project => "Only the project's files.",
         Reach::Computer => "Asks before each sudo command.",
-        Reach::Sudo => "Runs sudo without asking.",
+        Reach::Sudo => "Runs tools and sudo without asking.",
     }
 }
 
@@ -97,7 +97,7 @@ impl Studio {
                     .py(8.)
                     .gap(8.)
                     .child(
-                        text("BooCode needs your password once. Agents never see it.")
+                        text("CozyCode needs your password once. Agents never see it.")
                             .font(LABEL)
                             .color(c.muted)
                             .wrap(),
@@ -197,9 +197,9 @@ impl Studio {
     pub fn decisions(&self, id: i64, request: &Permission) -> El {
         let c = self.data.colors;
         let head = match request.wants {
-            Wants::Tool => None,
-            Wants::Sudo => Some("Run this as root?"),
-            Wants::Password => Some("This needs your sudo password, once"),
+            Wants::Tool => "Approval needed",
+            Wants::Sudo => "Run this as root?",
+            Wants::Password => "This needs your sudo password, once",
         };
         col()
             .max_w(self.column_width())
@@ -209,18 +209,20 @@ impl Studio {
             .radius(c.round(10.))
             .border(1., c.line)
             .fill(c.surface)
-            .children(head.map(|title| {
+            .child({
                 row()
                     .center_y()
                     .gap(8.)
                     .child(Icon::Key.draw(15., c.signal))
-                    .child(text(title).font(TITLE).color(c.text))
-            }))
+                    .child(text(head).font(TITLE).color(c.text))
+            })
             .child(
-                text(request.what.clone())
-                    .font(CODE)
-                    .color(c.text)
-                    .wrap_anywhere(),
+                col().max_h(155.).scroll(rune::ScrollSpec::default()).child(
+                    text(request.what.clone())
+                        .font(CODE)
+                        .color(c.text)
+                        .wrap_anywhere(),
+                ),
             )
             .children(self.password_question(id, request))
             .child(self.answers(id, request))

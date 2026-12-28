@@ -6,7 +6,7 @@ mod clients;
 mod computers;
 mod desk;
 mod phone;
-pub use phone::{Door, Phones, door, invite_phone, open_wall, set_door};
+pub use phone::{Door, Firewall, Phones, door, invite_phone, open_wall, set_door};
 pub use tokio::sync::Notify as Nudge;
 mod far;
 pub use far::{Errand, Far, Heard, Offer, Place, Said, Stand, Unsure, Way, Wish};
@@ -22,7 +22,7 @@ mod pairing;
 #[path = "../pocket.rs"]
 mod pocket;
 pub use live::Review;
-pub use pocket::{Choose, Model};
+pub use pocket::{Choose, Limits, Model, Quota, Speed};
 mod qr;
 mod receive;
 #[path = "../upload.rs"]

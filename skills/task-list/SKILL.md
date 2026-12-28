@@ -1,6 +1,6 @@
 ---
 name: task-list
-description: Keep the task list the person sees over the prompt in BooCode. Use for any request with more than one step, to plan it, show progress and pick up the person's changes while you work.
+description: Keep the task list the person sees over the prompt in CozyCode. Use for any request with more than one step, to plan it, show progress and pick up the person's changes while you work.
 ---
 
 # Task list

@@ -24,9 +24,23 @@ pub struct PlanUsage {
 }
 
 impl PlanUsage {
+    /// Do not reuse a saved net fee for a replacement profile of the same name.
+    #[must_use]
+    pub fn matches(&self, profile: &Profile) -> bool {
+        identity(profile, self.tier.as_deref()).is_ok_and(|id| id == self.identity)
+    }
+
     #[must_use]
     pub fn period_fee_usd(&self) -> Option<f64> {
         (self.months > 0.).then_some(f64::from(self.monthly_cents?) * self.months / 100.)
+    }
+
+    /// Dollars paid per API-equivalent dollar over the same reporting period.
+    #[must_use]
+    pub fn fee_ratio(&self) -> Option<f64> {
+        let api = self.api_usd.filter(|v| v.is_finite() && *v > 0.)?;
+        let ratio = self.period_fee_usd()? / api;
+        (self.warning.is_none() && ratio.is_finite()).then_some(ratio)
     }
 
     #[must_use]
@@ -37,11 +51,8 @@ impl PlanUsage {
 
 fn tiers(store: &Store) -> Result<BTreeMap<String, String>> {
     Ok(store
-        .usage_panel()?
-        .get("profiles")
-        .and_then(serde_json::Value::as_array)
+        .usage_profiles()?
         .into_iter()
-        .flatten()
         .take(64)
         .filter_map(|p| {
             Some((

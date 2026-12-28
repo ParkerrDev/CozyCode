@@ -5,8 +5,8 @@
 //! held a value is wiped once read.
 
 use crate::item::{Item, SERVICE};
-use boocode_sudo::secret::Secret;
-use boocode_sudo::util::run_capture;
+use cozycode_sudo::secret::Secret;
+use cozycode_sudo::util::run_capture;
 use zeroize::Zeroizing;
 
 /// Why the keyring could not be used.
@@ -25,7 +25,7 @@ pub enum Error {
     #[error("the value has a zero byte in it, which no command or form takes")]
     Zero,
     #[error(transparent)]
-    Secret(#[from] boocode_sudo::secret::Error),
+    Secret(#[from] cozycode_sudo::secret::Error),
 }
 
 /// Somewhere items are kept. The tests use a fake.
@@ -88,10 +88,10 @@ pub trait Keyring {
 pub struct SecretTool;
 
 fn tool() -> Result<String, Error> {
-    boocode_sudo::util::which("secret-tool").ok_or(Error::NotInstalled)
+    cozycode_sudo::util::system_program("secret-tool").ok_or(Error::NotInstalled)
 }
 
-fn stderr_of(out: &boocode_sudo::util::Output) -> String {
+fn stderr_of(out: &cozycode_sudo::util::Output) -> String {
     String::from_utf8_lossy(&out.stderr).trim().to_string()
 }
 

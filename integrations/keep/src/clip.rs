@@ -1,7 +1,7 @@
 //! The person's own copy of a value: on the clipboard, marked sensitive so
 //! clipboard histories leave it out, and gone again after a while.
 
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 

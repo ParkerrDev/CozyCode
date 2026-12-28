@@ -1,5 +1,8 @@
 mod activity;
+mod approval;
 mod pace;
+mod reload;
+mod requests;
 use crate::{Output, Result, check, rpc::invalid, run::Request, turn::Watch};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -104,8 +107,10 @@ fn start(req: &Request, trust: Option<Value>, plan: bool) -> Value {
         .as_object()
         .is_some_and(|m| !m.is_empty())
         .then_some(config);
+    // Keep connector requests available. The active thread's access decides
+    // each validated request here, including after a mid-turn downgrade.
     json!({"id":2,"method":"thread/start","params":{"cwd":req.roots.first(),"ephemeral":true,
-        "sandbox":if req.reach.free() {"danger-full-access"} else {"workspace-write"},"approvalPolicy":"never","model":model,"config":config}})
+        "sandbox":if req.reach.free() {"danger-full-access"} else {"workspace-write"},"approvalPolicy":"on-request","model":model,"config":config}})
 }
 
 /// Whether the agent's own list of steps is shown.
@@ -120,9 +125,12 @@ enum Plan {
 
 #[derive(Default)]
 struct Session {
+    captures: super::captures::Captures,
     thread: String,
     turn: String,
     answer: String,
+    /// The message whose words arrive now.
+    message: String,
     waiting: Option<(u32, String)>,
     next: u32,
     rejected: bool,
@@ -322,8 +330,30 @@ impl Session {
             && !matches!(run("status"), Some("completed" | "blocked"))
         {
             emit(Output::Progress(
-                "keep could not check one tool result. A saved password in it would have reached the model.",
+                "CozyCode could not check one tool result. A saved password in it would have reached the model.",
             ));
+        }
+    }
+
+    fn tool_item(
+        &mut self,
+        watch: &Watch,
+        data: &Value,
+        completed: bool,
+        emit: &mut impl FnMut(Output<'_>),
+    ) {
+        if let Some(item) = data.pointer("/params/item")
+            && let Some(mut tool) = activity::from_item(item, completed)
+        {
+            let parts = item
+                .pointer("/result/content")
+                .or_else(|| item.get("contentItems"));
+            self.captures
+                .keep(&mut tool, parts, watch.scratch.as_deref());
+            emit(Output::Tool(&tool));
+            if completed && item.get("type").and_then(Value::as_str) == Some("commandExecution") {
+                self.command(watch, item, emit);
+            }
         }
     }
 
@@ -354,6 +384,13 @@ impl Session {
             Some("turn/plan/updated") => activity::plan(data, emit),
             Some("item/agentMessage/delta") => {
                 if let Some(text) = data.pointer("/params/delta").and_then(Value::as_str) {
+                    let message = data.pointer("/params/itemId").and_then(Value::as_str);
+                    if let Some(message) = message.filter(|id| *id != self.message) {
+                        if !self.message.is_empty() {
+                            emit(Output::NextMessage);
+                        }
+                        message.clone_into(&mut self.message);
+                    }
                     emit(Output::Preview(text));
                 }
             }
@@ -371,21 +408,30 @@ impl Session {
             Some("hook/completed") => Self::hooked(data, emit),
             Some(method @ ("item/started" | "item/completed")) => {
                 let completed = method == "item/completed";
-                if let Some(item) = data.pointer("/params/item")
-                    && let Some(tool) = activity::from_item(item, completed)
-                {
-                    emit(Output::Tool(&tool));
-                    if completed
-                        && item.get("type").and_then(Value::as_str) == Some("commandExecution")
-                    {
-                        self.command(watch, item, emit);
-                    }
-                }
+                self.tool_item(watch, data, completed, emit);
             }
             _ => (),
         }
         Ok(false)
     }
+}
+
+async fn initialize(req: &Request, stdin: &mut ChildStdin) -> Result<Session> {
+    let state = Session {
+        plan: if req.planned() {
+            Plan::Asked
+        } else {
+            Plan::Hidden
+        },
+        ..Session::default()
+    };
+    send(
+        stdin,
+        json!({"id":1,"method":"initialize","params":{
+        "clientInfo":{"name":"tasto","title":"CozyCode","version":env!("CARGO_PKG_VERSION")}}}),
+    )
+    .await?;
+    Ok(state)
 }
 
 pub(super) async fn communicate(
@@ -398,31 +444,40 @@ pub(super) async fn communicate(
     let mut stdin = child.stdin.take().ok_or_else(super::missing)?;
     let out = child.stdout.take().ok_or_else(super::missing)?;
     let mut lines = BufReader::new(out.take(33_554_433)).lines();
-    let mut state = Session {
-        plan: if req.planned() {
-            Plan::Asked
-        } else {
-            Plan::Hidden
-        },
-        ..Session::default()
-    };
-    send(
-        &mut stdin,
-        json!({"id":1,"method":"initialize","params":{
-        "clientInfo":{"name":"tasto","title":"BooCode","version":env!("CARGO_PKG_VERSION")}}}),
-    )
-    .await?;
+    let mut state = initialize(req, &mut stdin).await?;
+    let mut pending = requests::Queue::default();
+    let mut reload = reload::Refresh::new(req);
+    let mut changes = tokio::time::interval(Duration::from_secs(2));
+    changes.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut timer = tokio::time::interval(Duration::from_millis(500));
     for _ in 0..262_144 {
         let line = tokio::select! {
+            _=changes.tick(), if !state.turn.is_empty() && !pending.active() && !req.lean => {
+                reload.poll(req,&state,&mut stdin).await?; continue
+            }
             ()=state.checks.next(watch,&mut emit), if state.checks.pending()=>continue,
             result=lines.next_line()=>result?.ok_or_else(||invalid("Codex closed before completion"))?,
-            _=timer.tick(),if watch.inbox.is_some()=>{state.steer(watch,&mut stdin).await?; continue}
+            _=timer.tick(),if watch.inbox.is_some() || pending.active()=>{
+                pending.tick(watch,&mut stdin).await?;
+                if watch.inbox.is_some() {state.steer(watch,&mut stdin).await?;}
+                continue
+            }
         };
         let data: Value = serde_json::from_str(&line)?;
+        pending.resolved(watch, &state, &data)?;
         if data.get("id").is_some() && data.get("method").is_some() {
-            send(&mut stdin,json!({"id":data.get("id"),"error":{"code":-32601,"message":"Request not authorized"}})).await?;
+            if !pending
+                .receive(&state, &req.gate, &data, &mut stdin)
+                .await?
+            {
+                emit(Output::Progress(
+                    "CozyCode could not show this provider request. Nothing was approved.",
+                ));
+            }
         } else if data.get("id").is_some() {
+            if reload.reply(&state, &data, &mut stdin).await? {
+                continue;
+            }
             state.response(req, &data, input, &mut stdin).await?;
         } else if state.notice(watch, &data, &mut emit)? {
             drop(stdin);

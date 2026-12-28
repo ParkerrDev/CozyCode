@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-CLASSES = ('Slop', 'Slop host', 'Packaging', 'Platform binding', 'Extension glue', 'Proof', 'Dev tool',
+CLASSES = ('Metal', 'Metal host', 'Packaging', 'Platform binding', 'Extension glue', 'Proof', 'Dev tool',
            'Documentation', 'Belongs in Rust')
 
 
@@ -60,25 +60,26 @@ def host_modules(files):
 
 
 def source_mix(assigned):
-    hosts = {path for path, kind in assigned.items() if kind == 'Slop host'}
+    hosts = {path for path, kind in assigned.items() if kind == 'Metal host'}
     different = hosts ^ host_modules(assigned)
     if different:
-        raise SystemExit('Check Slop host classification: ' + ', '.join(sorted(different)))
+        raise SystemExit('Check Metal host classification: ' + ', '.join(sorted(different)))
     totals = Counter()
     for path, kind in assigned.items():
-        if kind in ('Slop', 'Slop host'):
+        if kind in ('Metal', 'Metal host'):
             totals[kind] += sum(bool(line.strip()) for line in (ROOT/path).read_bytes().splitlines())
-    share = totals['Slop'] / sum(totals.values())
-    print(f"Port source by nonblank lines: Slop {totals['Slop']} ({share:.1%}), "
-          f"Python host {totals['Slop host']} ({1-share:.1%}). Feature completion is separate.")
+    share = totals['Metal'] / sum(totals.values())
+    print(f"Port source by nonblank lines: Metal {totals['Metal']} ({share:.1%}), "
+          f"Python host {totals['Metal host']} ({1-share:.1%}). Feature completion is separate.")
 
 
 def main():
     inventory = list(rows((ROOT/'docs/boundaries.md').read_text()))
     listed = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, check=True,
                             capture_output=True).stdout.decode().split('\0')
-    # Include new port sources before staging and account for local file moves.
-    local = subprocess.run(['git', 'ls-files', '--others', '--exclude-standard', '-z', '--', 'kern'],
+    # Check new port sources, development tools and desktop manifests before staging.
+    local = subprocess.run(['git', 'ls-files', '--others', '--exclude-standard', '-z', '--',
+                            'kern', 'bin', 'desktop/*.toml'],
                            cwd=ROOT, check=True, capture_output=True).stdout.decode().split('\0')
     files = [path for path in listed + local if path and not path.endswith('.rs')
              and (not path.startswith('kern/') or (ROOT/path).is_file() or (ROOT/path).is_symlink())]

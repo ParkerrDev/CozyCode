@@ -72,15 +72,18 @@ impl Store {
     /// # Errors
     /// Rejects a stale turn, a duplicate stop or a missing `OpenAir` grant.
     pub fn stop_turn(&self, thread: i64, turn: &str, origin: Origin) -> Result<()> {
-        let changed = self.change(
-            "UPDATE live_turns SET stopping=1,openair_stop=0 WHERE thread=? AND turn=?
-             AND stopping=0 AND (openair_stop=1 OR ?)",
-            params![thread, turn, matches!(origin, Origin::Local)],
-        )?;
-        check(
-            changed == 1,
-            "Turn unavailable or cancellation not permitted",
-        )
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE live_turns SET stopping=1,openair_stop=0 WHERE thread=? AND turn=?
+                 AND stopping=0 AND (openair_stop=1 OR ?)",
+                params![thread, turn, matches!(origin, Origin::Local)],
+            )?;
+            check(
+                changed == 1,
+                "Turn unavailable or cancellation not permitted",
+            )?;
+            crate::goal::stop(db, thread)
+        })
     }
 }
 
@@ -147,7 +150,7 @@ impl Watch {
     }
 }
 
-#[derive(serde::Serialize, Clone, Debug)]
+#[derive(serde::Serialize, Clone, Debug, serde::Deserialize)]
 pub struct Permission {
     pub ticket: String,
     pub what: String,
@@ -193,14 +196,17 @@ impl Store {
     }
 
     fn answer(&self, thread: i64, turn: Option<&str>, ticket: &str, allow: bool) -> Result<()> {
-        let n = self.change(
-            "UPDATE bs_permissions SET decision=?3 WHERE thread=?1 AND ticket=?2
+        self.agent_write(|db| {
+            let n = db.execute(
+                "UPDATE bs_permissions SET decision=?3 WHERE thread=?1 AND ticket=?2
              AND decision IS NULL AND EXISTS(
                  SELECT 1 FROM live_turns WHERE thread=?1 AND stopping=0
                  AND (?4 IS NULL OR turn=?4))",
-            params![thread, ticket, allow, turn],
-        )?;
-        check(n == 1, "Permission request has expired")?;
+                params![thread, ticket, allow, turn],
+            )?;
+            check(n == 1, "Permission request has expired")?;
+            crate::questions::permission(db, thread, ticket, allow)
+        })?;
         self.decisions.notify_waiters();
         Ok(())
     }
@@ -219,20 +225,34 @@ impl Store {
 }
 
 impl Watch {
+    /// Check the current thread inside the same transaction that would issue
+    /// a ticket. A stopped or replaced worker cannot use a later turn's access.
+    pub(crate) fn permits_tool(&self, db: &Connection) -> Result<bool> {
+        let live = Store::inspect_in(db, self.id)?;
+        check(
+            !live.stopping && live.turn.as_deref() == Some(self.turn.as_str()),
+            "This turn is no longer active",
+        )?;
+        Ok(Store::thread_reach_in(db, self.id)? == crate::Reach::Sudo)
+    }
+
     pub fn resume(&self, scope: &str) -> Result<Option<String>> {
         use rusqlite::OptionalExtension;
         Ok(self.db.query_row("SELECT session FROM bs_sessions WHERE thread=?1 AND scope=?2
-            AND message=(SELECT id FROM messages WHERE thread=?1 ORDER BY id DESC LIMIT 1 OFFSET 1)",
+            AND message=(SELECT id FROM current_messages WHERE thread=?1 ORDER BY id DESC LIMIT 1 OFFSET 1)",
             params![self.id,scope],|r|r.get(0)).optional()?)
     }
 
-    pub fn ask(&self, what: &str) -> Result<String> {
+    pub fn ask(&self, what: &str) -> Result<Option<String>> {
         self.write(|db| {
-            Ok(db.query_row(
+            if self.permits_tool(db)? {
+                return Ok(None);
+            }
+            Ok(Some(db.query_row(
                 "INSERT INTO bs_permissions(thread,what) VALUES(?,?) RETURNING ticket",
                 params![self.id, what],
                 |r| r.get(0),
-            )?)
+            )?))
         })
     }
 
@@ -290,6 +310,7 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::{Store, Watch};
+    use anyhow::Context as _;
     use std::{
         future::Future,
         task::{Context, Poll, Waker},
@@ -308,7 +329,7 @@ mod tests {
             |r| r.get(0),
         )?;
         let watch = Watch::new(&store, id, &turn, "review", None)?;
-        let ticket = watch.ask("edit")?;
+        let ticket = watch.ask("edit")?.context("permission ticket")?;
         for (upgrade, restore) in [
             ("PRAGMA user_version=5", "PRAGMA user_version=4"),
             ("CREATE TABLE future(id)", "DROP TABLE future"),
@@ -388,7 +409,7 @@ mod tests {
             |r| r.get(0),
         )?;
         let watch = Watch::new(&store, id, &turn, "review", None)?;
-        let ticket = watch.ask("edit")?;
+        let ticket = watch.ask("edit")?.context("permission ticket")?;
         let mut waiting = std::pin::pin!(watch.wait_for_decision(&ticket));
         let mut cx = Context::from_waker(Waker::noop());
         assert!(waiting.as_mut().poll(&mut cx).is_pending());
@@ -399,11 +420,11 @@ mod tests {
         ));
         assert!(store.permission(id)?.is_none());
 
-        let late = watch.ask("edit")?;
+        let late = watch.ask("edit")?.context("permission ticket")?;
         assert!(!watch.decision_ready(&late)?);
         store.decide(id, &late, true)?;
         assert!(watch.take_decision(&late)?);
-        let expired = watch.ask("read")?;
+        let expired = watch.ask("read")?.context("permission ticket")?;
         assert!(!watch.take_decision(&expired)?);
         assert!(store.decide(id, &expired, true).is_err());
         Ok(())

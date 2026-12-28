@@ -1,4 +1,4 @@
-//! `boocode sudo scrub`: a filter that takes the credential out of whatever passes
+//! `cozycode sudo scrub`: a filter that takes the credential out of whatever passes
 //! through it.
 //!
 //! The program reads standard input, hands it over here, and writes back what
@@ -54,13 +54,13 @@ pub fn run(args: &[String], input: Vec<u8>) -> Result<Filtered, scrub::Error> {
     let mut notes = Vec::new();
     if hits > 0 {
         notes.push(format!(
-            "BooCode: redacted {hits} occurrence(s) of the stored credential from this text"
+            "CozyCode: redacted {hits} occurrence(s) of the stored credential from this text"
         ));
         audit::event("scrub", &format!("redacted {hits} occurrences"));
     }
     if near > 0 {
         notes.push(format!(
-            "BooCode: {near} partial match(es) of the credential also present (not redacted; \
+            "CozyCode: {near} partial match(es) of the credential also present (not redacted; \
              a partial match has no well-defined extent)"
         ));
     }
@@ -111,7 +111,7 @@ mod tests {
             assert!(!String::from_utf8_lossy(&filtered.output).contains("worth-hiding"));
             assert_eq!(
                 filtered.notes,
-                ["BooCode: redacted 1 occurrence(s) of the stored credential from this text"]
+                ["CozyCode: redacted 1 occurrence(s) of the stored credential from this text"]
             );
 
             let detected = run(&args(&["--detect"]), input).unwrap();
@@ -144,7 +144,9 @@ mod tests {
             assert!(filtered.found);
             assert_eq!(filtered.output, input);
             assert_eq!(filtered.notes.len(), 1);
-            assert!(filtered.notes[0].starts_with("BooCode: 1 partial match(es) of the credential"));
+            assert!(
+                filtered.notes[0].starts_with("CozyCode: 1 partial match(es) of the credential")
+            );
         });
     }
 }

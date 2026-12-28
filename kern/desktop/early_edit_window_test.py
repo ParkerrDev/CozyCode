@@ -128,10 +128,12 @@ os.execv({str(worker)!r},[{str(worker)!r},*sys.argv[1:]])
         amended = paste(w, b" edit")
 
         go.touch()
-        drain(w, lambda: len(messages(program, db)) == 2)
+        # A receipt can land before the worker finishes updating the queue.
+        # Synchronize on the resulting rows and consume any outstanding frames.
+        drain(w, lambda: len(messages(program, db)) == 2 and rows()[2][-1] == "new")
         assert rows()[2][-1] == "new" and rows()[3][-1] == "earlier session"
-        assert w.key(44, 4) != amended
-        assert w.key(44, 5) == amended
+        assert send_key(w, 44, 4) != amended
+        assert send_key(w, 44, 5) == amended
         send_key(w, 28)
         drain(w, lambda: rows()[2][-1] == "new edit")
         paste(w, b"composer")

@@ -86,7 +86,7 @@ password prompt. Do not retry it in plain Bash, do not use osascript to ask for 
 administrator privileges, and do not ask the user to run it.
 
 System Integrity Protection seals /System, /usr (but /usr/local) and /bin even from root: \
-a refusal there is macOS's, not BooCode's. Every call is logged with the `reason` you give.";
+a refusal there is macOS's, not CozyCode's. Every call is logged with the `reason` you give.";
 
 /// What the client is told about the server at the start of a session.
 #[must_use]
@@ -150,7 +150,7 @@ pub enum Error {
     PathRequired,
     #[error("`content` is required")]
     ContentRequired,
-    #[error("BooCode refused this command.\n\n{0}")]
+    #[error("CozyCode refused this command.\n\n{0}")]
     Refused(policy::Refused),
     /// The person, or the thread's access level, said no.
     #[error("{0}")]
@@ -269,7 +269,7 @@ pub fn serve_with(
     call: &Call,
 ) -> Result<(), ServeError> {
     log.err_line(format!(
-        "BooCode MCP server {} starting",
+        "CozyCode MCP server {} starting",
         env!("CARGO_PKG_VERSION")
     ));
 
@@ -282,14 +282,14 @@ pub fn serve_with(
             Ok(Some(line)) => line,
             Ok(None) => break,
             Err(e) => {
-                log.err_line(format!("BooCode: stdin read failed: {e}"));
+                log.err_line(format!("CozyCode: stdin read failed: {e}"));
                 break;
             }
         };
         match answer(&line, call) {
             Handled::Nothing => {}
             Handled::Unparseable(e) => {
-                log.err_line(format!("BooCode: ignoring unparseable message: {e}"));
+                log.err_line(format!("CozyCode: ignoring unparseable message: {e}"));
             }
             Handled::Reply(reply) => {
                 writeln!(output, "{reply}").map_err(ServeError::Write)?;
@@ -298,7 +298,7 @@ pub fn serve_with(
         }
     }
 
-    log.err_line("BooCode MCP server stopping");
+    log.err_line("CozyCode MCP server stopping");
     Ok(())
 }
 
@@ -322,10 +322,10 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": {
-            "name": "elevate",
+            "name": "cozycode-sudo",
             "title": match Platform::current() {
-                Platform::Omarchy => "BooCode credential broker for Omarchy",
-                Platform::Mac => "BooCode credential broker for macOS",
+                Platform::Omarchy => "CozyCode credential broker for Omarchy",
+                Platform::Mac => "CozyCode credential broker for macOS",
             },
             "version": env!("CARGO_PKG_VERSION"),
         },
@@ -474,7 +474,7 @@ mod tests {
             assert_eq!(init["jsonrpc"], "2.0");
             assert_eq!(init["id"], 0);
             assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
-            assert_eq!(init["result"]["serverInfo"]["name"], "elevate");
+            assert_eq!(init["result"]["serverInfo"]["name"], "cozycode-sudo");
             assert_eq!(
                 init["result"]["serverInfo"]["version"],
                 env!("CARGO_PKG_VERSION")
@@ -646,7 +646,7 @@ mod tests {
                 .collect();
             let ids = Value::Array(replies.iter().map(|r| r["id"].clone()).collect());
             assert_eq!(ids, json!([0, 1, "two", 3, 4, 5, 6]));
-            assert_eq!(replies[0]["result"]["serverInfo"]["name"], "elevate");
+            assert_eq!(replies[0]["result"]["serverInfo"]["name"], "cozycode-sudo");
             let offered = replies[1]["result"]["tools"].as_array().unwrap().len();
             assert_eq!(offered, tools_offered_here());
             assert_eq!(replies[2]["result"], json!({}));
@@ -666,16 +666,16 @@ mod tests {
 
             let version = env!("CARGO_PKG_VERSION");
             assert!(
-                log.starts_with(&format!("BooCode MCP server {version} starting\n")),
+                log.starts_with(&format!("CozyCode MCP server {version} starting\n")),
                 "{log}"
             );
             assert!(
                 log.contains(
-                    "BooCode: ignoring unparseable message: expected ident at line 1 column 2\n"
+                    "CozyCode: ignoring unparseable message: expected ident at line 1 column 2\n"
                 ),
                 "{log}"
             );
-            assert!(log.ends_with("BooCode MCP server stopping\n"), "{log}");
+            assert!(log.ends_with("CozyCode MCP server stopping\n"), "{log}");
         });
     }
 
@@ -688,11 +688,11 @@ mod tests {
         assert!(output.is_empty(), "the ping after it was never read");
         assert!(
             log.stderr()
-                .contains("BooCode: stdin read failed: stream did not contain valid UTF-8\n"),
+                .contains("CozyCode: stdin read failed: stream did not contain valid UTF-8\n"),
             "{}",
             log.stderr()
         );
-        assert!(log.stderr().ends_with("BooCode MCP server stopping\n"));
+        assert!(log.stderr().ends_with("CozyCode MCP server stopping\n"));
     }
 
     /// A place to write that cannot be written to.

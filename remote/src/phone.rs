@@ -1,6 +1,6 @@
 //! The door a paired phone comes through. It has one certificate, one port
 //! and one key for good, so a phone is paired once and finds this computer
-//! again after either side restarts. Whichever `BooCode` process gets the port
+//! again after either side restarts. Whichever `CozyCode` process gets the port
 //! serves it, and another takes over when that one ends.
 use crate::{
     Access, Jobs, Router, Store, grants,
@@ -96,6 +96,15 @@ fn fresh() -> Result<Identity> {
 }
 
 impl Identity {
+    /// Recording firewall approval must not drop a newly connected phone.
+    fn same_listener(&self, other: &Self) -> bool {
+        self.on == other.on
+            && self.port == other.port
+            && self.key == other.key
+            && self.certificate == other.certificate
+            && self.secret == other.secret
+    }
+
     fn issuer(&self) -> String {
         grants::fingerprint(&format!("Bearer {}", self.secret))
     }
@@ -169,6 +178,15 @@ pub(crate) fn computer() -> Result<String> {
         .to_owned())
 }
 
+/// The system may change its rules independently of CozyCode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Firewall {
+    #[default]
+    Off,
+    Enabled,
+    RuleRequested,
+}
+
 /// Whether phones may connect, and the port they come in on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Door {
@@ -176,8 +194,7 @@ pub struct Door {
     pub port: u16,
     /// Some process answers on the port.
     pub open: bool,
-    /// A firewall is on, which usually keeps phones on the network out.
-    pub walled: bool,
+    pub firewall: Firewall,
 }
 
 /// How phone access stands on this computer.
@@ -191,11 +208,17 @@ pub fn door(store: &Store) -> Result<Door> {
         on: identity.on,
         port: identity.port,
         open: identity.on && identity.answers(),
-        walled: !identity.passed && walled(),
+        firewall: if !walled() {
+            Firewall::Off
+        } else if identity.passed {
+            Firewall::RuleRequested
+        } else {
+            Firewall::Enabled
+        },
     })
 }
 
-/// `ufw` says so in a file anyone may read. Its rules are private.
+/// UFW publishes its startup setting without requiring administrator access.
 fn walled() -> bool {
     fs::read_to_string("/etc/ufw/ufw.conf")
         .is_ok_and(|text| text.lines().any(|l| l.trim() == "ENABLED=yes"))
@@ -272,7 +295,7 @@ async fn changed(store: &Store, now: &Identity, nudge: &Notify) {
     // The setting is a small file: reading it is all this waits on.
     loop {
         let _woken = timeout(LOOK, nudge.notified()).await;
-        if !matches!(read(store), Ok(Some(next)) if next == *now) {
+        if !matches!(read(store), Ok(Some(next)) if next.same_listener(now)) {
             return;
         }
     }
@@ -363,7 +386,7 @@ pub(crate) fn invitation(
     while !identity.answers() {
         ensure!(
             started.elapsed() < Duration::from_secs(10),
-            "Port {} did not open. Restart BooCode and try again.",
+            "Port {} did not open. Restart CozyCode and try again.",
             identity.port
         );
         std::thread::sleep(Duration::from_millis(100));
@@ -385,7 +408,7 @@ pub(crate) fn invitation(
 /// The command that lets phones on private networks through `ufw`.
 fn passage(port: u16) -> [String; 4] {
     let rule = format!(
-        "for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do ufw allow proto tcp from \"$net\" to any port {port} comment 'BooCode phone' || exit 1; done"
+        "for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do ufw allow proto tcp from \"$net\" to any port {port} comment 'CozyCode phone' || exit 1; done"
     );
     ["pkexec", "sh", "-c", &rule].map(str::to_owned)
 }
@@ -395,13 +418,33 @@ fn passage(port: u16) -> [String; 4] {
 /// # Errors
 /// Reports a refusal and a firewall that takes no rule.
 pub fn open_wall(store: &Store) -> Result<()> {
-    let identity = read(store)?.context("Turn phone access on first")?;
-    let [program, args @ ..] = passage(identity.port);
+    request_rule(store, allow_port)
+}
+
+fn allow_port(port: u16) -> Result<()> {
+    let [program, args @ ..] = passage(port);
     let done = std::process::Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::null())
-        .output()?;
-    ensure!(done.status.success(), "The port was not opened.");
+        .output()
+        .context("Could not start the system prompt to open the phone port.")?;
+    ensure!(
+        done.status.success(),
+        "Port {port} was not opened. Check the system prompt and try again."
+    );
+    Ok(())
+}
+
+fn request_rule(store: &Store, allow: impl FnOnce(u16) -> Result<()>) -> Result<()> {
+    let identity = read(store)?.context("Turn phone access on first")?;
+    ensure!(
+        identity.on && identity.port >= 1024,
+        "Check Phone access first."
+    );
+    allow(identity.port)?;
+    // Approval can take a while. Never turn access back on or restore an old key.
+    let current = read(store)?.context("Phone access changed. Check Settings.")?;
+    ensure!(current == identity, "Phone access changed. Check Settings.");
     save(
         store,
         &Identity {

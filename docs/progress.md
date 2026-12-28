@@ -1,6 +1,6 @@
 <a id="pbraincode-verification-record"></a>
 
-# BooCode verification record
+# CozyCode verification record
 
 Earlier entries use the product and command names from the tested builds.
 The [Rust goal](goal.md) continues on `rust-branch`. The [Slop port](../kern/README.md)
@@ -102,7 +102,7 @@ parallel edits, deletion and Undo. This leaves D4-C open for interrupted
 sync between two physical hosts. G13-statistics still needs per-model
 charts, price coverage and daily cost details.
 
-## Rust Rune and BooCode on Apple Silicon, December 15
+## Rust Rune and CozyCode on Apple Silicon, December 15
 
 Private revision `8da9af0` adds [bin/build-quiet](../bin/build-quiet)
 on strixy. One Cargo job runs at idle I/O priority with a quota of one
@@ -114,8 +114,8 @@ with unchanged inputs. Existing build directories were retained.
 
 The [Mac build](apple.md) reused the Apple Silicon release cache. Cargo
 took 2 minutes 50 seconds for the app. Only the Mac package and its
-checks were staged. The installer backed up the previous P3 Code bundle,
-retained the existing browser host and registered BooCode under the
+checks were staged. The installer backed up the previous CozyCode bundle,
+retained the existing browser host and registered CozyCode under the
 existing app identifier. Strict signature verification passed for both
 bundles. The installed icon matched the build. The Mac smoke run passed
 the CLI, remote help, Rune layout and terminal paint checks. No GUI
@@ -123,7 +123,7 @@ window, live account or personal workspace was used for verification.
 
 Local checks covered formatting, ShellCheck, repository inventory, CLI
 help, invalid options, Rune layout, terminal painting and synthetic
-provider permission decisions. The Rust prompt now says `boocode
+provider permission decisions. The Rust prompt now says `cozycode
 permission`. The separate Slop replay still expects `tasto permission`
 and needs a fixture refresh by its owner. The full suite was skipped.
 Paired recovery still needs fresh evidence on disposable workspaces.
@@ -1379,7 +1379,7 @@ Private `18aae111928beffd375cd8aa34a99358acdb5293` adds
 [compiler discovery](../kern/README.md#slop-compiler-compatibility).
 Private `ee27877785af6f86e56a389a493146d5c0192d7b` integrates
 [mixed fields](../kern/desktop/README.md#mixed-arabic-and-latin-fields).
-P3 Code keeps its name, private remote, `kern-port` branch and existing
+CozyCode keeps its name, private remote, `kern-port` branch and existing
 command paths. No fonts or app sources went into the public checkout.
 
 I used isolated exports of three pushed public revisions. All compiler
@@ -1404,7 +1404,7 @@ ran the Rust body validation cases under each executable name, including
 a path with spaces. It also rejected a missing explicit path and ignored
 an unrelated command named `slop`. For each name I sourced
 `kern/env.sh` in the export with the corresponding relative path,
-changed back to P3 Code, compiled the assembled desktop and ran
+changed back to CozyCode, compiled the assembled desktop and ran
 `kern/terminal/build.py` into a fresh directory. The desktop, terminal,
 durable controller, provider, receipt, Rewind, session, store and watcher
 matched byte for byte across all nine outputs. These were same-build
@@ -2672,7 +2672,7 @@ in the first case and one in the second.
 
 The first fresh provider replay failed because the Codex double expected
 the former display title. The published Rust client at `512cdbf` sends
-`BooCode`. At `3cd5b25` the private Slop client and double use that same
+`CozyCode`. At `3cd5b25` the private Slop client and double use that same
 title. The client ID is still `tasto`. Only the title changed in the 11
 affected launch records. No public source changed.
 
@@ -3560,8 +3560,8 @@ changes and process operations with E09.
 ### Rust store compatibility and crash reports, December 14
 
 At private revision `5ef93f2367536246e2ba9e9d2b079293dc5b1690`, the
-Slop store recognizes the Rust product's `boocode`, `boocode-desktop`
-and `boocode-remote` filenames. It still
+Slop store recognizes the Rust product's `cozycode`, `cozycode-desktop`
+and `cozycode-remote` filenames. It still
 accepts older names and the original report destinations. The app's
 private repository, launch configuration and stored identifiers did
 not change.
@@ -3577,7 +3577,7 @@ not change.
   `bin/guard kern/store/check` passed, including 30 Rust incident
   rows and 17 exact rejections. The cases include similar filenames,
   application priority inside an Omarchy path and a suggestion
-  recorded under three aliases. Existing Tasto, P3 Code and BooCode
+  recorded under three aliases. Existing Tasto, CozyCode and CozyCode
   reports kept their IDs, fingerprints and first timestamps through
   another occurrence and compaction. Rust formatting and Clippy
   with warnings denied passed for the incident example.
@@ -6259,7 +6259,7 @@ on both hosts. The Mac stage's manifest matched the local manifest.
 The matching development profile expires December 12, 2027. The installer
 verified the signature and confirmed the bundle after installing in
 place. A second, independent `devicectl device info apps` query returned
-P3 Code 0.1.0 build 1, `dev.parkerr.OmarchyCode.Rune`. No uninstall,
+CozyCode 0.1.0 build 1, `dev.parkerr.OmarchyCode.Rune`. No uninstall,
 Keychain permission change, launch or user input was required. The Mac
 CLI still matched the [recorded release](installed-checks.json).
 
@@ -6583,7 +6583,7 @@ Brainshell thread now fails with a message that names the missing command.
 `P3_GUARD_SLOTS=2 bin/test` passed at `ce6aa6e`.
 
 The bundled agent-sync (Python) and agent-workspace (Bash) remain open.
-Porting agent-sync needs its tests carried over first, or P3 Code can call
+Porting agent-sync needs its tests carried over first, or CozyCode can call
 an installed agent-sync instead. Testing a port of agent-workspace needs a
 seat separate from the user's session.
 
@@ -6676,7 +6676,7 @@ filtered, ranked by any column and compared model against model, and every
 number names its source and date. A number a source does not give reads
 **not reported**, and those models are listed after the ranked ones.
 
-Slopalytics has no API. P3 Code reads the data literal embedded in its page
+Slopalytics has no API. CozyCode reads the data literal embedded in its page
 script without running it, plus its public T3 Code usage file, and says so on
 the page. Hugging Face publishes no overall intelligence score, so its page
 ranks by providers, prices, speed, context, model card benchmarks and
@@ -6695,9 +6695,9 @@ cut off at the box edge.
 
 ## A1-guide-thread-sidebar. Thread references, December 13
 
-P3 Code now copies and opens thread references the way T3 Code does,
+CozyCode now copies and opens thread references the way T3 Code does,
 matched against T3's thread menu at upstream commit `dfe224e`. A thread link
-reads `p3code://thread/WORKSPACE/ID`, where WORKSPACE is the store's random
+reads `cozycode://thread/WORKSPACE/ID`, where WORKSPACE is the store's random
 `sync-id`, so a link opens only in the workspace that made it; a link to
 another workspace or a deleted thread says so and opens nothing. Each sidebar
 thread has a Thread actions button, named with the thread's title, and a
@@ -6710,8 +6710,8 @@ identity to load, so it never offers a link nothing can open.
 A link to a thread in this workspace pasted into a composer becomes a chip
 with the thread's title and icon. Clicking it opens the thread, Backspace
 removes it whole, and sent prompts and drafts carry it as `[title](link)`,
-which a restored draft turns back into a chip. `p3code open LINK` and
-`p3code tui LINK` open the thread a link names. In the terminal the
+which a restored draft turns back into a chip. `cozycode open LINK` and
+`cozycode tui LINK` open the thread a link names. In the terminal the
 Conversations list shows each thread's pull request, Ctrl+R copies the
 reference and Ctrl+L the link through OSC 52, and a pasted link becomes a
 Markdown link with the thread's title.
@@ -6721,7 +6721,7 @@ paste them back: a PR URL stays plain text, a thread link becomes one chip
 sent as `[title](link)` ([test](../desktop/src/references/tests.rs)). Terminal
 tests check the exact OSC 52 bytes ([test](../src/tui/picker/threads/tests.rs)).
 Merged at `7120b00`, the full `bin/test` passed. Open: the mobile group parts
-of this guide item; a system handler for `p3code://` (it changes MIME defaults
+of this guide item; a system handler for `cozycode://` (it changes MIME defaults
 and would start a second window, so it waits for a decision); T3's Copy other
 submenu, opening T3-format links from imported history, and Copy reference on
 the iPhone. OSC 52 is checked byte for byte but not in a live terminal, Ctrl
@@ -6751,7 +6751,7 @@ reported. Codex gives its turn total with no cost, Claude Code its per-model
 usage and cost, and OpenCode its step reports, added up, with a zero cost
 counted as unknown as in T3. A reply with no report keeps a row without
 numbers, so the page counts it as not reported rather than zero. Where T3
-estimates from its own price list, P3 Code keeps no prices and says the
+estimates from its own price list, CozyCode keeps no prices and says the
 number was not reported: Codex replies read Unpriced, Cache savings reads Not
 reported with a tooltip saying why, and the Cost tab shows tokens by type
 where T3 shows cost by type. Grok, Antigravity, Brainshell and custom
@@ -6817,13 +6817,13 @@ agents' workspace, moved other programs' windows there, listed the running
 coding agents and ran desks, each a Hyprland of an agent's own with its own
 pointer, keys and screenshots. Every command now lives in
 [`src/agent_workspace.rs`](../src/agent_workspace.rs) with the script's
-output and exit statuses, and `p3code tool workspace` runs it from the CLI,
+output and exit statuses, and `cozycode tool workspace` runs it from the CLI,
 so the Bash copy is gone. Every program it starts goes through one host
 trait and every `hyprctl` call through one function, so the tests answer
 with fakes and never touch a real Hyprland session. Two behaviors changed
 on purpose: when `hyprctl` itself fails, desk records are kept and the
 command exits with `hyprctl`'s status where the script deleted them, and
-`watch-window` starts `p3code tool workspace watch`. `integrations/run`
+`watch-window` starts `cozycode tool workspace watch`. `integrations/run`
 refuses `workspace` and points at the CLI, and the bundle check looks for
 the desk configuration the CLI reads.
 
@@ -7044,7 +7044,7 @@ rehearsals. Undo could remove a pre-existing shortcut or watcher and
 replace a symlink. The new script tracks ownership and attempts rollback
 on failed reloads. All [14 tests](activation-checks.json) passed with
 local stand-ins for the session commands. The live desktop already showed
-P3 Code on Super+Ctrl+Shift+A with the widget enabled and watcher active.
+CozyCode on Super+Ctrl+Shift+A with the widget enabled and watcher active.
 These checks left those settings in place.
 
 Two applications reused PID 843 in a test. Clicking the first notification
@@ -7222,7 +7222,7 @@ name. All 329 were ready. No port was authorized or published.
 
 `bin/check-update` passed two upgrades in a disposable home, command
 collision protection and the [watcher tests](../tests/watchers.py).
-`python3 -B tests/upstream.py ~/.local/bin/p3code` passed both feeds,
+`python3 -B tests/upstream.py ~/.local/bin/cozycode` passed both feeds,
 restart, independent catch-up, retry, duplicate suppression and inert
 review output. ShellCheck passed on both install paths and packaging.
 
@@ -7337,7 +7337,7 @@ at the median with four active streams. Host load varied across builds.
 
 The first local Brainshell run did not produce an approval request for
 the test edit. The harness stopped before reaching the Rune case.
-Two further runs of `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis`
+Two further runs of `bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis`
 verified denial, no file or pending approval, cancellation, recovery,
 fresh reads, the organizer draft and the selected local model in Rune.
 The first run did not establish why the request was missing. The
@@ -7512,7 +7512,7 @@ keys. Both runs preserved the draft with zero messages and provider
 calls. Repeat with Pillow installed and an unused output directory.
 
 ```sh
-python3 -B tests/effort_desktop.py ~/.local/bin/p3code ~/.local/bin/omarchycode-desktop /tmp/p3-effort
+python3 -B tests/effort_desktop.py ~/.local/bin/cozycode ~/.local/bin/omarchycode-desktop /tmp/p3-effort
 ```
 
 The six choices use isolated Codex, Antigravity and Claude commands.
@@ -7538,7 +7538,7 @@ integration tests and five separate tests. `bin/test` and
 418 Rust tests and 26 laws. Browser runs at 320, 390 and 1390 pixels
 covered draft recovery and the Actions lesson. Both desktops rendered
 45 screens. The Mac passed ten model tests, a disposable upgrade,
-collision and rollback checks, and the `P3 Code.app` launch check. The physical
+collision and rollback checks, and the `CozyCode.app` launch check. The physical
 bundle remains Tasto.app for compatibility. The existing browser host
 stayed in place. On both installations `bin/request-results --installed`
 checked the four binaries and replayed 82 learned requests and 82 skips.
@@ -7855,7 +7855,7 @@ timing target even when the comparison app was Phoenix. Both
 `bin/goal --benchmarks` and `bin/composer-results F2-7` now use the same names
 as the site and preserve ties. Rechecking the [saved trials](composer-benchmarks.md)
 confirmed two first-group p95 losses against Phoenix. Adding a letter
-took 391.479 ms for P3 Code and 166.198 ms for Phoenix. Repeated edits
+took 391.479 ms for CozyCode and 166.198 ms for Phoenix. Repeated edits
 took 326.499 ms and 299.085 ms respectively. These include screenshot
 time. P3 met the second group's timing targets. Both groups must pass.
 The observations and verdicts are unchanged. `bin/check-website` checked
@@ -7863,7 +7863,7 @@ both pages and 308 chart values.
 
 ## Actions. Changing a branch convention, December 13
 
-P3 Code can keep a leading issue key intact while formatting a title,
+CozyCode can keep a leading issue key intact while formatting a title,
 then move the key to the end after a reviewed rule change. The
 [guide](action-language.md#keep-an-issue-key-in-a-branch-name) covers
 the two required examples, conflicts and undo. The [interactive
@@ -8147,10 +8147,10 @@ corrected the check to inspect its stroke and rendered height.
 
 The [repeated editing comparisons](composer-benchmarks.md) used
 desktop `05ed41cc04cb` on Omarchy, local master at `027573e58b85`
-before the count changes below. P3 Code passed the five timing checks
+before the count changes below. CozyCode passed the five timing checks
 in both groups against T3 Code, T3.5 Code, T3 Code Copilot and
 T3Kanban. There were 160 pairs in total. The Kanban run compared
-its task description with the P3 Code prompt and included opening
+its task description with the CozyCode prompt and included opening
 the task form. Original T3 used less render time while idle. Copilot used less render time in
 both intervals. Capture accounts for a large share of the typing time.
 Some trials overlapped other local work. Compare within each pair and
@@ -8362,7 +8362,7 @@ alert regression](../bin/check-actions) retains the user message link
 for manual review while excluding that reply from automatic learning.
 
 **Actions-2.** On Omarchy, run `python3 -B tests/action_learning_desktop.py
-~/.local/bin/p3code target/audit/af-rune` on a private 1600 by 1000 desk.
+~/.local/bin/cozycode target/audit/af-rune` on a private 1600 by 1000 desk.
 The installed Rune app showed a candidate after the click, promoted it
 after a second answer and returned four for the next file. Two fixture
 calls and four transcript messages remained. Opening review preserved
@@ -8380,7 +8380,7 @@ again in a separate project after promotion. Neither case retried
 the observation or armed the next turn. The successful agent answer
 survived the lost acknowledgment.
 
-**Actions-3.** Run `python3 tests/action_learning.py ~/.local/bin/p3code
+**Actions-3.** Run `python3 tests/action_learning.py ~/.local/bin/cozycode
 --trials 20` on each desktop. The [raw timings](../website/learning.json)
 include launching the CLI. The second turn includes the Python fixture.
 The [build record](action-learning-checks.json) includes executable and
@@ -8413,7 +8413,7 @@ The site remains local.
 
 ## D5. Host-approved OpenAir launch, December 12
 
-**Owner control.** Run `p3code openair-ready THREAD [SECONDS]` with
+**Owner control.** Run `cozycode openair-ready THREAD [SECONDS]` with
 the reviewed prompt on stdin. The [waiting command](../src/openair/launch.rs)
 keeps the text in memory. The owner can end it before launch. The default
 window is 120 seconds, with a minimum of one second. A private local
@@ -8562,7 +8562,7 @@ response. The second includes a rejected duplicate, local fixture exit
 and checks every 10 ms until the final answer. The timings exclude phone
 interaction, network transit outside the host and model inference.
 
-Run `python3 tests/phone_review.py ~/.local/bin/p3code --runs 20` for the
+Run `python3 tests/phone_review.py ~/.local/bin/cozycode --runs 20` for the
 installed version. `bin/goal --benchmarks` checks release hashes, trial
 order, counts and medians. The [site](../website/index.html#tool-timing)
 shows the observed results. Its browser test checked 16 widths, chart
@@ -8655,7 +8655,7 @@ request from a provider, preserve the provider's hidden state or reverse
 external effects.
 
 **Terminal**. Both installed CLIs passed
-`python3 tests/terminal.py ~/.local/bin/p3code --rewind-only`.
+`python3 tests/terminal.py ~/.local/bin/cozycode --rewind-only`.
 During a live reply the test queued a follow-up and typed a draft.
 Ctrl+K and Rewind opened a new pane. The next provider input contained
 the preceding exchange and excluded the interrupted prompt and queue.
@@ -8762,7 +8762,7 @@ signature verification and the local update. The desktop produced 45
 Vulkan and 45 Metal renders. Both OpenAir checks passed. Xcode still
 reported the physical phone as paired with its connection unavailable.
 
-**Desktop comparison.** P3 Code met all four timing criteria in both groups.
+**Desktop comparison.** CozyCode met all four timing criteria in both groups.
 [All 80 launches](../website/desktop-input.jsonl) opened the same empty
 project and accepted the same text. Median launch through the first
 prompt took 288.3 ms for P3 and 2,262.7 ms for T3 Code 0.1.16.
@@ -8916,12 +8916,12 @@ still match, then added the third. The table lists checks still to run.
 
 | ID | Guide or method | Acceptance check still open |
 | --- | --- | --- |
-| A1-guide-browser | Browser | P3 Code never offers browser tools automatically. There is no Agent browser access setting or project override, the shared_tab tool is added only by hand, each tab needs explicit sharing, and P3 Code does not turn on Claude in Chrome. The lean launch, read when each session starts, already removes MCP servers ([test](../tests/first_request.py)). Decide whether to add automatic access before testing project overrides at the next session and removal of the offered tools. |
+| A1-guide-browser | Browser | CozyCode never offers browser tools automatically. There is no Agent browser access setting or project override, the shared_tab tool is added only by hand, each tab needs explicit sharing, and CozyCode does not turn on Claude in Chrome. The lean launch, read when each session starts, already removes MCP servers ([test](../tests/first_request.py)). Decide whether to add automatic access before testing project overrides at the next session and removal of the offered tools. |
 | A1-guide-keybindings | Keyboard | [Repeated Escape](escape-draft.json) passed on Omarchy and in the Mac terminal. Check native Mac and iPhone input, including focus in Find, dialogs, menus and the composer. |
-| A1-guide-providers-claude | Claude | Exercise MCP sign-in, cancellation and project browser overrides. Send a correction during a long command or child job. P3 Code never steers a Claude turn: a follow-up waits in the queue for the next turn. Pull request updates reach Claude during a turn through its PostToolBatch hook. Passed December 13 with a scripted Claude: an update Claude ended before reading stayed undelivered, went out once with the next turn and was not repeated, and one read during the turn was not sent again ([test](../tests/claude_notices.py)). Still open: moving a shell command or subagent to the background after three seconds, which needs Claude Code's control for it and a live account. |
+| A1-guide-providers-claude | Claude | Exercise MCP sign-in, cancellation and project browser overrides. Send a correction during a long command or child job. CozyCode never steers a Claude turn: a follow-up waits in the queue for the next turn. Pull request updates reach Claude during a turn through its PostToolBatch hook. Passed December 13 with a scripted Claude: an update Claude ended before reading stayed undelivered, went out once with the next turn and was not repeated, and one read during the turn was not sent again ([test](../tests/claude_notices.py)). Still open: moving a shell command or subagent to the background after three seconds, which needs Claude Code's control for it and a live account. |
 | A1-guide-providers-codex | Codex | Exercise MCP sign-in and verify the provider management permission on the computer and a linked device. |
 | A1-guide-subagents | Subagents | [Phone group navigation](delegation.md#on-iphone) passed with 35 agents in the simulator. Exercise timeline links on desktop and phone, including a physical phone and active provider accounts. |
-| A1-guide-thread-sidebar | Sidebar | Exercise mobile group creation, membership, collapse, rename, ungrouping and attention markers. Check settled groups disappear from the picker and reappear on reopen. Copy reference, Copy link, the `p3code://thread` link and the composer chip are built and tested ([thread references](#a1-guide-thread-sidebar-thread-references-december-13)); the system link handler waits for a decision. |
+| A1-guide-thread-sidebar | Sidebar | Exercise mobile group creation, membership, collapse, rename, ungrouping and attention markers. Check settled groups disappear from the picker and reappear on reopen. Copy reference, Copy link, the `cozycode://thread` link and the composer chip are built and tested ([thread references](#a1-guide-thread-sidebar-thread-references-december-13)); the system link handler waits for a decision. |
 | A1-guide-updating | Update recovery | Passed December 13 on Omarchy. A workspace marked as newer stops the CLI with exit 78 before any change. Both services list `RestartPreventExitStatus=78`, and a transient systemd unit stopped once (`NRestarts=0`) with the file hash unchanged. The compatible version then read the same data ([test](../tests/migration.rs)). Builds before this change have no version check and cannot be fixed retroactively. |
 | A1-guide-voice-input | Voice | Partial, December 13. Dictation added on Omarchy: the microphone button or Ctrl Shift D records with `pw-record` and voxtype's downloaded model transcribes it into the draft, unsent. Escape discards the recording. **Settings > Voice > Dictation on this device** turns it off per device and hides the button. Each transcription is its own process, so the model leaves memory when it ends and stays on disk ([test](../desktop/src/tests.rs)). Voxtype transcribed a synthesized clip correctly on strixy. Still open: a live microphone take, the Mac (Apple Speech) and the phone. |
 | A1-method-issues.summaries | GitLab issue summaries | Test a single project with one key, 64 keys and an absent issue. Reject 65 keys. Keep missing results unknown and check fallback when the linked host lacks support. |
@@ -8936,11 +8936,11 @@ These changes to existing contracts also need workflow tests.
 
 | ID | Area | Acceptance check still open |
 | --- | --- | --- |
-| A1-worktree-base | Worktrees | Check launch with and without an explicit base, project defaults, paths containing spaces and an older host that requires a branch. P3 Code checks the project folder, branch name and base before it changes anything. Passed December 13: an invalid or existing branch, an unborn HEAD, a folder outside Git and an ambiguous project folder each left no worktree folder, branch, Git worktree entry or project, and the next valid launch from a source path containing spaces succeeded ([test](../tests/workspace.rs)). P3 Code reports setup as one result rather than streamed stages, and paired devices do not create worktrees, so no subscriber can receive an unknown stage. |
-| A1-plan-owner | Plans | Passed December 13 for imported T3 plans. T3 records the run that sent a todo list's latest update. The import keeps the turn that wrote a plan and the turn that last reported it, from the run ordinals, and orders plan updates by the reporting run, so an older copy cannot undo a later turn. A same-run update, a later turn completing the list, a reopened store and a stale copy kept turn 1 and turn 3 apart, and past work shows "Turn 1, updated in turn 3" ([test](../tests/migration.rs)). Proposed plans carry Markdown instead of steps. The installed build exited 1 and imported nothing for such a thread. The fixed import keeps the Markdown. All 431 todo lists in the local T3 database resolve their creating run in the same thread. P3 Code does not create plans of its own. |
+| A1-worktree-base | Worktrees | Check launch with and without an explicit base, project defaults, paths containing spaces and an older host that requires a branch. CozyCode checks the project folder, branch name and base before it changes anything. Passed December 13: an invalid or existing branch, an unborn HEAD, a folder outside Git and an ambiguous project folder each left no worktree folder, branch, Git worktree entry or project, and the next valid launch from a source path containing spaces succeeded ([test](../tests/workspace.rs)). CozyCode reports setup as one result rather than streamed stages, and paired devices do not create worktrees, so no subscriber can receive an unknown stage. |
+| A1-plan-owner | Plans | Passed December 13 for imported T3 plans. T3 records the run that sent a todo list's latest update. The import keeps the turn that wrote a plan and the turn that last reported it, from the run ordinals, and orders plan updates by the reporting run, so an older copy cannot undo a later turn. A same-run update, a later turn completing the list, a reopened store and a stale copy kept turn 1 and turn 3 apart, and past work shows "Turn 1, updated in turn 3" ([test](../tests/migration.rs)). Proposed plans carry Markdown instead of steps. The installed build exited 1 and imported nothing for such a thread. The fixed import keeps the Markdown. All 431 todo lists in the local T3 database resolve their creating run in the same thread. CozyCode does not create plans of its own. |
 | A1-model-refresh | Model picker | Refresh available models on demand through the orchestration client. Check linked machines and keep a usable list after a failed probe. |
 | A1-review-vote | Pull requests | Distinguish an advisory approval from a required review. Check unknown status and the host's final decision. |
-| A1-labs-warning | Settings | P3 Code has no Labs page or warning to accept. T3's labsWarningAccepted defaults to false. If a Labs page is added, store the acceptance with an unaccepted default for older profiles, then save an explicit choice and restart. |
+| A1-labs-warning | Settings | CozyCode has no Labs page or warning to accept. T3's labsWarningAccepted defaults to false. If a Labs page is added, store the acceptance with an unaccepted default for older profiles, then save an explicit choice and restart. |
 
 ## A1-T10. Terminal follow-ups and destination checks, December 12
 
@@ -9137,7 +9137,7 @@ Working tree on master at `027573e` on strixy, unpublished in Git. The
 website was deployed and the build installed on strixy. No commit, push,
 Mac or phone build in this pass.
 
-- The sidebar header reads [P3 Code](../assets/brain/lockup.png) in Geist
+- The sidebar header reads [CozyCode](../assets/brain/lockup.png) in Geist
   Mono: P3 in black across the brain, then Code in the text color.
   `assets/brain/build.py` draws it from the website's particle brain,
   kerns the pair and centers it in the brain's bulk. The plain brain marks
@@ -9189,7 +9189,7 @@ stores.
   capture of the running T3 Code picker is still open.
 - [Auto Hillclimb](../integrations/auto-hillclimb/README.md) is merged as
   native Rust in `src/experiments` with a card in Actions and the
-  `p3code experiments` command. Its upstream repository still exists.
+  `cozycode experiments` command. Its upstream repository still exists.
 - `cargo test --locked -p omarchycode-desktop` passed 89 tests with two
   ignored. `cargo test --locked -p omarchycode --lib experiments` passed
   five. Clippy on the desktop crate reported nothing. `--check-ui` and
@@ -9200,7 +9200,7 @@ stores.
 
 Installed the working tree on master at `027573e` on strixy and the M2
 Mac. See [build hashes, measurements and checks](github-provider-samples.json).
-Both earlier desktops are still open. Reopen P3 Code after active work.
+Both earlier desktops are still open. Reopen CozyCode after active work.
 No phone update, published release, commit or push in this pass. All chat
 and provider fixtures used disposable stores. No personal threads changed.
 
@@ -9221,7 +9221,7 @@ object, duplicate ID, missing thread or invalid label still fails.
   with the loopback model on port 8082. All 11 passed, including two live
   tests and the 36-thread review, apply and undo check.
 * Three sequential runs of
-  `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` passed
+  `bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis` passed
   with Qwen4 Low. Each verified model selection, the unsent organizer,
   a live proposal and no automatic changes. The four-pane Codex check
   measured 192.06 ms to the focused draft with 4,096 messages per pane.
@@ -9231,10 +9231,10 @@ object, duplicate ID, missing thread or invalid label still fails.
 
 * PR replay extracts the
   [pinned T3 test cases](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/server/src/orchestration-v2/PullRequestSyncReactor.test.ts#L1037-L1146)
-  as data. Run `bin/check-pr-parity ~/.local/bin/p3code target/audit/t3`
+  as data. Run `bin/check-pr-parity ~/.local/bin/cozycode target/audit/t3`
   with that checkout. The original Linux build matched six of 12 GitHub
   cases. Both new installs matched all 12, including the exact requested
-  URLs. GitLab is excluded. Both passed `python3 tests/created.py ~/.local/bin/p3code`
+  URLs. GitLab is excluded. Both passed `python3 tests/created.py ~/.local/bin/cozycode`
   for retries, unlink and cancellation races, replays and prior ownership.
 * [Installed client tests](../bin/check-tool-streams) on strixy used
   Claude Code 2.1.346 and OpenCode 2.5.1 with isolated local models and
@@ -9267,7 +9267,7 @@ from 1,000 messages took 5.99 ms median and 8.75 ms p95. Local logs use
 
 Installed on strixy and the M2 Mac from local master at `027573e` with
 working changes. See [build hashes and measurements](organizer-review-samples.json).
-Reopen P3 Code after your active work to use this version. Both machines
+Reopen CozyCode after your active work to use this version. Both machines
 had earlier desktop processes open. No personal conversations were sent or
 changed. No phone update, commit, push or public release in this pass.
 
@@ -9301,7 +9301,7 @@ threads. See the [Linux review](../desktop/organize-review.png) and
   below passed ten tests including two with local Qwen4. The same installed
   provider checks as [A1-T9](#a1-t9-live-and-saved-tool-calls) passed with
   disposable projects. No hosted inference was used for the fixtures.
-* `bin/check-agents ~/.local/bin/p3code --desktop --history` measured
+* `bin/check-agents ~/.local/bin/cozycode --desktop --history` measured
   155.53 ms from opening Organize to a focused unsent draft alongside
   other provider checks. Three sequential repeats took 79.91, 79.80 and
   216.34 ms with 4,096 messages per pane. Timings include polling. These
@@ -9317,7 +9317,7 @@ threads. See the [Linux review](../desktop/organize-review.png) and
 
 Installed on strixy and the M2 Mac from master at `027573e` with local
 changes. [Build hashes, providers and samples](tool-samples.json) identify
-this pass. Both older desktops were still running. Reopen P3 Code after
+this pass. Both older desktops were still running. Reopen CozyCode after
 active work to use the new build. No personal chats were sent, moved or
 renamed. No phone update, public release, commit or repository changes on
 GitHub in this pass.
@@ -9345,16 +9345,16 @@ See the [Linux](../desktop/tool-activity.png) and
   separate text from thinking and tool data. The new activity fields use
   leaf filenames, tool identifiers, exit codes, line counts and timings.
   They omit commands, full paths, outputs, arguments and patches.
-* `bin/check-agents ~/.local/bin/p3code --desktop --history` passed with
+* `bin/check-agents ~/.local/bin/cozycode --desktop --history` passed with
   Codex 0.177.3 and an isolated Responses fixture. A gated shell command
   in pane three opened, completed with exit zero and stayed expanded as a
   single saved row. Cancelling pane two left the others running. The TUI
   run without `--desktop` passed too.
-* `bin/check-tool-streams ~/.local/bin/p3code` used Claude Code 2.1.346
+* `bin/check-tool-streams ~/.local/bin/cozycode` used Claude Code 2.1.346
   and OpenCode 2.5.1 with private loopback model fixtures. Each client read
   a disposable file. The model received its contents. Each history had
   one timed call and a clean answer. Neither test used a hosted model.
-* `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` exercised
+* `bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis` exercised
   installed pBrainShell, local Qwen4, reading a file, saved activity,
   denied edits and stopping. Live provider checks ran on Linux. Test
   native accounts, remote streams, overlapping shell calls without IDs
@@ -9373,7 +9373,7 @@ See the [Linux](../desktop/tool-activity.png) and
   Bend proofs. All four ignored tests passed in the separate runs above.
   `bin/install`, `bin/package-update`, `bin/check-update` and
   `node omarchy/check-installed.mjs` passed. Seven enabled profiles
-  matched. `bin/bench-branches ~/.local/bin/p3code` measured a 6.00 ms median
+  matched. `bin/bench-branches ~/.local/bin/cozycode` measured a 6.00 ms median
   and 8.43 ms p95 across 30 launches on a 1,000-message branch.
 * `bin/mac-build`, `bin/package-update macos-aarch64`, `bin/apple-stage mac`,
   isolated `check-mac`, `apple-install mac-local` and strict signature
@@ -9386,7 +9386,7 @@ See the [Linux](../desktop/tool-activity.png) and
 Installed on strixy and the M2 Mac from local master at `027573e` with
 working changes. [Build hashes, captures and measurements](live-samples.json)
 identify this pass. Both machines still had an older desktop open. Quit
-and reopen P3 Code after active work to pick up the installation. No
+and reopen CozyCode after active work to pick up the installation. No
 personal chats were submitted, renamed or moved. No phone changes, public
 release, commits or repository removals in this pass.
 
@@ -9403,11 +9403,11 @@ Then review the proposal. Apply changes is a separate step.
   no agent job. [Rune tests](../desktop/src/tests.rs) switched from Codex
   to Claude Sonnet with high effort, relaunched, restored both drafts,
   and exercised explicit Send, review, Apply and Undo with a test provider.
-* `bin/check-agents ~/.local/bin/p3code --desktop --history` ran four
+* `bin/check-agents ~/.local/bin/cozycode --desktop --history` ran four
   installed Codex processes against a private loopback fixture. With 4,096
   messages per pane, Organize to focused draft took 92.08 ms. A search
   for an older message took 144.15 ms. Each is one trial including polling.
-* `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` selected a
+* `bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis` selected a
   local Qwen4 model, checked that the draft was unsent, submitted it and
   obtained a proposal without applying it. The same test read a file,
   opened and closed the saved tool list, denied a write and tested stopping.
@@ -9452,7 +9452,7 @@ remain unchanged.
   Core tests cover legacy links, project scope and 1,025 tool completions.
 * `bin/install`, `bin/package-update`, `bin/check-update` and
   `node omarchy/check-installed.mjs` passed on Linux. The installed bar
-  parser matched seven enabled profiles. `bin/bench-branches ~/.local/bin/p3code`
+  parser matched seven enabled profiles. `bin/bench-branches ~/.local/bin/cozycode`
   measured 6.21 ms median and 8.04 ms p95 over 30 CLI launches with a
   1,000-message branch. These samples do not rank competing apps.
 * `bin/mac-build`, `bin/package-update macos-aarch64`, `bin/apple-stage mac`,
@@ -9485,11 +9485,11 @@ The provider, model, effort and edited draft survived reopening the test
 workspace. The scripted provider received the skill only after Send.
 The test checked the proposal, explicit Apply and Undo separately.
 
-- `bin/check-agents ~/.local/bin/p3code --desktop --history` passed with
+- `bin/check-agents ~/.local/bin/cozycode --desktop --history` passed with
   four installed Codex processes against an isolated loopback fixture.
   With 4,096 messages per pane, opening the unsent draft took 86.04 ms
   including polling. This was a single release trial.
-- `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` passed.
+- `bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis` passed.
   The selected local Qwen4 model returned a saved plan and the original
   labels stayed in place. `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
   passed all eight tests, including rejection of an invalid final batch.
@@ -9534,7 +9534,7 @@ was played through a physical output.
 - `bin/test` passed 229 Rust tests plus the script suites and both existing
   Bend proofs. The three ignored tests passed in the separate checks above.
   Linux install, upgrade, reinstall, alias collision and the installed
-  Omarchy usage parser passed. `bin/bench-branches ~/.local/bin/p3code`
+  Omarchy usage parser passed. `bin/bench-branches ~/.local/bin/cozycode`
   measured 5.78 ms median and 7.27 ms p95 over 30 launches.
 - `bin/mac-build`, both `bin/package-update` targets, `bin/apple-stage mac`,
   isolated `check-mac`, `apple-install mac-local` and strict signature
@@ -9602,15 +9602,15 @@ keeps the quote and reports the ambiguity without highlighting the wrong text.
 - `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
   passed eight tests. The cancellation case checks zero calls before a
   cancelled run and rejects a foreign ID after a valid first batch of 32.
-- `bin/check-agents ~/.local/bin/p3code --desktop --history` passed nine
+- `bin/check-agents ~/.local/bin/cozycode --desktop --history` passed nine
   consecutive final trials in the release Rune runtime. Four installed
   Codex CLIs used a loopback Responses fixture and 4,096 messages per
   pane. From click to focused unsent draft after restoring the workspace,
   the median was 83.53 ms including polling. The selected account received
   only the expected metadata on Send. The proposal reopened from the store.
-  Search under load took a median 127.38 ms. `bin/bench-branches ~/.local/bin/p3code`
+  Search under load took a median 127.38 ms. `bin/bench-branches ~/.local/bin/cozycode`
   measured 5.22 ms median and 6.22 ms p95 across 30 launches.
-- `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` used
+- `bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis` used
   Qwen4 35B A3B Low locally. A real skill response produced a reviewable
   plan without changing the fixture groups. A separate scripted provider
   checks edited instructions, explicit review, apply and undo.
@@ -9666,9 +9666,9 @@ The bar has a dedicated row after an overlay obscured the first prompt.
   proofs. All three ignored checks passed separately. The organizer's
   first two attempts failed during a local engine startup problem. With
   the model loaded, `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
-  passed all seven cases. `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis`
+  passed all seven cases. `bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis`
   passed against the local Qwen4 engine.
-- `bin/check-agents ~/.local/bin/p3code --desktop --history` uses the
+- `bin/check-agents ~/.local/bin/cozycode --desktop --history` uses the
   release Rune test binary and four installed Codex processes with
   isolated accounts and a loopback streaming fixture. The initial debug
   harness timed out during the combined exercise. The rerun passed with
@@ -9686,9 +9686,9 @@ The bar has a dedicated row after an overlay obscured the first prompt.
   live route fallback, alert deduplication and revocation. The median of
   nine unchanged syncs including CLI launch was 55.51 ms.
   `node omarchy/check-installed.mjs` found seven enabled profiles and six
-  current windows. `bin/check-actions-live ~/.local/bin/p3code` retrieved
+  current windows. `bin/check-actions-live ~/.local/bin/cozycode` retrieved
   a real [failed run](https://github.com/cli/cli/actions/runs/48882722442/attempts/1).
-  `bin/bench-branches ~/.local/bin/p3code` measured a median 4.70 ms
+  `bin/bench-branches ~/.local/bin/cozycode` measured a median 4.70 ms
   and p95 6.33 ms over 30 invocations.
 - Local logs are under `target/audit/find3-*`. Next compare the
   conversation reference and citation actions with the pinned T3 source.
@@ -9713,18 +9713,18 @@ The previous iPhone build is unchanged. There was no publication or deletion.
 - `bin/install` and `bin/check-update` passed on strixy. The Mac passed
   `bin/mac-build`, `bin/apple-stage mac`, the isolated install and rollback
   check, `apple-install mac-local`, PTY, and signature verification.
-  `p3code-desktop --check-ui` and `--check-render NEW_DIRECTORY` ran on
+  `cozycode-desktop --check-ui` and `--check-render NEW_DIRECTORY` ran on
   both installations. Each produced 31 frames, using Vulkan and Metal.
 - The three environment-dependent tests passed separately with
-  `bin/check-agents ~/.local/bin/p3code --desktop --history`,
-  `bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` and
+  `bin/check-agents ~/.local/bin/cozycode --desktop --history`,
+  `bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis` and
   `cargo test -p omarchycode --lib organize::tests -- --include-ignored`.
   Four installed Codex processes used a local model fixture with 4,096
   messages per pane. The separate Brainshell check exercised Qwen4 Low.
-- `bin/check-actions-live ~/.local/bin/p3code` retrieved an actual
+- `bin/check-actions-live ~/.local/bin/cozycode` retrieved an actual
   failure from cli/cli. `node omarchy/check-installed.mjs` verified seven
   enabled profiles and six usage windows. Both user services were active.
-- `bin/bench-branches ~/.local/bin/p3code` measured 30 fresh CLI invocations
+- `bin/bench-branches ~/.local/bin/cozycode` measured 30 fresh CLI invocations
   against a warm 1,000-message store. The median was 4.70 ms and p95 was
   6.04 ms. `bin/check-lan mac` verified QR pairing, offline edits,
   conflict handling, deduplication of a delivered alert, fallback and
@@ -9740,7 +9740,7 @@ the adjacent logic, preview data, wheel forwarding, overlays, user and
 assistant rows in the same pinned T3 source. The Rust implementation
 lives in `desktop/src/minimap`, `desktop/src/reading.rs` and `src/timeline.rs`.
 
-| ID | Reproduced in P3 Code | Remaining checks |
+| ID | Reproduced in CozyCode | Remaining checks |
 | --- | --- | --- |
 | A1-T1 | [Turn marks](../desktop/turns.png) start at two prompts. They are 2 points tall on 8 point centers. Lines widen from 8 to 24 on hover, with neighbors at 16 and 10. Visible turns brighten. Narrow panes reveal the strip on hover. | Physical screen reader checks and a live side by side comparison |
 | A1-T2 | Scrub to preview the prompt and last answer. Release to jump. The wheel moves the transcript. Arrow keys, Home, End, Space and Enter work on the focused strip. The desktop holds 128 messages per pane. Longer conversations use an index of up to 4,096 recent prompts plus the current page, with older previews read on demand. | T3-specific citation chips, remote subagent references and the oldest pages outside the index |
@@ -9757,7 +9757,7 @@ A stale version, edit or resend still fails during a live turn.
 
 GH7 now covers a [verified Codex creation](github.md#linked-items).
 Compared the T3 `PullRequestSyncReactor` and its command fixtures.
-P3 Code uses native Codex app-server events for standard profiles. A
+CozyCode uses native Codex app-server events for standard profiles. A
 bounded, background GitHub read verifies the new PR without consuming
 chat text. Repeated events share a per-turn receipt. Removing a pending
 link suppresses a late response. An existing CI owner always wins.
@@ -9770,7 +9770,7 @@ isolated GitHub CLI and no external network. Its command created a fixture
 PR, then the next model input contained the associated failure. No real
 PR was opened. Complex shell programs and other providers remain open.
 
-## P3 Code, December 12
+## CozyCode, December 12
 
 Shared master `027573e` with local changes. The installed artifacts include
 the working tree. These are local builds. No public release, production
@@ -9778,8 +9778,8 @@ site deployment or project deletion was made in this pass.
 
 | Target | Evidence | What to check next |
 | --- | --- | --- |
-| Linux x86_64 | `bin/install`, `p3code-desktop --check-ui`, 30 Vulkan captures. Desktop SHA-256 `4a2c71d2138d32f2154d64150da3fa6b2206f435e6f8f84d3dd2e17e6f44eb68`. CLI `9ab6d30479f214dbe44fd769680b7a723b1acba003dbea8e3eb68ae78e411588` | Check a normal interactive session against T3 at the same scale |
-| M2 Mac | `bin/mac-build`, `bin/apple-stage mac`, isolated `check-mac`, local installation, signature verification, PTY and 30 Metal captures. Desktop `05442a84a1ed5f5d88f854b4f00e6f8a06ab4a122b1640c893184bea5df7a1b2`. CLI `421abd4f51b397385804d5fbc46d16cecabeef908a7aea26ff76190aa2c5aa12` | Tasto.app still holds the P3 Code bundle. Check notarization and live account flows |
+| Linux x86_64 | `bin/install`, `cozycode-desktop --check-ui`, 30 Vulkan captures. Desktop SHA-256 `4a2c71d2138d32f2154d64150da3fa6b2206f435e6f8f84d3dd2e17e6f44eb68`. CLI `9ab6d30479f214dbe44fd769680b7a723b1acba003dbea8e3eb68ae78e411588` | Check a normal interactive session against T3 at the same scale |
+| M2 Mac | `bin/mac-build`, `bin/apple-stage mac`, isolated `check-mac`, local installation, signature verification, PTY and 30 Metal captures. Desktop `05442a84a1ed5f5d88f854b4f00e6f8a06ab4a122b1640c893184bea5df7a1b2`. CLI `421abd4f51b397385804d5fbc46d16cecabeef908a7aea26ff76190aa2c5aa12` | Tasto.app still holds the CozyCode bundle. Check notarization and live account flows |
 | iPhone | `remote/phone/unsigned-ipa` SHA-256 `402e94d648a82d426e831bcf5f045cd89226d1b5da664f5c049249dc1b218aed`. Xcode team provisioning, signature and installed bundle confirmed by `apple-job iphone-xcode`. Keychain access unchanged | Physical launch and camera pairing against a trusted gateway |
 
 ### What shipped locally
@@ -9847,9 +9847,9 @@ also ran the CLI, integration, widget, QR, migration, alert routing and
 proof checks. Local evidence is in `target/audit/p3i-ci.log`.
 `cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored`
 passed all seven, including the local model on synthetic chats.
-`bin/check-agents ~/.local/bin/p3code --desktop --history` passed concurrent
+`bin/check-agents ~/.local/bin/cozycode --desktop --history` passed concurrent
 routing, four 4,096-message transcripts, resizing and cancellation.
-`bin/check-brainshell ~/.local/bin/p3code --desktop --analysis` passed
+`bin/check-brainshell ~/.local/bin/cozycode --desktop --analysis` passed
 structured reads, denied edits and selecting Qwen4 Low through the Rune
 benchmark panel after increasing the bounded wait for a live tool call.
 `node omarchy/check-installed.mjs` verified seven enabled profiles and
@@ -9864,7 +9864,7 @@ a failed job name, which the alert treats as optional.
 the installed CLI and desktop builds on both devices. Thirty fresh CLI
 processes each forked a 1,000-message conversation in a warm temporary
 store with a median of 6.01 ms and a p95 of 6.58 ms. Reproduce with
-`bin/bench-branches ~/.local/bin/p3code`. This timer includes process
+`bin/bench-branches ~/.local/bin/cozycode`. This timer includes process
 startup and the database write. It excludes model latency and rendering.
 The result establishes no comparative speed ranking.
 
@@ -11404,10 +11404,10 @@ separate loaded and cold comparisons before making a general speed claim.
 ## Resume
 
 Send `/goal resume` in the thread with the paused goal. For a fresh goal,
-use the [full command](goal.md#finish-p3-code). Read the latest evidence
+use the [full command](goal.md#finish-cozycode). Read the latest evidence
 above before choosing the next open check.
 
-The [desktop update](#organizer-replies-and-github-delivery-december-12) follows the earlier [P3 Code build](#p3-code-december-12) on the iPhone.
+The [desktop update](#organizer-replies-and-github-delivery-december-12) follows the earlier [CozyCode build](#cozycode-december-12) on the iPhone.
 The previous desktop command names still work. Inspect `git status -sb` before working around
 the shared edits. Check that `tasto upstream list` still advances. A port needs
 the user's combined approval for its exact source revision. Continue A1

@@ -8,7 +8,7 @@
  },
  "tools": {
   "p3": {
-   "name": "P3 Code",
+   "name": "CozyCode",
    "version": "0.1.0 (installed build, desktop sha256 b5922f4a0c53156a...)"
   },
   "hermes": {
@@ -43,7 +43,7 @@
    "hermes": "hermes --version",
    "t3": "t3 --version (the CLI bundled in the T3 Code AppImage)"
   },
-  "size": "Bytes of regular files as installed. P3 Code: its four installed binaries. OpenCode: every file in the package. Hermes Agent: the virtual environment, not counting the Python 3.12 runtime it needs (104,938,086 bytes for the uv build used here). T3 Code: the AppImage file; unpacked it holds 615,108,186 bytes."
+  "size": "Bytes of regular files as installed. CozyCode: its four installed binaries. OpenCode: every file in the package. Hermes Agent: the virtual environment, not counting the Python 3.12 runtime it needs (104,938,086 bytes for the uv build used here). T3 Code: the AppImage file; unpacked it holds 615,108,186 bytes."
  },
  "results": {
   "terminal_ready_ms": {

@@ -6,15 +6,14 @@ use crate::{
     worker::{Done, Submission, start},
 };
 use omarchycode::{
-    AccountRequest, AccountStatus, Store, Target,
+    AccountRequest, AccountStatus, DeliveryTarget, Store, Target,
     fallback::{Entry, limit, signed_out},
     notices::Kind,
 };
 use rune::Tx;
 use std::sync::atomic::AtomicBool;
 
-/// Added to a message whose first account stopped partway.
-const RESUME: &str = "\n\nAnother account started on this and ran out of usage partway. Check what is already done before you continue.";
+use omarchycode::fallback::RESUME;
 
 /// An account to try, best first.
 #[derive(Clone, Debug)]
@@ -47,6 +46,8 @@ impl Route {
 pub struct Plan {
     pub target: Target,
     pub from: String,
+    pub source_label: String,
+    pub spent_model: Option<String>,
     pub until: Option<i64>,
     /// Nobody is signed in to it. Otherwise it is out of usage.
     pub signed_out: bool,
@@ -111,7 +112,12 @@ impl Probe for Live {
 impl Plan {
     /// Move the thread to the first account that is signed in. `Err` keeps
     /// the thread where it is and says why.
-    fn moved(&self, store: &Store, probe: &impl Probe) -> Result<(i64, String), String> {
+    fn moved(
+        &self,
+        store: &Store,
+        probe: &impl Probe,
+        refused: Option<(&str, Option<&DeliveryTarget>)>,
+    ) -> Result<(i64, String), String> {
         let mut skipped = Vec::new();
         for route in self.routes.iter().take(super::TRIES) {
             let ready = if route.checkable {
@@ -135,14 +141,22 @@ impl Plan {
                 route.model.as_deref(),
                 route.effort.as_deref(),
             );
-            match store.fall_back(self.target, &self.from, to, &self.why(route, &skipped)) {
+            let from = (self.target, self.from.as_str());
+            let why = self.why(route, &skipped);
+            let moved = match refused {
+                Some((turn, Some(sent))) => {
+                    store.fall_back_from(from, to, &why, Some((turn, sent)))
+                }
+                _ => store.fall_back_after(from, to, &why, refused.map(|(turn, _)| turn)),
+            };
+            match moved {
                 Ok(id) => return Ok((id, route.account.clone())),
                 Err(e) => skipped.push(format!("{}: {e}.", route.account)),
             }
         }
         Err(format!(
             "{} {} and no other account can take over. {}",
-            self.from,
+            self.source_label,
             self.cause(),
             skipped.join(" ")
         ))
@@ -169,7 +183,10 @@ impl Plan {
         let mut text = format!(
             "Switched to {}{model}. {} {}{until}. {} was next: {}.",
             route.account,
-            self.from,
+            self.spent_model.as_ref().map_or_else(
+                || self.source_label.clone(),
+                |m| format!("{} ({m})", self.source_label)
+            ),
             self.cause(),
             route.account,
             route.standing
@@ -190,7 +207,7 @@ impl Plan {
         if self.confirm && !probe.still_out(store, &self.from) {
             return start(store, self.target, &self.from, self.input);
         }
-        match self.moved(store, probe) {
+        match self.moved(store, probe, None) {
             Ok((id, account)) => {
                 let target = Target {
                     thread: Some(id),
@@ -206,23 +223,31 @@ impl Plan {
         }
     }
 
-    pub(super) fn retry_with(self, store: &Store, origin: i64, probe: &impl Probe) -> Reply {
+    pub(super) fn retry_with(
+        self,
+        store: &Store,
+        origin: i64,
+        refused: (&str, Option<&DeliveryTarget>),
+        probe: &impl Probe,
+    ) -> Reply {
         let input = self.input.clone();
-        let result = self.moved(store, probe).and_then(|(id, account)| {
-            let target = Target {
-                thread: Some(id),
-                ..self.target
-            };
-            match start(store, target, &account, self.input.clone()) {
-                Ok(Done::Start(thread, input)) => Ok(Moved {
-                    thread,
-                    account,
-                    input,
-                }),
-                Ok(_) => Err("The message could not be sent again.".into()),
-                Err(e) => Err(e.to_string()),
-            }
-        });
+        let result = self
+            .moved(store, probe, Some(refused))
+            .and_then(|(id, account)| {
+                let target = Target {
+                    thread: Some(id),
+                    ..self.target
+                };
+                match start(store, target, &account, self.input.clone()) {
+                    Ok(Done::Start(thread, input)) => Ok(Moved {
+                        thread,
+                        account,
+                        input,
+                    }),
+                    Ok(_) => Err("The message could not be sent again.".into()),
+                    Err(e) => Err(e.to_string()),
+                }
+            });
         Reply {
             origin,
             input,
@@ -231,7 +256,54 @@ impl Plan {
     }
 }
 
+fn retry_input(job: &crate::Job) -> Submission {
+    let mut input = job.input.clone();
+    // The original send has already selected this conversation path.
+    if job.live.began() {
+        input.edit = None;
+        input.resume = None;
+    }
+    input.delivery = None;
+    // The first attempt already installed the goal. Replaying /goal would
+    // reset its progress and could append the recovery hint to its text.
+    if omarchycode::goal::asked(&input.prompt).is_some() {
+        input.prompt = omarchycode::goal::GO_ON.into();
+    } else if job.live.began() && !input.prompt.ends_with(RESUME) {
+        input.prompt.push_str(RESUME);
+    }
+    input
+}
+
 impl Studio {
+    fn sending_account(&self, thread: &crate::Thread) -> String {
+        // The last sidebar refresh can precede a handoff or omit a closed pane.
+        if let Some(sent) = self
+            .store
+            .as_ref()
+            .and_then(|store| store.prompt_models(thread.id, None).ok())
+            .and_then(|mut prompts| prompts.pop_last())
+        {
+            return sent.1.provider;
+        }
+        let recent = self
+            .data
+            .histories
+            .get(&thread.id)
+            .filter(|h| h.before.is_none());
+        recent
+            .and_then(|h| {
+                let last = h.messages.last()?;
+                if !matches!(last.role.as_str(), "user" | "error") {
+                    return None;
+                }
+                h.prompts
+                    .range(..=last.id)
+                    .next_back()
+                    .map(|(_, p)| p.provider.clone())
+            })
+            .unwrap_or_else(|| thread.provider.clone())
+    }
+
     /// A turn just ended. When its account ran out, the same message goes to
     /// the next account. True when this took over from the usual recovery.
     pub fn continue_elsewhere(&mut self, id: i64, job: &crate::Job, error: &str) -> bool {
@@ -243,30 +315,44 @@ impl Studio {
         let Some(thread) = self.thread(id).cloned() else {
             return false;
         };
+        let sender = self.sending_account(&thread);
         if let Some(refused) = &refused {
-            self.post_limit(&thread.provider, refused);
+            self.post_limit(&sender, refused);
         } else {
             let known = &mut self.accounts.known;
-            known.insert(thread.provider.clone(), Ok(AccountStatus::SignedOut));
+            known.insert(sender.clone(), Ok(AccountStatus::SignedOut));
         }
+        // A new selection made during this turn belongs to the next send.
+        if sender != thread.provider {
+            return false;
+        }
+        self.retry_refused(&thread, job, hops, refused.as_ref())
+    }
+
+    fn retry_refused(
+        &mut self,
+        thread: &crate::Thread,
+        job: &crate::Job,
+        hops: u8,
+        refused: Option<&omarchycode::fallback::Limit>,
+    ) -> bool {
+        let id = thread.id;
         let queued = self
             .panes()
             .any(|p| p.target.thread == Some(id) && !p.queue.is_empty());
-        if hops >= HOPS || queued || job.live.turn.is_none() || self.pending.quit {
+        let Some(turn) = job.live.turn.clone() else {
+            return false;
+        };
+        if hops >= HOPS || queued || self.pending.quit {
             return false;
         }
-        let mut input = job.input.clone();
-        input.delivery = None;
-        let began = !job.live.tools.is_empty() || !job.live.reply.is_empty();
-        if began && !input.prompt.ends_with(RESUME) {
-            input.prompt.push_str(RESUME);
-        }
+        let input = retry_input(job);
         let target = Target {
             project: thread.project,
             thread: Some(id),
             parent: None,
         };
-        let Some(plan) = self.plan((target, &thread.provider), &input, refused.as_ref()) else {
+        let Some(plan) = self.plan((target, &thread.provider), &input, refused) else {
             return false;
         };
         let Some(worker) = &self.worker else {
@@ -274,14 +360,14 @@ impl Studio {
         };
         let original = job.input.clone();
         let task = worker.task(move |store| {
-            let mut reply = plan.retry_with(store, id, &Live);
+            let mut reply = plan.retry_with(store, id, (&turn, original.sent_target()), &Live);
             reply.input = original;
             Event::Fallback(Box::new(reply))
         });
         if task.is_err() {
             return false;
         }
-        self.fallback.hops.insert(id, hops);
+        self.fallback.switching.insert(id, hops);
         let cause = if refused.is_some() {
             "is out of usage"
         } else {
@@ -289,14 +375,14 @@ impl Studio {
         };
         self.note = Some(format!(
             "{} {cause}. Looking for another account…",
-            thread.provider
+            self.account_label(&thread.provider)
         ));
         true
     }
 
     fn post_limit(&mut self, account: &str, refused: &omarchycode::fallback::Limit) {
         let key = format!("refused:{account}:{}", refused.until.unwrap_or(refused.at));
-        let title = format!("{account} is out of usage");
+        let title = format!("{} is out of usage", self.account_label(account));
         let body = refused
             .until
             .map(crate::clock::moment)
@@ -315,7 +401,7 @@ impl Studio {
 
     pub fn fallback_reply(&mut self, reply: Reply, tx: &mut Tx) {
         let origin = reply.origin;
-        let hops = self.fallback.hops.remove(&origin).unwrap_or_default();
+        let hops = self.fallback.switching.remove(&origin).unwrap_or_default();
         let slot = self
             .panes()
             .find(|p| p.target.thread == Some(origin))
@@ -324,6 +410,10 @@ impl Studio {
             Ok(moved) => (moved.thread, moved.account, moved.input),
             Err(reason) => return self.stay(origin, slot, reply.input, reason),
         };
+        if self.jobs.contains_key(&thread) {
+            self.refresh();
+            return;
+        }
         let job = match &self.worker {
             Some(worker) if !self.pending.quit && self.jobs.len() < 16 => {
                 worker.run(thread, input).map_err(|e| e.to_string())
@@ -370,7 +460,7 @@ impl Studio {
         self.refresh();
     }
 
-    /// The pane goes along, unless the user has started something else there.
+    /// Keep the composer and its draft on the original thread.
     fn pane_follows(
         &mut self,
         slot: Option<u8>,
@@ -381,14 +471,12 @@ impl Studio {
         let workspace = self.data.workspace;
         let Some(pane) = slot
             .and_then(|n| self.pane_mut(n))
-            .filter(|p| p.queue.is_empty() && !p.composing())
+            .filter(|p| p.target.thread == Some(thread))
         else {
             return;
         };
-        pane.target.thread = Some(thread);
-        pane.target.parent = None;
         account.clone_into(&mut pane.provider);
-        if let Some(input) = unsent {
+        if let Some(input) = unsent.filter(|_| pane.queue.is_empty() && !pane.composing()) {
             pane.recover_input(input, workspace);
         }
         if self.active.target.thread == Some(thread) {

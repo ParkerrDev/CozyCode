@@ -231,7 +231,7 @@ impl Studio {
         }
         page.child(
             quiet(
-                "BooCode uses the GitHub CLI and its sign-in. Signing in, switching and signing out change gh for every program on this computer. The token stays with gh.",
+                "CozyCode uses the GitHub CLI and its sign-in. Signing in, switching and signing out change gh for every program on this computer. The token stays with gh.",
                 c,
             )
             .key("github-words")

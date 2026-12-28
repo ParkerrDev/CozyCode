@@ -323,7 +323,7 @@ def malformed(work):
     data = (REF / "expected.ktl").read_bytes()
     row = BASE["attachments"].rows[0]
     valid = Put("attachments", 1, row)
-    incompatible = b"Incompatible workspace format. Check your P3 Code version before opening it."
+    incompatible = b"Incompatible workspace format. Check your CozyCode version before opening it."
     for bad, reason in [
         (Put("attachments", 1, (*row[:-1], "text")), incompatible),
         (Put("attachments", 1, (*row[:2], None, *row[3:])), b"store: unexpected null in change"),
@@ -337,7 +337,7 @@ def malformed(work):
     (path / "log.ktl").write_bytes(data)
     table = Table(BASE["attachments"].columns, ((*row[:-1], "text"),))
     (path / "attachments.ktb").write_bytes(encode(table))
-    refused(path, ("compact",), error=b"Incompatible workspace format. Check your P3 Code version before opening it.")
+    refused(path, ("compact",), error=b"Incompatible workspace format. Check your CozyCode version before opening it.")
     print("ok   malformed branch tables and hidden changes preserve all files")
 
 

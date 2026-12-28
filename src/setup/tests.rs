@@ -354,3 +354,85 @@ fn what_is_new_in_t3_code_arrives_by_itself() -> Result<()> {
     assert!(store.snapshot()?.threads.is_empty());
     Ok(())
 }
+
+#[test]
+fn setup_revisits_a_run_that_finishes_without_a_new_thread_timestamp() -> Result<()> {
+    let (_dir, home) = home()?;
+    let store = Store::at(home.join("app"))?;
+    turn(&home, 3, "running")?;
+    store.set_up(&home, &everything(), &|_, _| ())?;
+    assert!(store.catch_up(&home)?.waiting);
+    let db = Connection::open(home.join(".t3/userdata/statev2.sqlite"))?;
+    db.execute_batch(
+        "UPDATE orchestration_v2_projection_runs SET status='completed' WHERE run_id='n3'",
+    )?;
+    assert_eq!(store.catch_up(&home)?.messages, 2);
+    assert_eq!(store.catch_up(&home)?, crate::Followed::default());
+    Ok(())
+}
+
+#[test]
+fn a_provider_transcript_of_a_t3_thread_is_not_a_second_chat() -> Result<()> {
+    let (_dir, home) = home()?;
+    let store = Store::at(home.join("app"))?;
+    let db = Connection::open(home.join(".t3/userdata/statev2.sqlite"))?;
+    db.execute_batch(
+        r#"CREATE TABLE orchestration_v2_projection_provider_threads(
+            thread_id,provider_thread_id,provider,status,updated_at,payload_json);
+        INSERT INTO orchestration_v2_projection_provider_threads VALUES
+          ('mine','one','codex_work','idle','2026-12-01','{"nativeThreadRef":{"driver":"codex","nativeId":"shared"}}'),
+          ('mine','two','claudeAgent','idle','2026-12-01','{"nativeThreadRef":{"nativeId":"shared"}}');"#,
+    )?;
+    for source in [crate::Source::Claude, crate::Source::Codex] {
+        let folder = source.location(&home);
+        fs::create_dir_all(&folder)?;
+        for id in ["shared", "terminal"] {
+            let root = home.join("site");
+            let line = if source == crate::Source::Claude {
+                serde_json::json!({"type":"user","uuid":"a","sessionId":id,"cwd":root,
+                    "message":{"role":"user","content":"Hello"}})
+                .to_string()
+            } else {
+                let meta =
+                    serde_json::json!({"type":"session_meta","payload":{"id":id,"cwd":root}});
+                let prompt = serde_json::json!({"type":"response_item","payload":{
+                    "type":"message","role":"user","content":"Hello"}});
+                format!("{meta}\n{prompt}")
+            };
+            fs::write(folder.join(format!("{id}.jsonl")), line)?;
+        }
+        assert_eq!(crate::history::conversations(&home, source), 1);
+        assert_eq!(store.import_local(&home, source)?.added, 1);
+    }
+    store.follow(true, &[])?;
+    assert_eq!(store.catch_up(&home)?.messages, 2);
+    assert_eq!(store.snapshot()?.threads.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn repeating_use_both_preserves_a_local_conversation() -> Result<()> {
+    let (_dir, home) = home()?;
+    let store = Store::at(home.join("app"))?;
+    store.set_up(&home, &everything(), &|_, _| ())?;
+    let id = store.snapshot()?.threads.first().context("thread")?.id;
+    turn(&home, 3, "completed")?;
+    store.write(|db| {
+        db.execute("UPDATE threads SET status='running' WHERE id=?", [id])?;
+        Ok(())
+    })?;
+    store.set_up(&home, &everything(), &|_, _| ())?;
+    assert_eq!(store.messages(id)?.len(), 2);
+    store.write(|db| {
+        db.execute("UPDATE threads SET status='idle' WHERE id=?", [id])?;
+        db.execute(
+            "INSERT INTO messages(thread,role,body) VALUES(?,'user','Local')",
+            [id],
+        )?;
+        Ok(())
+    })?;
+    store.set_up(&home, &everything(), &|_, _| ())?;
+    assert_eq!(store.messages(id)?.len(), 3);
+    assert_eq!(store.catch_up(&home)?.messages, 0);
+    Ok(())
+}

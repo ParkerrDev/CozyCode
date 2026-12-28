@@ -27,14 +27,56 @@ function highest(list) {
   return result
 }
 
+// Join the shared quota summary back to the validated rows. A segment has
+// no launch or reset authority of its own. Missing readings stay unknown.
+function grouped(profiles, groups) {
+  const result = []
+  const seen = new Set()
+  if (!profiles || (groups !== undefined && (!Array.isArray(groups) || groups.length > 64))) return null
+  for (const group of groups || []) {
+    if (!group || !shortText(group.title) || !Array.isArray(group.accounts) ||
+        !group.accounts.length || group.accounts.length > 64 ||
+        !Array.isArray(group.segments) || group.segments.length > group.accounts.length) return null
+    const accounts = []
+    for (const name of group.accounts) {
+      const row = profiles.find(p => p.name === name)
+      if (!row || seen.has(name)) return null
+      seen.add(name)
+      accounts.push(row)
+    }
+    const segments = []
+    for (const part of group.segments) {
+      if (!part || !accounts.some(p => p.name === part.name) ||
+          segments.some(s => s.name === part.name) ||
+          !Number.isFinite(part.left) || part.left < 0 || part.left > 100) return null
+      segments.push({name: part.name, left: part.left, label: shortText(part.label),
+                     end: Date.parse(shortText(part.end)), credit: Number.isSafeInteger(part.credits) && part.credits > 0})
+    }
+    if (segments.length ? !Number.isInteger(group.left) || group.left < 0 || group.left > 100 : group.left !== null) return null
+    result.push({name: group.title, icon: accounts[0].icon, accounts: accounts, segments: segments,
+                 left: group.left, credits: Number.isSafeInteger(group.credits) && group.credits > 0 ? group.credits : 0})
+  }
+  // Commands without a usage collector are still launchable. An older
+  // CLI also reaches this path while the installer replaces the files.
+  for (const row of profiles) {
+    if (seen.has(row.name)) continue
+    const left = row.peak === null ? null : 100 - row.peak
+    const segments = left === null ? [] : [{name:row.name, left:left, label:"", end:NaN, credit:false}]
+    result.push({name:row.name, icon:row.icon, accounts:[row], segments:segments, left:left, credits:0})
+  }
+  return result
+}
+
 function panel(raw) {
-  const empty = {profiles: null, files: []}
+  const empty = {profiles: null, groups: [], files: []}
   if (raw.length > 524288) return empty
   try {
     const data = JSON.parse(raw)
     if (!Array.isArray(data.files) || data.files.length > 66 ||
         data.files.some(p => typeof p !== "string" || !p.startsWith("/") || p.length > 4096)) return empty
-    return {profiles: parse(JSON.stringify(data.profiles)), files: data.files}
+    const profiles = parse(JSON.stringify(data.profiles))
+    const groups = grouped(profiles, data.groups)
+    return groups ? {profiles: profiles, groups: groups, files: data.files} : empty
   } catch (_) { return empty }
 }
 

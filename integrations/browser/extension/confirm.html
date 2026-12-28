@@ -2,13 +2,14 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Review link in BooCode</title>
+<title>Review link in CozyCode</title>
 <style>
   :root { color-scheme: dark; background: #000; color: #f6f6f6; font: 14px/1.45 system-ui, sans-serif; }
   body { margin: 0; width: 360px; padding: 16px; box-sizing: border-box; }
   header, footer { display: flex; gap: 8px; align-items: center; }
   header { font-size: 13px; font-weight: 600; }
   header img { width: 22px; height: 22px; }
+  header .name { width: 70px; height: 20px; filter: brightness(0) invert(1); }
   #time { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 12px; color: #b9b9bf; }
   h1 { margin: 18px 0 6px; font-size: 18px; line-height: 1.22; font-weight: 600; letter-spacing: -.3px; }
   p { margin: 0; overflow-wrap: anywhere; }
@@ -19,13 +20,13 @@
   footer[hidden], [hidden] { display: none; }
   button { color: #eee; background: #19191a; font: 500 13px/18px system-ui, sans-serif; cursor: pointer;
            padding: 7px 12px; border: 1px solid #343436; border-radius: 8px; }
-  button:focus-visible { outline: 2px solid #ff91b6; outline-offset: 2px; }
+  button:focus-visible { outline: 2px solid #ffdfac; outline-offset: 2px; }
   button:hover { filter: brightness(1.2); }
   button:active { opacity: .78; }
   #stop { padding-inline: 0; margin-right: auto; color: #c4c4cc; background: none; border-color: transparent; }
-  #approve { color: #120509; background: #ff79a6; border-color: #ff79a6; }
+  #approve { color: #291910; background: #f7b670; border-color: #f7b670; }
 </style>
-<header><img alt="" src="icon.png">BooCode<span id="time" role="timer"></span></header>
+<header><img alt="" src="icon.png"><img class="name" alt="CozyCode" src="wordmark.svg"><span id="time" role="timer"></span></header>
 <h1 id="heading">Open this link?</h1>
 <p id="label" dir="auto"></p>
 <p id="url" dir="ltr"></p>

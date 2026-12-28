@@ -17,8 +17,8 @@ from forms.storage import decode, encode
 from forms.table import Table
 
 HERE = Path(__file__).resolve().parent
-NEWER = b"This workspace uses a newer format. Update P3 Code before opening it.\n"
-INCOMPATIBLE = b"Incompatible workspace format. Check your P3 Code version before opening it.\n"
+NEWER = b"This workspace uses a newer format. Update CozyCode before opening it.\n"
+INCOMPATIBLE = b"Incompatible workspace format. Check your CozyCode version before opening it.\n"
 
 
 def image(db):

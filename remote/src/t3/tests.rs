@@ -77,3 +77,26 @@ fn a_closed_t3_code_only_makes_it_wait() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_restart_can_publish_its_address_after_sync_begins() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let data = dir.path().join(".t3/userdata");
+    fs::create_dir_all(&data)?;
+    fs::write(data.join("environment-id"), "different")?;
+    let link = kept();
+    crate::pairing::runtime()?.block_on(async {
+        let publish = async {
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+            fs::write(
+                data.join("server-runtime.json"),
+                r#"{"origin":"http://127.0.0.1:1"}"#,
+            )
+        };
+        let (result, wrote) = tokio::join!(super::connect(dir.path(), &link), publish);
+        wrote?;
+        // A different environment must never receive the old link.
+        assert!(matches!(result, Err(super::Fault::Ended)));
+        Ok(())
+    })
+}

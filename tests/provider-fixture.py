@@ -19,13 +19,14 @@ if name in ("agy", "grok"):
     if name == "agy":
         *given, flag, folder, own = sys.argv[1:-1]
         assert given == ["--disable-slash-commands", "--model", "test-id", "--effort", "low"]
-        # BooCode's own tools come with a folder that holds only their entry.
+        # CozyCode's own tools come with a folder that holds only their entry.
         servers = json.loads((Path(folder)/".agents/mcp_config.json").read_text())["mcpServers"]
-        assert (flag, own) == ("--add-dir", "--no-server") and servers["boocode"]["args"] == ["mcp"]
+        assert (flag, own) == ("--add-dir", "--no-server") and servers["cozycode"]["args"] == ["mcp"]
         assert sys.argv[-1].startswith("--print=") and not sys.stdin.read()
         prompt = sys.argv[-1]
     else:
-        assert sys.argv[1:] == ["agent", "--no-leader", "--model", "test-id", "--reasoning-effort", "low", "stdio"]
+        flags = ["--always-approve"] if (root / "sudo-fixture").exists() else []
+        assert sys.argv[1:] == ["agent", "--no-leader", "--model", "test-id", "--reasoning-effort", "low", *flags, "stdio"]
         def request(method):
             data = json.loads(input())
             assert data["method"] == method
@@ -34,7 +35,7 @@ if name in ("agy", "grok"):
             print(json.dumps(dict(jsonrpc="2.0", **data)), flush=True)
         send(id=request("initialize")["id"], result=dict(protocolVersion=1))
         session = request("session/new")
-        assert [s["name"] for s in session["params"]["mcpServers"]] == ["boocode"]
+        assert [s["name"] for s in session["params"]["mcpServers"]] == ["cozycode"]
         send(id=session["id"], result=dict(sessionId="fresh"))
         turn = request("session/prompt")
         prompt = asked(turn["params"]["prompt"][0]["text"])
@@ -147,7 +148,11 @@ separate = os.environ.get("EXPECTED_HOME")
 assert name == "codex" and Path(os.environ["CODEX_HOME"]) == (Path(separate) if separate else root)
 assert all(key not in os.environ for key in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_API_KEY"])
 assert sys.argv[1] == "app-server"
-assert all(a == "-c" or a.startswith(("mcp_servers.boocode.", "hooks.", "features.hooks=")) for a in sys.argv[2:])
+disabled = 'skills.config=[{name="elevate",enabled=false},{name="keep",enabled=false},{name="cozycode-sudo",enabled=false},{name="cozycode-passwords",enabled=false},{name="boocode-sudo",enabled=false},{name="boocode-passwords",enabled=false}]'
+settings = sys.argv[3::2]
+assert sys.argv[2::2] == ["-c"] * len(settings)
+assert all(a == disabled or a.startswith(("mcp_servers.cozycode.", "hooks.", "features.hooks="))
+           for a in settings)
 # An agent with our tools also hears the others while it works.
 assert any("mcp_servers" in a for a in sys.argv) == any("overheard" in a for a in sys.argv)
 state = root / "codex-state"

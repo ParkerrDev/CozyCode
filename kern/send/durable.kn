@@ -503,6 +503,9 @@
       let option=arg(5,header);
       if is(header,option,"bound-ui") { desktop_ui=1; }
       if is(header,option,"bound-panel") { desktop_ui=1; panel_mode=1; }
+      # The delivery client reads a retry token in field 12. The standalone
+      # window needs the durable editor owner in that field instead.
+      if is(header,option,"bound-retry") { desktop_ui=1; panel_mode=1; panel_retry=1; }
       if desktop_ui==0 && !is(header,option,"bound") { return 64; }
       bound_mode=1;
     } else {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the first command search in empty, offline E3 Code and P3 Code workspaces."""
+"""Measure the first command search in empty, offline E3 Code and CozyCode workspaces."""
 import argparse
 import fcntl
 import hashlib

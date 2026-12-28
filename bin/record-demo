@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Capture the live Rune composer against the sample project, then follow the
+# bookmark with a smooth crop. No personal accounts or provider calls.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+frames=$(mktemp -d)
+trap 'rm -rf "$frames"' EXIT
+if [[ -n ${COZYCODE_FILM:-} ]]; then
+  input=$COZYCODE_FILM
+else
+  input=$frames
+  COZYCODE_FILM="$input" cargo test --locked -p omarchycode-desktop \
+    drafts::demo::record_stash_walkthrough -- --ignored --exact
+fi
+# At 15 fps, settle on the composer before the first draft is saved.
+filter="scale=2560:1600:flags=lanczos,zoompan=z='1+0.57*(1-cos(PI*clip((in-9)/24,0,1)))/2':x='iw*0.845*(1-1/zoom)':y='ih*(1-1/zoom)':d=1:s=1280x800:fps=15,format=yuv420p"
+ffmpeg -loglevel error -nostdin -y -framerate 15 -i "$input/frame-%04d.png" \
+  -frames:v 204 -vf "$filter" -an -c:v libx264 -threads 4 -preset medium -crf 14 \
+  -movflags +faststart "$frames/demo.mp4"
+ffmpeg -loglevel error -nostdin -y -ss 8.94 -i "$frames/demo.mp4" -frames:v 1 "$frames/stash.png"
+install -m644 "$frames/demo.mp4" website/demo.mp4
+install -m644 "$frames/stash.png" website/images/stash.png

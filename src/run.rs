@@ -6,6 +6,9 @@ use crate::{Error, Profile, Result, Store, provider, store::validate};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{fs::File, sync::atomic::AtomicBool};
 
+#[cfg(test)]
+mod switching;
+
 /// Bind a queued message to its thread and resolved settings without
 /// persisting a copy of the provider's arguments or home in the outbox.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -32,11 +35,21 @@ impl DeliveryTarget {
             [thread],
             |r| r.get(0),
         )?;
+        Self::at_revision(db, (thread, project), profile, roots, revision)
+    }
+
+    fn at_revision(
+        db: &Connection,
+        (thread, project): (i64, i64),
+        profile: &Profile,
+        roots: &[String],
+        revision: i64,
+    ) -> Result<Self> {
         let bytes = serde_json::to_vec(&(thread, project, profile, roots, revision))?;
         let turn: Option<String> = db
             .query_row(
                 "SELECT turn FROM reply_turns WHERE thread=?1 AND prompt=
-                 (SELECT max(id) FROM messages WHERE thread=?1 AND role='user')",
+                 (SELECT max(id) FROM current_messages WHERE thread=?1 AND role='user')",
                 [thread],
                 |r| r.get(0),
             )
@@ -49,6 +62,12 @@ impl DeliveryTarget {
 
     fn digest(turn: &str) -> [u8; 32] {
         *blake3::hash(turn.as_bytes()).as_bytes()
+    }
+
+    /// Whether this queue was bound to the named predecessor.
+    #[must_use]
+    pub fn follows_turn(&self, turn: &str) -> bool {
+        matches!(self, Self::Bound { after: Some(key), .. } if *key == Self::digest(turn))
     }
 
     /// Check the route and the last accepted turn before committing a follow-up.
@@ -112,12 +131,43 @@ impl Store {
         let roots = Self::scope(db, t.project, t.folder.as_deref())?;
         DeliveryTarget::new(db, id, t.project, &profile, &roots)
     }
+
+    /// Accepting an edited prompt parks its old path after verifying the send.
+    /// Discount just that revision for the failed turn, keeping later edits visible.
+    pub(crate) fn retry_target(
+        &self,
+        db: &Connection,
+        thread: &crate::Thread,
+        turn: &str,
+    ) -> Result<DeliveryTarget> {
+        let id = thread.id;
+        let edited: Option<i64> = db
+            .query_row(
+                "SELECT v.version FROM reply_turns r
+                 JOIN prompt_versions p ON p.prompt=r.prompt
+                 JOIN context_versions v ON v.thread=r.thread
+                 WHERE r.thread=?1 AND r.turn=?2 AND p.original!=p.prompt
+                   AND r.reply=(SELECT max(id) FROM current_messages WHERE thread=?1)",
+                params![id, turn],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(version) = edited else {
+            return self.delivery_in(db, id, None);
+        };
+        let before = version.checked_sub(1).ok_or(Error::Incompatible)?;
+        let profile = self.turn_profile(db, id, &thread.provider)?;
+        let roots = Self::scope(db, thread.project, thread.folder.as_deref())?;
+        DeliveryTarget::at_revision(db, (id, thread.project), &profile, &roots, before)
+    }
 }
 
 #[derive(Clone, Copy)]
 pub enum Output<'a> {
     Text(&'a str),
     Preview(&'a str),
+    /// What follows belongs to another message of the agent.
+    NextMessage,
     Confirmed(&'a str),
     Progress(&'a str),
     Permission(Option<&'a crate::Permission>),
@@ -138,6 +188,7 @@ impl Output<'_> {
         match self {
             Self::Text(text) | Self::Preview(text) => text.to_owned(),
             Self::Confirmed(_)
+            | Self::NextMessage
             | Self::Permission(_)
             | Self::Context(_)
             | Self::Plan(_)
@@ -190,7 +241,38 @@ pub(crate) enum Session {
     New,
 }
 
-/// The words of one turn, with everything BooCode adds to them.
+impl Session {
+    fn for_turn(
+        db: &Connection,
+        thread: i64,
+        profile: &Profile,
+        lab: &Lab,
+        asked: &str,
+    ) -> Result<Self> {
+        if lab.on {
+            return Ok(Self::New);
+        }
+        // A structured shell normally receives only the new words. A switch
+        // needs the transcript, even when the previous session was stopped.
+        if profile.command == "bs"
+            && (continuation(asked)
+                || db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM prompt_models p
+                     WHERE p.message=(SELECT max(id) FROM current_messages
+                       WHERE thread=?1 AND role='user')
+                     AND (p.provider!=?2 OR p.model IS NOT
+                       (SELECT model FROM thread_models WHERE thread=?1)))",
+                    params![thread, profile.name],
+                    |r| r.get::<_, bool>(0),
+                )?)
+        {
+            return Ok(Self::New);
+        }
+        Ok(Self::Resume)
+    }
+}
+
+/// The words of one turn, with everything CozyCode adds to them.
 struct Words {
     text: String,
     /// What a provider that still has the conversation gets.
@@ -208,7 +290,7 @@ pub(crate) struct Request {
     pub reach: crate::harness::Reach,
     /// A skill or command that has to start the prompt's last part.
     pub command: Option<String>,
-    /// Gives the agent BooCode's own tools.
+    /// Gives the agent CozyCode's own tools.
     pub control: Option<crate::mcp::Attachment>,
     /// The agent's own tools that stay off.
     pub without: crate::tools::Withheld,
@@ -340,6 +422,37 @@ impl Store {
         cancel: &AtomicBool,
         callbacks: (impl FnOnce(String), impl FnMut(Output<'_>)),
     ) -> Result<()> {
+        self.run_at((thread, target, None), input, cancel, callbacks)
+    }
+
+    /// Replace the selected continuation atomically with acceptance of the prompt.
+    /// # Errors
+    /// Same as running a turn, plus a stale prompt or changed destination.
+    pub fn run_at(
+        &self,
+        (thread, target, edit): (i64, Option<&DeliveryTarget>, Option<crate::EditedPrompt>),
+        input: (&str, &[crate::DraftFile], &[crate::Citation]),
+        cancel: &AtomicBool,
+        callbacks: (impl FnOnce(String), impl FnMut(Output<'_>)),
+    ) -> Result<()> {
+        self.run_checked((thread, target, edit, None), input, cancel, callbacks)
+    }
+
+    /// Accept a desktop switch and its goal in the same transaction as the new prompt.
+    /// # Errors
+    /// Rejects a replaced request, goal or destination and reports provider errors.
+    pub fn run_checked(
+        &self,
+        (thread, target, edit, resume): (
+            i64,
+            Option<&DeliveryTarget>,
+            Option<crate::EditedPrompt>,
+            Option<&crate::SelectionResume>,
+        ),
+        input: (&str, &[crate::DraftFile], &[crate::Citation]),
+        cancel: &AtomicBool,
+        callbacks: (impl FnOnce(String), impl FnMut(Output<'_>)),
+    ) -> Result<()> {
         let gate = self.gate()?;
         for file in input.1.iter().take(crate::MAX_FILES) {
             if let Some(text) = file.text(&self.db()?)? {
@@ -356,7 +469,11 @@ impl Store {
             &[]
         };
         self.run_prepared((thread, &text, (gate, &taken)), cancel, callbacks, |db| {
-            self.start(db, thread, (&text, input.1, quotes), target)
+            if let Some(resume) = resume {
+                crate::check(edit.is_none() && target.is_some(), "Invalid continuation")?;
+                resume.accept(db, thread)?;
+            }
+            self.start(db, thread, (&text, input.1, quotes), (target, edit))
         })
     }
 
@@ -386,7 +503,8 @@ impl Store {
                 .into_iter()
                 .map(|(name, bytes)| Self::stage_in(db, &name, bytes.as_ref()))
                 .collect::<Result<Vec<_>>>()?;
-            self.start(db, thread, (&text, &selected, &[]), Some(target))
+            let text = crate::mentions::matched(&text, &selected);
+            self.start(db, thread, (&text, &selected, &[]), (Some(target), None))
         })
     }
 
@@ -400,7 +518,7 @@ impl Store {
         validate(prompt)?;
         crate::check(
             !crate::local_prompt(prompt),
-            "Local commands stay on this computer. Use the desktop or terminal composer, or boocode brain or boocode github.",
+            "Local commands stay on this computer. Use the desktop or terminal composer, or cozycode brain or cozycode github.",
         )?;
         let _guard = self.lock(thread)?;
         let (mut request, turn, recovery) = self.write(prepare)?;
@@ -421,6 +539,7 @@ impl Store {
         let outcome = request.checked().and_then(|()| {
             provider::execute(&request, cancel, |event| {
                 reported.observe(event, request.lean);
+                log.follow(event, |words| request.gate.reply(words, "", &mut emit));
                 log.flush(request.watch.as_ref(), (thread, &turn), &mut flushed);
                 let mut clean = None;
                 let mut said = None;
@@ -454,7 +573,8 @@ impl Store {
         });
         drop(tail);
         self.save_capture(capture, &mut emit);
-        self.settle(&request, (&turn, reported, &log), outcome, emit)
+        log.end(&outcome, |words| request.gate.reply(words, "", &mut emit));
+        self.settle(&request, (&turn, prompt, reported, &log), outcome, emit)
     }
 
     /// Show the agent's own steps as the thread's tasks.
@@ -483,11 +603,12 @@ impl Store {
     fn settle(
         &self,
         request: &Request,
-        (turn, reported, log): (&str, Reported, &crate::work::Log),
+        (turn, prompt, reported, log): (&str, &str, Reported, &crate::work::Log),
         outcome: Result<String>,
         mut emit: impl FnMut(Output<'_>),
     ) -> Result<()> {
         let thread = request.thread;
+        let outcome = outcome.map_err(|error| crate::fallback::identify(&request.profile, error));
         self.note_outcome(&request.profile.name, outcome.as_ref().map(|_| ()));
         let (status, role, text) = match &outcome {
             Ok(body) => ("idle", "assistant", body.clone()),
@@ -507,6 +628,13 @@ impl Store {
             self.tell_stopped(thread, &error);
             emit(Output::Progress(&format!(
                 "Review Action learning. {error}"
+            )));
+        }
+        if outcome.is_ok()
+            && let Err(error) = self.reviewed_action(thread, prompt, &text)
+        {
+            emit(Output::Progress(&format!(
+                "Could not save action feedback. {error}"
             )));
         }
         self.fire(ended, Some(thread));
@@ -584,6 +712,7 @@ impl Store {
                     inbox.delivered(db)?;
                 }
             }
+            crate::handoff::after_reply(db, thread, message, &request.profile.name)?;
             let review = if role == "assistant" && !log.failed() {
                 Self::record_count(db, request, message, text)?
             } else {
@@ -668,10 +797,18 @@ impl Store {
             root.map(|root| crate::abilities::speak(profile, std::path::Path::new(root), asked));
         let (said, command) = spoken.map_or((asked.to_owned(), None), |s| (s.text, s.command));
         let told = |text: &str| -> Result<String> {
-            let text = crate::goal::brief(db, at.0, text)?;
-            Ok(notes
-                .as_ref()
-                .map_or_else(|| text.to_string(), |more| format!("{text}\n\n{more}")))
+            let mut text = crate::goal::brief(db, at.0, text)?.into_owned();
+            for extra in [
+                crate::actionshell::review::instructions(asked),
+                notes.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                text.push_str("\n\n");
+                text.push_str(extra);
+            }
+            Ok(text)
         };
         let (text, shared) = context(db, at, (&told(&said)?, asked), lab)?;
         Ok(Words {
@@ -702,18 +839,16 @@ impl Store {
         };
         crate::handoff::record_send(db, (thread, message), shared)?;
         crate::Citation::save(db, message, project, prompt, quotes)?;
-        Self::title(db, thread, message, asked)?;
+        Self::title(db, thread, message, &crate::mentions::plain(asked), None)?;
         Ok(message)
     }
 
-    fn start(
+    fn destination(
         &self,
         db: &Connection,
         thread: i64,
-        input: (&str, &[crate::DraftFile], &[crate::Citation]),
         target: Option<&DeliveryTarget>,
-    ) -> Result<(Request, String, Option<crate::recovery::Plan>)> {
-        let (prompt, selected, _) = input;
+    ) -> Result<(i64, Option<i64>, Profile, Vec<String>)> {
         let (project, name, parent): (i64, String, Option<i64>) = db.query_row(
             "SELECT project,provider,parent FROM threads WHERE id=?",
             [thread],
@@ -724,17 +859,33 @@ impl Store {
         if let Some(expected) = target {
             expected.verify(&DeliveryTarget::new(db, thread, project, &profile, &roots)?)?;
         }
+        Ok((project, parent, profile, roots))
+    }
+
+    fn start(
+        &self,
+        db: &Connection,
+        thread: i64,
+        input: (&str, &[crate::DraftFile], &[crate::Citation]),
+        (target, edit): (Option<&DeliveryTarget>, Option<crate::EditedPrompt>),
+    ) -> Result<(Request, String, Option<crate::recovery::Plan>)> {
+        let (prompt, selected, _) = input;
+        let (project, parent, profile, roots) = self.destination(db, thread, target)?;
+        if let Some(source) = edit {
+            source.park(db, thread)?;
+        }
         let asked = crate::goal::begin(db, thread, prompt)?;
         crate::tasks::begin(db, thread, asked)?;
         let (lab, control, notes) = self.given(db, (thread, parent), &profile)?;
-        let words = Self::words(
-            db,
-            (thread, parent),
-            (&profile, roots.first()),
-            asked,
-            (&lab, notes),
-        )?;
+        let read = crate::mentions::for_agent(asked);
+        let at = (thread, parent);
+        let session = Session::for_turn(db, thread, &profile, &lab, &read)?;
+        let words = Self::words(db, at, (&profile, roots.first()), &read, (&lab, notes))?;
         let message = Self::heard(db, (thread, project), input, asked, words.shared)?;
+        if let Some(source) = edit {
+            source.link(db, message)?;
+        }
+        crate::story::begin_fresh(db, thread, message)?;
         let files = crate::files::TurnFiles::save(db, message, selected)?;
         let turn = crate::work::start(db, thread, message)?;
         let inbox = crate::alerts::inbox::Inbox::open(db, thread)?;
@@ -746,12 +897,8 @@ impl Store {
             reach: Self::thread_reach_in(db, thread)?,
             command: words.command,
             control,
-            without: crate::tools::Withheld::of(db, &profile.command)?,
-            session: if lab.on {
-                Session::New
-            } else {
-                Session::Resume
-            },
+            without: crate::tools::Withheld::of(db, &profile.command)?.for_thread(),
+            session,
             files,
             link_pulls: true,
             delegated: parent.is_some(),
@@ -796,7 +943,7 @@ fn history_item(row: &rusqlite::Row<'_>) -> Result<String> {
     Ok(text)
 }
 
-/// The request text, from the prompt with what BooCode adds and the one the
+/// The request text, from the prompt with what CozyCode adds and the one the
 /// person wrote, and how much earlier conversation it carries.
 pub(crate) fn context(
     db: &Connection,
@@ -809,13 +956,21 @@ pub(crate) fn context(
     } else {
         (HISTORY_BYTES, 32)
     };
-    let mut past = earlier(db, (thread, parent), looked, most)?;
+    let first = crate::story::told_from(db, thread, parent)?;
+    let task = interrupted(db, thread, asked, first)?;
+    let before = task.as_ref().map(|(id, _)| *id);
+    let looked = looked.saturating_sub(u32::from(task.is_some()));
+    let mut past = earlier(db, (thread, parent), looked, most, (first, before))?;
     past.reverse();
-    let parts: Vec<String> = if lab.on {
+    let mut parts: Vec<String> = if lab.on {
         lab.choose(&past, asked)
     } else {
         past.iter().map(|p| p.text.clone()).collect()
     };
+    let gone = past.len().saturating_sub(parts.len());
+    if let Some((_, task)) = task {
+        parts.push(format!("user: {}\n", crate::mentions::for_agent(&task)));
+    }
     let shared = crate::Shared {
         messages: u32::try_from(parts.len()).unwrap_or(u32::MAX),
         bytes: u64::try_from(
@@ -826,7 +981,6 @@ pub(crate) fn context(
         .unwrap_or(u64::MAX),
         files: 0,
     };
-    let gone = past.len().saturating_sub(parts.len());
     if parts.is_empty() {
         return Ok((prompt.to_owned(), shared));
     }
@@ -844,18 +998,57 @@ pub(crate) fn context(
     ))
 }
 
+fn continuation(asked: &str) -> bool {
+    matches!(
+        asked.strip_suffix(crate::fallback::RESUME).unwrap_or(asked),
+        crate::CONTINUE_SELECTION | crate::goal::GO_ON
+    )
+}
+
+/// The unfinished request is part of this turn, even with history off. A
+/// repeated switch must reach the same request without crossing a fresh session.
+fn interrupted(
+    db: &Connection,
+    thread: i64,
+    asked: &str,
+    first: i64,
+) -> Result<Option<(i64, String)>> {
+    if !continuation(asked) {
+        return Ok(None);
+    }
+    Ok(db
+        .query_row(
+            "SELECT m.id,m.body FROM current_messages m JOIN threads t ON t.id=m.thread
+         WHERE m.thread=?1 AND m.id>=?2 AND t.status IN ('stopped','failed')
+           AND m.role='user' AND m.body NOT IN (?3,?4,?3||?5,?4||?5)
+           AND m.id>coalesce((SELECT max(id) FROM current_messages
+             WHERE thread=?1 AND role='assistant'),0)
+         ORDER BY m.id DESC LIMIT 1",
+            params![
+                thread,
+                first,
+                crate::CONTINUE_SELECTION,
+                crate::goal::GO_ON,
+                crate::fallback::RESUME
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
 /// Earlier messages, newest first, up to `most` bytes.
 fn earlier(
     db: &Connection,
     (thread, parent): (i64, Option<i64>),
     looked: u32,
     most: usize,
+    (first, before): (i64, Option<i64>),
 ) -> Result<Vec<Past>> {
     let mut stmt = db.prepare(
         "SELECT role,substr(body,1,8192),
                 CASE WHEN length(body)>32768 THEN substr(body,-24576) ELSE substr(body,8193) END,
-                length(body)>32768 FROM messages m
-         WHERE role!='error' AND (thread=?1 OR
+                length(body)>32768 FROM current_messages m
+         WHERE role!='error' AND id>=?4 AND (?5 IS NULL OR id<?5) AND (thread=?1 OR
          (thread=?2 AND id<=(SELECT last_message FROM handoffs WHERE child=?1)
           AND coalesce((SELECT version FROM message_versions WHERE message=m.id),0)
              =coalesce((SELECT version FROM handoff_revisions WHERE child=?1 AND message=m.id),0)))
@@ -863,11 +1056,11 @@ fn earlier(
     )?;
     let mut past = Vec::new();
     let mut bytes = 0usize;
-    let mut rows = stmt.query(params![thread, parent, looked])?;
+    let mut rows = stmt.query(params![thread, parent, looked, first, before])?;
     for _ in 0..looked {
         let Some(row) = rows.next()? else { break };
         let role: String = row.get(0)?;
-        let text = history_item(row)?;
+        let text = crate::mentions::for_agent(&history_item(row)?);
         bytes = bytes.saturating_add(text.len());
         if bytes > most {
             break;

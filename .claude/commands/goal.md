@@ -1,8 +1,8 @@
 ---
-description: Continue the standing P3 Code goal until reproducible evidence shows 99.5 to 100% completion
+description: Continue the standing CozyCode goal until reproducible evidence shows 99.5 to 100% completion
 ---
 
-Continue the standing P3 Code goal. Do not ask between items.
+Continue the standing CozyCode goal. Do not ask between items.
 
 1. Run `bin/goal --command` and treat the printed `/goal` text as the objective.
    Read `docs/goal.md` (including "December 13 requests" and "Completion rule")
@@ -12,7 +12,7 @@ Continue the standing P3 Code goal. Do not ask between items.
    fix, exercise the real workflow, rerun affected checks and benchmarks, and
    record build, command, result and evidence in `docs/progress.md`.
 4. Repeat from step 2. Work through blockers on independent items. Things only
-   Parker can unblock: a physical iPhone, a real WAN, the BooCode or ParrotCode
+   Parker can unblock: a physical iPhone, a real WAN, the CozyCode or ParrotCode
    name, approval to delete repositories, consent for live paid accounts.
 5. Stop only when `200 * verified >= 199 * total` holds overall and in every
    category with every required outcome passed, or when nothing left can move

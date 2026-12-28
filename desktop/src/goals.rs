@@ -17,6 +17,7 @@ const LATER: Duration = Duration::from_secs(2);
 pub enum Input {
     /// What may stop a thread's goal, or the next one's.
     Rules(Option<i64>, Rules),
+    Editing(i64, i64, bool),
     Pause(i64),
     Resume(i64),
     End(i64),
@@ -26,6 +27,7 @@ impl Input {
     pub fn apply(self, store: &omarchycode::Store) -> omarchycode::Result<()> {
         match self {
             Self::Rules(thread, rules) => store.set_goal_rules(thread, rules),
+            Self::Editing(id, begun, allow) => store.allow_goal_edits(id, begun, allow),
             Self::Pause(id) => store.pause_goal(id),
             Self::Resume(id) => store.resume_goal(id),
             Self::End(id) => store.end_goal(id),
@@ -76,6 +78,7 @@ impl Studio {
         for goal in self.data.goals.values() {
             let idle = goal.state == State::Active && !self.jobs.contains_key(&goal.thread);
             if !idle
+                || self.switching_account(goal.thread)
                 || self
                     .thread(goal.thread)
                     .is_none_or(|t| t.status == "running")
@@ -145,6 +148,7 @@ impl Studio {
         let state = goal.state;
         let (kind, body) = match state {
             State::Active => (None, String::new()),
+            State::Paused if goal.stopped() => (None, String::new()),
             State::Reached => (
                 Some(omarchycode::notices::Kind::Finished),
                 format!("Goal reached after {}.", turns(goal.turns)),
@@ -204,21 +208,14 @@ impl Studio {
             .center_y()
     }
 
-    fn goal_row(&self, n: u8, goal: &Goal) -> El {
+    fn goal_text(&self, n: u8, goal: &Goal) -> El {
         let c = self.data.colors;
-        let id = goal.thread;
-        let over = goal.state != State::Active;
-        let ink = match goal.state {
-            State::Active | State::Reached => c.signal,
-            State::Paused => c.muted,
-            State::Blocked => c.error,
-        };
         let mut help = goal.wanted.clone();
         if !goal.note.is_empty() {
             help.push_str("\n\n");
             help.push_str(&goal.note);
         }
-        let named = col()
+        col()
             .key(format!("pane-{n}/goal-text"))
             .grow(1.)
             .shrink()
@@ -236,7 +233,18 @@ impl Studio {
                     .font(CAPTION)
                     .color(c.muted)
                     .truncate(),
-            );
+            )
+    }
+
+    fn goal_row(&self, n: u8, goal: &Goal) -> El {
+        let c = self.data.colors;
+        let id = goal.thread;
+        let over = goal.state != State::Active;
+        let ink = match goal.state {
+            State::Active | State::Reached => c.signal,
+            State::Paused => c.muted,
+            State::Blocked => c.error,
+        };
         let mark = if goal.state == State::Reached {
             Icon::Check
         } else {
@@ -245,22 +253,57 @@ impl Studio {
         let mut strip = Self::strip(n)
             .min_h(38.)
             .child(mark.draw(15., ink))
-            .child(named);
+            .child(self.goal_text(n, goal));
         if goal.state != State::Reached {
-            strip = strip.child(self.goal_switches(Some(id), goal.rules));
+            strip = strip
+                .child(self.edit_permission(n, goal))
+                .child(self.goal_switches(Some(id), goal.rules));
         }
         let act = |input| Action::Goal(input);
         if goal.state == State::Active && goal.rules.can_pause {
             let key = format!("goal-pause-{id}");
             strip = strip.child(small(key, "Pause", Icon::Pause, c, act(Input::Pause(id))));
         }
-        if matches!(goal.state, State::Paused | State::Blocked) {
+        if matches!(goal.state, State::Paused | State::Blocked)
+            && !(goal.stopped() && self.thread_running(id))
+        {
             let key = format!("goal-resume-{id}");
-            strip = strip.child(small(key, "Go on", Icon::Play, c, act(Input::Resume(id))));
+            strip = strip.child(small(
+                key,
+                "Resume goal",
+                Icon::Play,
+                c,
+                act(Input::Resume(id)),
+            ));
         }
         let words = if over { "Put away" } else { "End the goal" };
         let key = format!("goal-end-{id}");
         strip.child(small(key, words, Icon::X, c, act(Input::End(id))))
+    }
+
+    fn edit_permission(&self, n: u8, goal: &Goal) -> El {
+        let c = self.data.colors;
+        let on = goal.can_edit;
+        let label = "Can edit goal";
+        button(
+            format!("goal-edit-{}", goal.thread),
+            format!("{label}, {}", if on { "on" } else { "off" }),
+            c,
+            Action::Goal(Input::Editing(goal.thread, goal.begun, !on)),
+        )
+        .role("switch")
+        .h(26.)
+        .px(5.)
+        .gap(5.)
+        .help("Allow the agent to revise this goal's text. A new goal starts with editing off.")
+        .child(if self.places.fits(n, 560.) {
+            text(label)
+                .font(CAPTION)
+                .color(if on { c.text } else { c.muted })
+        } else {
+            Icon::Edit.draw(14., if on { c.text } else { c.muted })
+        })
+        .child(row().w(27.).h(16.).center().child(switch(c, on).scale(0.8)))
     }
 
     /// Where a goal stands, in a few words.
@@ -277,7 +320,7 @@ impl Studio {
                 format!("Goes on in {left} · {done}")
             }
             State::Active => format!("{done} · {so_far}"),
-            State::Paused if goal.note.is_empty() => format!("Paused · {done}"),
+            State::Paused if goal.note.is_empty() || goal.stopped() => format!("Paused · {done}"),
             State::Paused => format!("Paused · {}", goal.note),
             State::Blocked => format!("Gave up · {}", goal.note),
             State::Reached => format!("Reached · {done} · {so_far}"),
@@ -314,7 +357,7 @@ impl Studio {
                 "pausing",
                 "Can pause",
                 rules.can_pause,
-                "Off: errors, limits, stops and restarts do not hold it up",
+                "When off, the goal retries after errors and limits. Stop always pauses it.",
                 Rules {
                     can_pause: !rules.can_pause,
                     ..rules

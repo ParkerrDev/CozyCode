@@ -9,7 +9,7 @@ use crate::{
 use rune::{El, Key, TextStyle, col, el, row, text, text_input};
 
 /// Each setting's page, title and the words that also find it.
-const INDEX: [(Page, &str, &str); 85] = [
+const INDEX: [(Page, &str, &str); 86] = [
     (
         Page::About,
         "Factory reset",
@@ -79,7 +79,7 @@ const INDEX: [(Page, &str, &str); 85] = [
     ),
     (
         Page::Providers,
-        "Agents manage BooCode",
+        "Agents manage CozyCode",
         "mcp server control organize threads tools",
     ),
     (
@@ -172,6 +172,11 @@ const INDEX: [(Page, &str, &str); 85] = [
     (Page::Appearance, "Code font", "size mono typography diff"),
     (Page::Appearance, "Word wrap", "long lines code"),
     (Page::Chat, "Send shortcut", "enter ctrl new line composer"),
+    (
+        Page::Chat,
+        "Show skills in slash menu",
+        "command composer prompt",
+    ),
     (
         Page::General,
         "New model notifications",

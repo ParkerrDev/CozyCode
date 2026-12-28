@@ -14,11 +14,11 @@ use tempfile::TempDir;
 /// a file, what it was given it writes in another.
 #[test]
 fn plays_the_terminal() -> Result<()> {
-    let Some(home) = std::env::var_os("BOOCODE_STAND_IN") else {
+    let Some(home) = std::env::var_os("COZYCODE_STAND_IN") else {
         return Ok(());
     };
     let home = Path::new(&home);
-    let line = std::env::var("BOOCODE_STAND_IN_LINE")?;
+    let line = std::env::var("COZYCODE_STAND_IN_LINE")?;
     let store = Store::at(home)?;
     let mut words = line.split_whitespace();
     let place = match (words.next(), words.next()) {
@@ -57,7 +57,7 @@ fn stand_in(dir: &TempDir) -> Result<Vec<String>> {
     let test = std::env::current_exe()?.to_string_lossy().into_owned();
     let home = dir.path().to_string_lossy().into_owned();
     let run = r#"program=$1 home=$2; shift 2
-        BOOCODE_STAND_IN=$home BOOCODE_STAND_IN_LINE="$*" \
+        COZYCODE_STAND_IN=$home COZYCODE_STAND_IN_LINE="$*" \
         exec "$program" --exact popout::tests::plays_the_terminal"#;
     Ok(["sh", "-c", run, "sh", &test, &home]
         .map(str::to_owned)
@@ -324,6 +324,7 @@ fn a_new_thread_goes_too_and_is_not_swept_away() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (mut rt, store) = window(&dir, 1)?;
     click(&mut rt, "new")?;
+    click(&mut rt, "project-pick-1")?;
     rt.paste("Not sent yet");
     click(&mut rt, "pane-1/popout")?;
     pump_until(&mut rt, |s| {
@@ -399,12 +400,12 @@ fn the_shortcut_the_menu_and_the_search_lead_there() -> Result<()> {
     gone(&mut rt, 1)
 }
 
-/// Pictures of the button and the marks, into the folder in `BOOCODE_PICTURES`.
+/// Pictures of the button and the marks, into the folder in `COZYCODE_PICTURES`.
 #[test]
 #[ignore = "draws pictures to look at"]
 fn pictures() -> Result<()> {
     use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
-    let out = std::env::var_os("BOOCODE_PICTURES").context("no folder")?;
+    let out = std::env::var_os("COZYCODE_PICTURES").context("no folder")?;
     let gpu = Gpu::try_new(Gpu::instance(), None).map_err(anyhow::Error::msg)?;
     let target = Offscreen::new(&gpu.device, 1420, 900);
     let draw = |rt: &mut Runtime<Studio>, renderer: &mut Renderer, name: &str| -> Result<()> {
@@ -438,12 +439,12 @@ fn pictures() -> Result<()> {
     draw(&mut rt, &mut many, "gone")
 }
 
-/// The real terminal app, at the path in `BOOCODE_TERMINAL`, on a terminal
+/// The real terminal app, at the path in `COZYCODE_TERMINAL`, on a terminal
 /// without a window.
 #[test]
 #[ignore = "needs a built omarchycode-terminal"]
 fn the_real_terminal_app_takes_the_draft_and_gives_it_back() -> Result<()> {
-    let program = std::env::var("BOOCODE_TERMINAL")?;
+    let program = std::env::var("COZYCODE_TERMINAL")?;
     let dir = tempfile::tempdir()?;
     let (mut rt, store) = window(&dir, 2)?;
     let home = dir.path().to_string_lossy().into_owned();

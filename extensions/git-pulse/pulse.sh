@@ -1,6 +1,6 @@
 #!/bin/sh
-# Prints rows. BooCode turns them into real controls.
-cd "$BOOCODE_PROJECT" 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 || {
+# Prints rows. CozyCode turns them into real controls.
+cd "$COZYCODE_PROJECT" 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 || {
   echo '[{"text":"This project has no Git repository","muted":true}]'
   exit 0
 }

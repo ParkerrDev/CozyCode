@@ -1,5 +1,5 @@
 //! The rest of T3 Code's Usage page: cost and tokens over a chosen range, from
-//! what each reply's provider reported to P3 Code.
+//! what each reply's provider reported to CozyCode.
 mod chart;
 mod curve;
 #[path = "../../assets/figures.rs"]
@@ -181,7 +181,7 @@ impl Studio {
     }
 }
 
-/// T3's provider names for the harnesses P3 Code runs.
+/// T3's provider names for the harnesses CozyCode runs.
 pub fn provider_label(harness: &str) -> String {
     match harness {
         "codex" => "Codex".into(),

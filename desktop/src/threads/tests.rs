@@ -356,3 +356,232 @@ fn a_card_names_the_branch_of_every_checkout() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn sidebar_reopens_the_parked_draft_once_and_can_manage_its_pane() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (_, mut rt) = desk(&dir, 2)?;
+    rt.update(|s, tx| {
+        s.focus_pane(2, tx);
+        s.active.draft = rune::TextEdit::new("  my draft ");
+        s.close_pane(2, tx);
+    });
+    right_click(&mut rt, "thread-2")?;
+    click(&mut rt, "thread-menu-beside")?;
+    ensure!(rt.state.active.target.thread == Some(2));
+    ensure!(rt.state.active.draft.text == "  my draft " && rt.state.drafts.is_empty());
+    right_click(&mut rt, "thread-2")?;
+    click(&mut rt, "thread-menu-zoom")?;
+    ensure!(rt.state.expanded);
+    rt.state.active.draft = rune::TextEdit::new("  \t\n ");
+    right_click(&mut rt, "thread-2")?;
+    click(&mut rt, "thread-menu-close-pane")?;
+    ensure!(rt.state.others.is_empty() && rt.state.drafts.is_empty());
+    Ok(())
+}
+
+#[test]
+fn working_precedes_more_recent_idle_threads() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (_, mut rt) = desk(&dir, 2)?;
+    for t in &mut rt.state.data.overview.threads {
+        if t.id == 1 {
+            t.status = "running".into();
+        }
+    }
+    ensure!(rt.state.recent_threads().first().is_some_and(|t| t.id == 1));
+    Ok(())
+}
+
+fn mixed_groups(rt: &mut Runtime<Studio>) -> Result<()> {
+    let first = rt
+        .state
+        .data
+        .overview
+        .projects
+        .first()
+        .cloned()
+        .context("project")?;
+    rt.update(|s, tx| {
+        s.active.draft.insert("Still writing");
+        for (id, name) in [(20, "Second"), (30, "Unused")] {
+            s.data.overview.projects.push(omarchycode::Project {
+                id,
+                name: name.into(),
+                ..first.clone()
+            });
+        }
+        for thread in &mut s.data.overview.threads {
+            match thread.id {
+                2 => thread.project = 20,
+                3 => thread.project = 40,
+                _ => (),
+            }
+        }
+        s.data.loose.insert(40);
+        s.away_sample();
+        tx.settle();
+    });
+    rt.frame(0.);
+    Ok(())
+}
+
+#[test]
+fn collapse_all_folds_every_group_and_keeps_the_open_prompt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (_, mut rt) = desk(&dir, 3)?;
+    let target = rt.state.active.target;
+    mixed_groups(&mut rt)?;
+    ensure!(rt.find("pane-1/refine").is_none() && rt.find("refine-part").is_none());
+    click(&mut rt, "other-projects")?;
+    click(&mut rt, "project-20")?;
+    click(&mut rt, "collapse-all")?;
+    for key in [
+        "project-1",
+        "project-20",
+        "chats",
+        "other-projects",
+        "device-laptop",
+    ] {
+        ensure!(rt.find(key).is_some(), "lost heading {key}");
+    }
+    let rows = [
+        "thread-1",
+        "thread-2",
+        "thread-3",
+        "project-30",
+        "away-laptop-4",
+    ];
+    for key in rows {
+        ensure!(rt.find(key).is_none(), "{key} remained visible");
+    }
+    ensure!(rt.state.active.target == target && rt.state.active.draft.text == "Still writing");
+    click(&mut rt, "expand-all")?;
+    for key in rows {
+        ensure!(rt.find(key).is_some(), "did not reopen {key}");
+    }
+    click(&mut rt, "collapse-all")?;
+    click(&mut rt, "project-1")?;
+    ensure!(rt.find("thread-1").is_some() && rt.find("thread-2").is_none());
+    ensure!(rt.find("collapse-all").is_some());
+    Ok(())
+}
+
+#[test]
+fn collapse_all_in_recent_only_folds_the_shelves() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (_, mut rt) = desk(&dir, 2)?;
+    click(&mut rt, "recent-order")?;
+    ensure!(rt.find("collapse-all").is_none() && rt.find("expand-all").is_none());
+    rt.update(|s, tx| {
+        s.data.sidebar.threads.entry(2).or_default().settled = Some(1);
+        s.threads.shelves.insert(super::Shelf::Settled);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "collapse-all")?;
+    ensure!(rt.find("thread-1").is_some() && rt.find("thread-2").is_none());
+    ensure!(rt.state.collapsed.is_empty());
+    click(&mut rt, "expand-all")?;
+    ensure!(rt.find("thread-2").is_some());
+    Ok(())
+}
+
+#[test]
+fn another_windows_turn_has_a_working_stop_button() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, mut rt) = desk(&dir, 1)?;
+    std::fs::write(
+        dir.path().join("providers.json"),
+        r#"[{"name":"Echo","command":"sleep","args":["15"]}]"#,
+    )?;
+    let outside = Store::at(dir.path())?;
+    let (ready, started) = std::sync::mpsc::channel();
+    let task = std::thread::spawn(move || {
+        outside.run_notified(
+            1,
+            "Wait",
+            &std::sync::atomic::AtomicBool::new(false),
+            (
+                |turn| {
+                    let _ = ready.send(turn);
+                },
+                |_| {},
+            ),
+        )
+    });
+    let turn = started.recv_timeout(std::time::Duration::from_secs(5))?;
+    rt.update(|s, _| s.refresh());
+    pump_until(&mut rt, |s| {
+        s.facts(1).and_then(|f| f.turn.as_ref()) == Some(&turn)
+    })?;
+    ensure!(rt.state.jobs.is_empty() && rt.find("pane-1/send").is_none());
+    click(&mut rt, "pane-1/stop")?;
+    ensure!(task.join().is_ok());
+    ensure!(store.inspect(1)?.status == "stopped");
+    rt.update(|s, _| s.refresh());
+    pump_until(&mut rt, |s| !s.thread_running(1))?;
+    ensure!(rt.find("pane-1/send").is_some());
+    Ok(())
+}
+
+#[test]
+fn detach_is_available_before_the_first_chat_and_keeps_the_open_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, mut rt) = desk(&dir, 1)?;
+    let id = rt.state.active.target.thread.context("thread")?;
+    rt.state.active.draft.insert("keep this draft");
+    right_click(&mut rt, &format!("thread-{id}"))?;
+    click(&mut rt, "thread-menu-move")?;
+    click(&mut rt, "thread-menu-detach")?;
+    pump_until(&mut rt, |s| s.loose(s.active.target.project))?;
+    ensure!(rt.state.active.target.thread == Some(id));
+    ensure!(rt.state.active.draft.text == "keep this draft");
+    ensure!(store.thread_by_id(id)?.project == store.scratch()?);
+    right_click(&mut rt, &format!("thread-{id}"))?;
+    click(&mut rt, "thread-menu-move")?;
+    ensure!(rt.find("thread-menu-detach").is_none());
+    click(&mut rt, "thread-menu-move-1")?;
+    pump_until(&mut rt, |s| s.active.target.project == 1)?;
+    ensure!(rt.state.active.draft.text == "keep this draft");
+    Ok(())
+}
+
+#[test]
+fn the_open_desktop_follows_metadata_and_draws_the_selected_thread_icon() -> Result<()> {
+    use serde_json::json;
+    let dir = tempfile::tempdir()?;
+    let (store, mut rt) = desk(&dir, 1)?;
+    let folder = dir.path().join("paint");
+    std::fs::create_dir(&folder)?;
+    let meta = folder.join("identity.json");
+    std::fs::write(&meta, r#"{"title":"Paint","icon":"art.svg"}"#)?;
+    std::fs::write(
+        folder.join("art.svg"),
+        include_bytes!("../../../assets/icon.svg"),
+    )?;
+    let project = store.project("Art", &[folder.display().to_string()])?;
+    let server = omarchycode::mcp::Server::new(&store, Some(1));
+    let answer = server.answer(&json!({
+        "jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+            "name":"update_threads","arguments":{"changes":[{"project":project,"title_from":"identity.json"}]}
+        }
+    })).context("tool call")?;
+    ensure!(
+        answer.pointer("/result/isError") == Some(&json!(false)),
+        "{answer}"
+    );
+    pump_until(&mut rt, |s| {
+        s.active.target.project == project && s.thread_mark(1, 14.).is_some()
+    })?;
+    ensure!(rt.find("thread-icon-1").is_some());
+    ensure!(rt.state.thread(1).is_some_and(|t| t.title == "Paint"));
+    rt.state.active.draft.insert("no interruption");
+    std::fs::write(&meta, r#"{"title":"Sketch"}"#)?;
+    pump_until(&mut rt, |s| {
+        s.thread(1).is_some_and(|t| t.title == "Sketch") && s.thread_mark(1, 14.).is_none()
+    })?;
+    ensure!(rt.state.active.draft.text == "no interruption");
+    ensure!(rt.find("thread-icon-1").is_none());
+    Ok(())
+}

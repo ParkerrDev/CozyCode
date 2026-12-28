@@ -293,7 +293,7 @@ impl Studio {
                     .px(10.)
                     .radius(6.)
                     .fill(c.text)
-                    .disabled(self.busy())
+                    .disabled(self.pick_busy())
                     .help(format!("With {provider}"))
                     .child(text(words).font(SMALL).color(c.background)),
             );

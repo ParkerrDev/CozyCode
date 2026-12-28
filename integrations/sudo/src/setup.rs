@@ -26,7 +26,7 @@ pub enum Error {
     Mismatch,
     #[error(
         "sudo rejected that password, so it has NOT been stored. If your account \
-         genuinely has no sudo rights but you still want BooCode for ssh/gpg, \
+         genuinely has no sudo rights but you still want CozyCode for ssh/gpg, \
          re-run with --no-verify."
     )]
     Rejected,
@@ -35,15 +35,15 @@ pub enum Error {
     /// Carries the name of the keystore.
     #[error(
         "the {0} keystore accepted the credential but cannot read it back. \
-         Is the keyring unlocked? Try: boocode sudo setup --backend vault"
+         Is the keyring unlocked? Try: cozycode sudo setup --backend vault"
     )]
     Unreadable(&'static str),
-    #[error("usage: boocode sudo run -- <command>")]
+    #[error("usage: cozycode sudo run -- <command>")]
     RunUsage,
     #[error(
-        "`boocode sudo run` supplies the password without asking anyone, so it only works for a \
+        "`cozycode sudo run` supplies the password without asking anyone, so it only works for a \
          person at a terminal, and there is no terminal here.\n\n\
-         From an agent, use the BooCode MCP tools instead ({0}): they do the same and ask \
+         From an agent, use the CozyCode MCP tools instead ({0}): they do the same and ask \
          the user first."
     )]
     NoTerminal(&'static str),
@@ -63,12 +63,12 @@ pub enum Error {
 // setup
 // ---------------------------------------------------------------------------
 
-/// `boocode sudo setup`: ask for the password at the terminal and store it.
+/// `cozycode sudo setup`: ask for the password at the terminal and store it.
 ///
 /// # Errors
 ///
 /// Fails when the two entries do not match or cannot be taken, when the
-/// password is one BooCode will not store, when sudo rejects it, and when the
+/// password is one CozyCode will not store, when sudo rejects it, and when the
 /// keystore cannot keep it.
 pub fn run(args: &[String], out: &mut impl Say) -> Result<(), Error> {
     run_asking(args, out, person::read_password)
@@ -79,7 +79,7 @@ pub fn run(args: &[String], out: &mut impl Say) -> Result<(), Error> {
 /// # Errors
 ///
 /// Fails when the two entries do not match or cannot be taken, when the
-/// password is one BooCode will not store, when sudo rejects it, and when the
+/// password is one CozyCode will not store, when sudo rejects it, and when the
 /// keystore cannot keep it.
 pub fn run_asking(
     args: &[String],
@@ -111,7 +111,7 @@ pub fn run_asking(
     Ok(())
 }
 
-/// Save a password a person typed into BooCode's own window, once sudo has
+/// Save a password a person typed into CozyCode's own window, once sudo has
 /// said it is right. The policy already in force stays, and so does the
 /// keystore. An older copy in the keystore goes.
 ///
@@ -178,7 +178,7 @@ fn chosen_backend(args: &[String]) -> Result<Backend, Error> {
 
 /// What setup is about to do, before it asks anything.
 fn banner(backend: &Backend, out: &mut impl Say) {
-    out.line("boocode sudo setup");
+    out.line("cozycode sudo setup");
     out.line("=============\n");
     out.line("This stores your login password so that Claude Code can run what needs it on");
     for line in Platform::current().setup_scope() {
@@ -241,22 +241,22 @@ fn read_back(backend: &Backend, account: &str, secret: &Secret) -> Result<(), Er
 fn finish(secret: &Secret, out: &mut impl Say) {
     out.line("\nStored.\n");
     if !secret.is_locked() {
-        out.line("Note: this system would not let BooCode pin the credential out of swap.");
+        out.line("Note: this system would not let CozyCode pin the credential out of swap.");
         out.line("      It is still encrypted at rest, but could reach the swap file.\n");
     }
-    out.line("Next:  boocode sudo install-claude    register the MCP server, hooks and skill");
-    out.line("       boocode sudo doctor           check the security posture");
+    out.line("Next:  cozycode sudo install-claude    register the MCP server, hooks and skill");
+    out.line("       cozycode sudo doctor           check the security posture");
 }
 
 // ---------------------------------------------------------------------------
 // status
 // ---------------------------------------------------------------------------
 
-/// `boocode sudo status`: what is configured. Never prints the credential.
+/// `cozycode sudo status`: what is configured. Never prints the credential.
 ///
 /// # Errors
 ///
-/// Fails when BooCode is not set up.
+/// Fails when CozyCode is not set up.
 pub fn status(out: &mut impl Say) -> Result<(), Error> {
     let cfg = Config::load()?;
     let found = store::load(&cfg.backend, &cfg.account);
@@ -264,7 +264,7 @@ pub fn status(out: &mut impl Say) -> Result<(), Error> {
         found,
         Err(store::Error::Keychain(store::keychain::Error::Locked))
     );
-    let present = found.is_ok_and(|s| s.is_some());
+    let present = if locked { false } else { found?.is_some() };
 
     out.line(format!(
         "credential:   {}",
@@ -296,7 +296,7 @@ pub fn status(out: &mut impl Say) -> Result<(), Error> {
 // revoke
 // ---------------------------------------------------------------------------
 
-/// `boocode sudo revoke [reason]`: destroy the credential everywhere it is kept.
+/// `cozycode sudo revoke [reason]`: destroy the credential everywhere it is kept.
 pub fn revoke(args: &[String], out: &mut impl Say) {
     let account = Config::load().map(|c| c.account).unwrap_or_default();
 
@@ -311,14 +311,14 @@ pub fn revoke(args: &[String], out: &mut impl Say) {
         out.line(format!("  {note}"));
     }
     out.line("\nNow change the password itself. Deleting our copy does not undo an exposure.");
-    out.line("When you have, run `boocode sudo setup` to store the new one.");
+    out.line("When you have, run `cozycode sudo setup` to store the new one.");
 }
 
 // ---------------------------------------------------------------------------
 // run
 // ---------------------------------------------------------------------------
 
-/// The command named by `boocode sudo run -- <command>`, or by all the words.
+/// The command named by `cozycode sudo run -- <command>`, or by all the words.
 fn command_line(args: &[String]) -> String {
     match args.iter().position(|a| a == "--") {
         Some(at) => args
@@ -329,7 +329,7 @@ fn command_line(args: &[String]) -> String {
     }
 }
 
-/// `boocode sudo run -- <command>`, for a person at a terminal. Returns the
+/// `cozycode sudo run -- <command>`, for a person at a terminal. Returns the
 /// command's exit status.
 ///
 /// This path supplies the credential with no policy and no approval prompt,
@@ -342,7 +342,7 @@ fn command_line(args: &[String]) -> String {
 /// # Errors
 ///
 /// Fails when no command is given, when no person is at a terminal, when
-/// BooCode is not set up or the credential cannot be had, and when the command
+/// CozyCode is not set up or the credential cannot be had, and when the command
 /// cannot be run.
 pub fn run_command(args: &[String], present: bool, out: &mut impl Say) -> Result<i32, Error> {
     let command = command_line(args);
@@ -372,8 +372,8 @@ pub fn run_command(args: &[String], present: bool, out: &mut impl Say) -> Result
     out.out(&outcome.output);
     if !outcome.withheld_from.is_empty() {
         out.err_line(format!(
-            "BooCode: withheld the password: {} asked for it, and it is not on the allowed \
-             program list. Add it with: boocode sudo policy program --add <name>",
+            "CozyCode: withheld the password: {} asked for it, and it is not on the allowed \
+             program list. Add it with: cozycode sudo policy program --add <name>",
             outcome.withheld_from.join(", ")
         ));
     }
@@ -424,7 +424,7 @@ mod tests {
     fn banner_text() -> String {
         let [one, two] = Platform::current().setup_scope();
         format!(
-            "boocode sudo setup\n=============\n\n\
+            "cozycode sudo setup\n=============\n\n\
              This stores your login password so that Claude Code can run what needs it on\n\
              {one}\n{two}\n\
              Keystore: vault. Encrypted at rest with a machine-bound Argon2id key. Safe against \
@@ -463,8 +463,8 @@ mod tests {
             assert!(text.contains("\nStored.\n\n"), "{text}");
             assert!(
                 text.ends_with(
-                    "Next:  boocode sudo install-claude    register the MCP server, hooks and skill\n\
-                     \x20      boocode sudo doctor           check the security posture\n"
+                    "Next:  cozycode sudo install-claude    register the MCP server, hooks and skill\n\
+                     \x20      cozycode sudo doctor           check the security posture\n"
                 ),
                 "{text}"
             );
@@ -502,7 +502,7 @@ mod tests {
             assert!(!said.as_str().contains("Stored."));
             assert_eq!(
                 Config::load().unwrap_err().to_string(),
-                "BooCode has no saved sudo password yet. Run: boocode sudo setup"
+                "CozyCode has no saved sudo password yet. Run: cozycode sudo setup"
             );
             assert!(!config::vault_file().exists());
         });
@@ -553,7 +553,7 @@ mod tests {
         testing::sandbox(|home| {
             assert_eq!(
                 status(&mut Report::new()).unwrap_err().to_string(),
-                "BooCode has no saved sudo password yet. Run: boocode sudo setup"
+                "CozyCode has no saved sudo password yet. Run: cozycode sudo setup"
             );
 
             let cfg = home.store_credential("a-credential-for-status");
@@ -599,7 +599,7 @@ mod tests {
                 said.as_str(),
                 "Credential destroyed.\n  cleared vault\n\n\
                  Now change the password itself. Deleting our copy does not undo an exposure.\n\
-                 When you have, run `boocode sudo setup` to store the new one.\n"
+                 When you have, run `cozycode sudo setup` to store the new one.\n"
             );
             assert!(!config::vault_file().exists());
             assert!(!config::salt_file().exists());
@@ -627,7 +627,7 @@ mod tests {
             home.store_credential("a-credential-for-running");
             for words in [&[][..], &["--"], &["   "]] {
                 let error = run_command(&args(words), true, &mut Report::new()).unwrap_err();
-                assert_eq!(error.to_string(), "usage: boocode sudo run -- <command>");
+                assert_eq!(error.to_string(), "usage: cozycode sudo run -- <command>");
             }
 
             let mut said = Report::new();
@@ -635,9 +635,9 @@ mod tests {
             assert_eq!(
                 error.to_string(),
                 format!(
-                    "`boocode sudo run` supplies the password without asking anyone, so it only \
+                    "`cozycode sudo run` supplies the password without asking anyone, so it only \
                      works for a person at a terminal, and there is no terminal here.\n\n\
-                     From an agent, use the BooCode MCP tools instead ({}): they do the same \
+                     From an agent, use the CozyCode MCP tools instead ({}): they do the same \
                      and ask the user first.",
                     Platform::current().running_tools()
                 )
@@ -687,14 +687,14 @@ mod tests {
             run_command(&command, true, &mut said).unwrap();
             assert!(
                 said.stderr()
-                    .starts_with("BooCode: withheld the password: "),
+                    .starts_with("CozyCode: withheld the password: "),
                 "{}",
                 said.stderr()
             );
             assert!(
                 said.stderr().ends_with(
                     " asked for it, and it is not on the allowed program list. \
-                     Add it with: boocode sudo policy program --add <name>\n"
+                     Add it with: cozycode sudo policy program --add <name>\n"
                 ),
                 "{}",
                 said.stderr()

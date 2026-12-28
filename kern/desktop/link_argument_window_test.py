@@ -59,7 +59,7 @@ def links_open_only_threads_of_this_workspace(program, root):
         assert saved(program,db,args).endswith(b"1 2 0 1 1 1 1\na")
     print("PASS numeric and local URL reopen Codex thread 2, preserve draft and copy exact URL")
     for url,digest in [
-        (foreign,"108e54f6c9fed956488740f07d69e7f22d7ae7fc72ba11409a596752b4f457ef"),
+        (foreign,"07df7179c9aaa330c9265d6e91c7aab797b1a51da84cf2aac8027465db0f4424"),
         (gone,"9ddc079c32984ac779ff561080a39f66b976d8edb117829073735797378ce760"),
         (b"9223372036854775807","9ddc079c32984ac779ff561080a39f66b976d8edb117829073735797378ce760")]:
         before=invoke([store,db,"layout"])

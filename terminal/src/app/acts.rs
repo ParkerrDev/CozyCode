@@ -123,7 +123,7 @@ impl App {
                 self.mark(thread, Mark::Archive(true))?;
                 self.view.say("Archived. Find it again with ctrl+k.");
             }
-            Act::Pin(_) => self.view.say("BooCode has no pinned threads yet"),
+            Act::Pin(_) => self.view.say("CozyCode has no pinned threads yet"),
             Act::Reference { thread, link } => return self.copy_reference(thread, link),
             Act::Folder(folder) => return self.set_folder(folder),
             Act::Theme(theme) => {
@@ -204,7 +204,7 @@ impl App {
     fn own(&self, thread: i64) -> Result<()> {
         ensure!(
             thread > 0 && self.store.origin(thread)?.is_none(),
-            "Open BooCode on its own computer to change this"
+            "Open CozyCode on its own computer to change this"
         );
         Ok(())
     }
@@ -531,8 +531,7 @@ fn detached(command: &mut Command) -> Result<()> {
 }
 
 fn open_desktop(link: &str) -> Result<()> {
-    let here = std::env::current_exe()?.canonicalize()?;
-    let program = here.with_file_name("omarchycode");
+    let program = omarchycode::install_dir()?.join("omarchycode");
     ensure!(program.is_file(), "The desktop app is not installed");
     detached(Command::new(program).args(["open", link])).context("Cannot start the desktop app")
 }

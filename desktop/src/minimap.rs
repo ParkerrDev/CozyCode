@@ -28,7 +28,11 @@ impl State {
     fn current(&self, turns: &[i64]) -> Option<usize> {
         let top = self.visible.first()?;
         let first = turns.partition_point(|t| t < top);
-        if turns.get(first).is_some_and(|id| self.visible.contains(id)) {
+        if turns
+            .get(first)
+            .zip(self.visible.last())
+            .is_some_and(|(id, end)| id <= end)
+        {
             Some(first)
         } else {
             first.checked_sub(1)
@@ -44,6 +48,7 @@ struct Strip {
     height: f32,
     marks: usize,
     persistent: bool,
+    dock: f32,
 }
 
 fn pixels(n: usize) -> f32 {
@@ -51,11 +56,12 @@ fn pixels(n: usize) -> f32 {
 }
 
 impl Strip {
-    fn new(count: usize, [w, h]: [f32; 2], column: f32) -> Option<Self> {
+    fn new(count: usize, [w, h]: [f32; 2], column: f32, dock: f32) -> Option<Self> {
         if count < 2 || h < 44. || w < 64. {
             return None;
         }
-        let gutter = ((w - column) * 0.5).floor().max(18.);
+        let margin = ((w - column) * 0.5).max(18.);
+        let gutter = margin.floor();
         let left = if gutter < 46. { 0. } else { 32. };
         let width = if left == 0. {
             8.
@@ -70,7 +76,8 @@ impl Strip {
             height,
             width,
             marks,
-            persistent: gutter >= 48.,
+            persistent: margin.round() >= 48.,
+            dock,
         })
     }
     fn index(self, y: f32, count: usize) -> usize {
@@ -150,11 +157,27 @@ impl Studio {
             if (read.map.away || batch.before.is_some()) && w > 192. && h > 90. {
                 pane = pane.child(self.scroll_end(id, w, h - self.dock_height(pane_number)));
             }
-            if let Some(strip) = Strip::new(turns.len(), read.map.size, self.column_width()) {
+            if let Some(strip) = Strip::new(
+                turns.len(),
+                read.map.size,
+                self.column_width(),
+                self.dock_height(pane_number),
+            ) {
                 pane = pane.child(self.minimap(id, batch, &turns, strip));
             }
         }
         pane
+    }
+
+    pub fn dismiss_turn_preview(&mut self) -> bool {
+        let mut changed = false;
+        for read in self.reading.values_mut() {
+            let map = &mut read.map;
+            changed |= map.active().is_some();
+            map.focus = None;
+            map.hover = None;
+        }
+        changed
     }
 
     /// A glass window has no canvas color to fade into, so its messages fade
@@ -168,7 +191,7 @@ impl Studio {
         }
     }
 
-    fn select_turn(&mut self, id: i64, target: i64, tx: &mut Tx) {
+    pub(crate) fn select_turn(&mut self, id: i64, target: i64, tx: &mut Tx) {
         let Some(history) = self.data.histories.get(&id) else {
             return;
         };
@@ -241,5 +264,32 @@ impl Studio {
             return;
         }
         self.request_preview(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn compressed_tracks_keep_the_first_last_and_every_intermediate_target() -> anyhow::Result<()> {
+        let strip = Strip::new(1000, [1000., 600.], 736., 112.)
+            .ok_or_else(|| anyhow::anyhow!("missing track"))?;
+        assert_eq!(strip.marks, 73);
+        assert_eq!(strip.index(-1., 1000), 0);
+        assert_eq!(strip.index(strip.height * 0.5, 1000), 500);
+        assert_eq!(strip.index(strip.height + 1., 1000), 999);
+        assert!(strip.persistent);
+        assert!(Strip::new(1, [1000., 600.], 736., 112.).is_none());
+        assert!(Strip::new(2, [480., 300.], 736., 112.).is_some_and(|s| !s.persistent));
+        Ok(())
+    }
+
+    #[test]
+    fn first_visible_prompt_wins_unless_only_a_long_answer_is_visible() {
+        let mut state = State::default();
+        state.visible.extend([12, 13]);
+        assert_eq!(state.current(&[10, 15, 18]), Some(0));
+        state.visible.insert(16);
+        assert_eq!(state.current(&[10, 15, 18]), Some(1));
     }
 }

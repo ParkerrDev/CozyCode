@@ -338,6 +338,9 @@ fn allowed(grant: Scope, path: &str) -> bool {
             Scope::Sync => matches!(
                 path,
                 "/v2/sync"
+                    | crate::sync::builds::INDEX
+                    | crate::sync::builds::MAC
+                    | crate::sync::builds::LINUX
                     | crate::sync::receipt::PATH
                     | crate::sync::drafts::PATH
                     | "/v2/sync/prompts"

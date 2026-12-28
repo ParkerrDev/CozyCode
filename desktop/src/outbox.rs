@@ -22,7 +22,9 @@ const WITH_RECOVERY: usize = LIMIT + 1;
 #[serde(transparent)]
 pub struct Queue {
     items: VecDeque<Submission>,
-    // A restored window has no live predecessor that could authorize a follow-up.
+    // A restored line waits for its exact agent or that agent's saved reply.
+    #[serde(skip)]
+    pub(crate) resume_after: Option<String>,
     #[serde(skip)]
     running: bool,
     // The first message was sent over the running turn, which is stopping.
@@ -76,6 +78,17 @@ impl Submission {
 }
 
 impl Queue {
+    /// Only messages authorized for the exact previous route and turn follow a pick.
+    pub(crate) fn reselect(&mut self, pick: &omarchycode::QueuedSelection) {
+        if self.running {
+            for item in self.items.iter_mut().take(WITH_RECOVERY) {
+                if item.doubt.is_none() && item.delivery.as_ref() == Some(&pick.before) {
+                    item.delivery = Some(pick.after.clone());
+                }
+            }
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.items.len()
     }
@@ -114,6 +127,7 @@ impl Queue {
     }
 
     pub fn pause(&mut self) {
+        self.resume_after = None;
         self.running = false;
         self.urgent = false;
     }
@@ -192,6 +206,86 @@ impl Pane {
 }
 
 impl Studio {
+    /// Only an acknowledged background turn can carry its queue across a restart.
+    pub(crate) fn queue_after(&self, pane: &Pane) -> Option<String> {
+        let queue = &pane.queue;
+        if queue.is_empty()
+            || queue.urgent
+            || queue.items.iter().any(|item| {
+                item.doubt.is_some()
+                    || item.delivery.is_none()
+                    || item.awaiting.is_some()
+                    || Some(item.tag) == self.editing_queued()
+            })
+        {
+            return None;
+        }
+        let job = self.jobs.get(&pane.target.thread?)?;
+        if !job.independent || job.stopping() {
+            return None;
+        }
+        if queue.running {
+            job.live.turn.clone()
+        } else {
+            queue.resume_after.clone()
+        }
+    }
+
+    /// A socket may disappear while the window is restarting. Only a saved
+    /// assistant reply can stand in for the missing successful finish event.
+    pub(crate) fn recover_queues(&mut self) {
+        let ids: Vec<_> = self
+            .panes()
+            .chain(&self.drafts)
+            .filter(|p| p.queue.resume_after.is_some())
+            .filter_map(|p| p.target.thread)
+            .filter(|id| !self.jobs.contains_key(id))
+            .collect();
+        for id in ids {
+            self.recover_queue(id);
+        }
+    }
+
+    pub(crate) fn disconnected_agent(&mut self, id: i64) {
+        let turn = self.home(id).and_then(|pane| self.queue_after(pane));
+        self.jobs.remove(&id);
+        self.turn_ended(id, false);
+        if let Some(pane) = self.home_mut(id) {
+            pane.queue.resume_after = turn;
+            self.recover_queue(id);
+        }
+    }
+
+    pub(crate) fn recover_queue(&mut self, id: i64) {
+        let Some(pane) = self.home(id) else { return };
+        let Some(turn) = pane.queue.resume_after.as_deref() else {
+            return;
+        };
+        let Some(store) = self.store.as_ref() else {
+            return;
+        };
+        let confirmed = match self.jobs.get(&id) {
+            Some(job) => !job.stopping() && job.live.turn.as_deref() == Some(turn),
+            None => store
+                .reply_for_turn(id, turn)
+                .is_ok_and(|reply| reply.is_some()),
+        };
+        // The worker checks the route and predecessor again at commit time.
+        let resume = confirmed
+            && store
+                .delivery_target(id, &pane.provider)
+                .is_ok_and(|target| {
+                    target.follows_turn(turn)
+                        && pane.queue.items.iter().all(|item| {
+                            item.doubt.is_none() && item.delivery.as_ref() == Some(&target)
+                        })
+                });
+        if let Some(pane) = self.home_mut(id) {
+            pane.queue.resume_after = None;
+            pane.queue.set_running(resume);
+        }
+    }
+
     pub fn can_queue(&self, pane: &Pane) -> bool {
         pane.target
             .thread
@@ -199,47 +293,27 @@ impl Studio {
             .is_some_and(|job| {
                 !job.input.local()
                     && !job.input.organizer
-                    && (job.input.delivery.is_none() || job.live.turn.is_some())
+                    && ((job.input.delivery.is_none() && job.input.edit.is_none())
+                        || job.live.turn.is_some())
             })
     }
 
     /// Puts what was written behind the running turn. False when it could not.
-    pub fn queue_followup(&mut self, mut input: Submission) -> bool {
+    pub fn queue_followup(&mut self, input: Submission) -> bool {
         let ready = self.can_queue(&self.active);
         if !ready || input.local() || input.organizer {
             self.note = Some("Wait for the current turn. Your draft is still here.".into());
             return false;
         }
-        let (Some(store), Some(thread)) = (self.store.as_ref(), self.active.target.thread) else {
+        let Some(thread) = self.active.target.thread else {
             return false;
         };
-        let target = if self.origin(thread).is_some() {
-            Ok(crate::guests::nowhere())
-        } else {
-            store.delivery_target(thread, &self.active.provider)
-        };
-        match target {
-            Ok(target) => input.delivery = Some(target),
-            Err(error) => {
-                self.note = Some(format!("Draft kept. {error}"));
-                return false;
-            }
-        }
-        input.awaiting = self
-            .jobs
-            .get(&thread)
-            .filter(|job| job.live.turn.is_none() && job.input.delivery.is_none())
-            .map(|job| job.handle.thread().id());
-        if self.active.queue.items.len() >= LIMIT {
-            self.note = Some("Eight messages queued. Your draft is still here.".into());
+        if let Err(error) = self.enqueue(thread, input) {
+            self.note = Some(format!("Draft kept. {error}"));
             return false;
         }
         self.typed_left(self.active.number, omarchycode::typed::End::Sent);
         let pane = &mut self.active;
-        if pane.queue.next().is_none() {
-            pane.queue.running = true;
-        }
-        pane.queue.items.push_back(input);
         pane.draft.clear();
         pane.files.clear();
         pane.quotes.clear();
@@ -247,6 +321,40 @@ impl Studio {
         self.note = None;
         self.save_queue();
         true
+    }
+
+    /// Deliver to the originating thread even if the person has moved on.
+    /// This never consumes the current draft, files or quotes.
+    pub(crate) fn queue_action_review(&mut self, thread: i64, prompt: String) {
+        if self.home_or_new(thread).is_none() {
+            self.note = Some("Could not find the thread for the failed action.".into());
+            return;
+        }
+        let input = Submission::message(prompt);
+        if let Err(error) = self.enqueue(thread, input) {
+            self.note = Some(format!("Could not send the failed action. {error}"));
+            return;
+        }
+        self.note = Some("Action failed. Queued for the model.".into());
+        self.save_queue();
+    }
+
+    fn enqueue(&mut self, thread: i64, mut input: Submission) -> Result<()> {
+        input.delivery = Some(self.queue_destination(thread)?);
+        input.awaiting = self
+            .jobs
+            .get(&thread)
+            .filter(|job| job.live.turn.is_none() && job.input.delivery.is_none())
+            .map(|job| job.handle.thread().id());
+        let Some(pane) = self.home_mut(thread) else {
+            anyhow::bail!("The conversation is no longer open.");
+        };
+        ensure!(pane.queue.items.len() < LIMIT, "Eight messages queued.");
+        if pane.queue.next().is_none() {
+            pane.queue.running = true;
+        }
+        pane.queue.items.push_back(input);
+        Ok(())
     }
 
     fn save_queue(&mut self) {
@@ -258,7 +366,7 @@ impl Studio {
     pub fn return_to_queue(&mut self, id: i64, input: Submission, error: String) {
         if let Some(pane) = self.home_or_new(id) {
             pane.queue.restore(input);
-            self.note = Some(format!("Not sent. {error}"));
+            self.note = Some(format!("Not sent. {error} Use Edit to review and send."));
             self.save_queue();
         } else {
             self.note = Some(error);
@@ -315,7 +423,7 @@ impl Studio {
                 first.is_some() && first != self.editing_queued()
             })
             .filter_map(|p| p.target.thread)
-            .filter(|id| !self.jobs.contains_key(id))
+            .filter(|id| !self.jobs.contains_key(id) && !self.switching_account(*id))
             .take(crate::layout::DRAFT_LIMIT)
             .collect();
         let any = !ready.is_empty();
@@ -328,10 +436,13 @@ impl Studio {
     }
 
     fn send_next(&mut self, id: i64) {
+        if let Some(at) = self.home(id).and_then(|pane| pane.queue.next()) {
+            self.send_at(id, at);
+        }
+    }
+
+    fn send_at(&mut self, id: i64, at: usize) {
         let Some(pane) = self.home_mut(id) else {
-            return;
-        };
-        let Some(at) = pane.queue.next() else {
             return;
         };
         let Some(input) = pane.queue.items.get(at).cloned() else {
@@ -390,7 +501,7 @@ impl Studio {
 
     /// Ctrl Shift Enter: what is written, or what waits first, goes out now.
     pub fn send_now(&mut self, tx: &mut Tx) {
-        if self.pending.write || self.panel.is_some() {
+        if self.pending.write || self.panel.is_some() || self.waits_for_files(true) {
             return;
         }
         let before = self.active.queue.items.len();
@@ -416,6 +527,9 @@ impl Studio {
             return;
         }
         let there = self.origin(id).is_some();
+        if matches!(op, Input::Now) && !there && self.review_before_send(id, tag, tx) {
+            return;
+        }
         let Some(queue) = self.home_mut(id).map(|p| &mut p.queue) else {
             return;
         };

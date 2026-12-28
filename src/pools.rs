@@ -14,6 +14,18 @@ const FAMILIES: [(&str, &str); 6] = [
 ];
 
 impl Profile {
+    /// Include the provider even when the account is named only "Work".
+    #[must_use]
+    pub fn account_label(&self) -> String {
+        let pool = self.pool();
+        let family = pool_name(&pool);
+        if self.name == family || self.name.starts_with(&format!("{family} (")) {
+            self.name.clone()
+        } else {
+            format!("{family} ({})", self.name)
+        }
+    }
+
     /// Whether this is the ChatGPT website, driven through a browser window.
     #[must_use]
     pub fn web_chat(&self) -> bool {
@@ -61,6 +73,16 @@ mod tests {
             usage_file: None,
             usage_account: None,
         }
+    }
+
+    #[test]
+    fn limits_identify_each_account_once() {
+        assert_eq!(profile("Home", "codex").account_label(), "OpenAI (Home)");
+        assert_eq!(
+            profile("OpenAI (Work)", "codex").account_label(),
+            "OpenAI (Work)"
+        );
+        assert_eq!(profile("Claude", "claude").account_label(), "Claude");
     }
 
     #[test]

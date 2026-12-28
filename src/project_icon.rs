@@ -72,19 +72,38 @@ const LINKS: usize = 64;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// A file inside the project, however its links lead there.
-fn read(root: &Path, relative: &Path, limit: u64) -> Option<Vec<u8>> {
-    let path = root.join(relative).canonicalize().ok()?;
-    let file = path
-        .starts_with(root)
-        .then(|| File::open(&path).ok())
-        .flatten()?;
+pub(crate) fn read(root: &Path, relative: &Path, limit: u64) -> Option<Vec<u8>> {
+    use rustix::fs::{Mode, OFlags};
+    let candidate = root.join(relative);
+    let kind = candidate.symlink_metadata().ok()?.file_type();
+    if !kind.is_file() && !kind.is_symlink() {
+        return None;
+    }
+    let path = candidate.canonicalize().ok()?;
+    // Resolve internal symlinks, then open each component under the
+    // original directory without following any further replacements.
+    let mut parts = path.strip_prefix(root).ok()?.components();
+    let name = parts.next_back()?;
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let dir = flags | OFlags::DIRECTORY;
+    let mut folder = rustix::fs::open(root, dir, Mode::empty()).ok()?;
+    for (i, part) in parts.enumerate() {
+        if i >= 64 {
+            return None;
+        }
+        folder = rustix::fs::openat(&folder, part.as_os_str(), dir, Mode::empty()).ok()?;
+    }
+    let file =
+        File::from(rustix::fs::openat(&folder, name.as_os_str(), flags, Mode::empty()).ok()?);
     let about = file.metadata().ok()?;
     if !about.is_file() || about.len() == 0 || about.len() > limit {
         return None;
     }
     let mut bytes = Vec::new();
-    file.take(limit).read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (u64::try_from(bytes.len()).ok()? == about.len()).then_some(bytes)
 }
 
 fn number(bytes: &[u8]) -> Option<usize> {
@@ -136,7 +155,7 @@ fn links(page: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-fn picture(root: &Path, relative: &Path) -> Option<Vec<u8>> {
+pub(crate) fn picture(root: &Path, relative: &Path) -> Option<Vec<u8>> {
     let bytes = read(root, relative, PICTURE)?;
     if relative.extension().is_some_and(|e| e == "icns") {
         return largest(&bytes);

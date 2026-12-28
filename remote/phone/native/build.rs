@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .flag("-Wall")
         .flag("-Wextra")
         .flag("-Wno-unused-parameter")
-        .try_compile("boocode_native")?;
+        .try_compile("cozycode_native")?;
     // The controls' classes are reached by name only from Objective-C.
     println!("cargo:rustc-link-lib=framework=UIKit");
     println!("cargo:rustc-link-lib=framework=QuartzCore");

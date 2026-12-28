@@ -4,15 +4,22 @@ edition = "2024"
 version = "0.1.0"
 publish = false
 
+[features]
+hot = ["rune/hot"]
+
 [dependencies]
+ring = "0.17"
+hex = "0.4"
+percent-encoding = "2"
+tokio = { version = "1", features = ["rt", "time", "process"] }
 omarchycode = { path = ".." }
 omarchycode-remote = { path = "../remote" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "30b9bd61eef04f10d510a97c65446ed38aa895b8", default-features = false, features = ["svg","accessibility","embedded-fonts","dbus","metal-backend","native-file-dialog"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "30b9bd61eef04f10d510a97c65446ed38aa895b8", default-features = false, features = ["media","macos-media","svg","accessibility","embedded-fonts","dbus","metal-backend","native-file-dialog"] }
 rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "30b9bd61eef04f10d510a97c65446ed38aa895b8", features = ["markdown"] }
 notify = "8.2"
 rustix = { version = "1.1", features = ["process"] }
 num-traits = "0.2"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 time = { version = "0.3", default-features = false, features = ["parsing"] }
 anyhow = "1"

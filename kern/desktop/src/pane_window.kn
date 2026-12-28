@@ -683,7 +683,7 @@
     if nav_notice==6 { n_=put(asset,0,"Could not load tool calls. Reload with Ctrl+R."); }
     if nav_notice==7 { n_=put(asset,0,"Finish a draft before opening another thread."); }
     if nav_notice==10 { n_=put(asset,0,"This thread is no longer in this workspace"); }
-    if nav_notice==9 { n_=put(asset,0,"This thread belongs to another BooCode workspace"); }
+    if nav_notice==9 { n_=put(asset,0,"This thread belongs to another CozyCode workspace"); }
     if nav_notice==8 { n_=put(asset,0,"Another turn arrived. Review your message before sending."); }
     return window_notice(n_);
   }

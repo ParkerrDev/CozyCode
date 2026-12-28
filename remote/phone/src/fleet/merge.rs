@@ -2,41 +2,9 @@
 use super::{Fleet, Machine, Place, ids};
 use crate::{
     net::Workspace,
-    pocket::{Limits, Pulls, Quota, Spend, Usage},
+    pocket::{Pulls, Spend, Usage},
 };
 use std::collections::{BTreeMap, BTreeSet};
-
-fn mean(shares: &[crate::pocket::Share]) -> f64 {
-    let count = u32::try_from(shares.len()).unwrap_or(1).max(1);
-    (shares.iter().map(|s| s.left).sum::<f64>() / f64::from(count)).round()
-}
-
-/// An account signed in on both computers counts once.
-fn add_quota(into: &mut Quota, from: Quota) {
-    let before = into.accounts.len();
-    for share in from.accounts {
-        if !into.accounts.iter().any(|s| s.name == share.name) {
-            into.accounts.push(share);
-        }
-    }
-    if into.accounts.len() > before {
-        into.left = mean(&into.accounts);
-    }
-}
-
-fn add_limits(into: &mut Vec<Limits>, from: Limits) {
-    let Some(known) = into.iter_mut().find(|l| l.title == from.title) else {
-        into.push(from);
-        return;
-    };
-    known.credits = known.credits.max(from.credits);
-    for quota in from.quotas {
-        match known.quotas.iter_mut().find(|q| q.label == quota.label) {
-            Some(same) => add_quota(same, quota),
-            None => known.quotas.push(quota),
-        }
-    }
-}
 
 fn add_spend(into: &mut Vec<Spend>, from: Spend) {
     let Some(known) = into.iter_mut().find(|s| s.command == from.command) else {
@@ -54,12 +22,14 @@ fn add_spend(into: &mut Vec<Spend>, from: Spend) {
     }
 }
 
-pub fn usage(all: Vec<Usage>) -> Usage {
-    let mut all = all.into_iter();
-    let mut whole = all.next().unwrap_or_default();
-    for next in all {
-        for limits in next.limits {
-            add_limits(&mut whole.limits, limits);
+/// Spending adds up. Quotas belong to a computer, even when two accounts
+/// have the same display name or share a subscription.
+pub fn usage(all: Vec<(u16, Usage)>) -> Usage {
+    let mut whole = Usage::default();
+    for (slot, next) in all {
+        whole.by_computer.insert(slot, next.limits);
+        if whole.periods.is_empty() {
+            whole.periods = next.periods;
         }
         for spend in next.spend {
             add_spend(&mut whole.spend, spend);

@@ -142,7 +142,7 @@ include "rune/wayland/shm.kn"
 
   proc open_window(fd) {
     if wl_start(fd,3000,1420,900)==0 { return 0; }
-    if wl_label(2,put(wl_name,0,"P3 Code (offline)"))==0 ||
+    if wl_label(2,put(wl_name,0,"CozyCode (offline)"))==0 ||
        wl_label(3,put(wl_name,0,"app.p3.KernDesktop"))==0 { return 0; }
     if wl_configure()==0 { return 0; }
     if argc()==2 { return 1; }

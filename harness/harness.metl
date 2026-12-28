@@ -1,4 +1,4 @@
-# BooCode port harness. Three modes:
+# CozyCode port harness. Three modes:
 #
 #   harness gate PLAN LOG
 #     Run every step of PLAN with its deadline. Each step's output goes to

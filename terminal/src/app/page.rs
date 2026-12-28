@@ -72,7 +72,10 @@ pub fn read(store: &Store, id: i64, pages: usize, calls: &mut Calls) -> Result<L
         let Some(cursor) = older else { break };
         cursors.push(cursor);
     }
-    let entries: Vec<Entry> = blocks.iter().rev().flatten().cloned().collect();
+    let mut entries: Vec<Entry> = blocks.iter().rev().flatten().cloned().collect();
+    if let Some((_, open)) = unanswered(&mut entries) {
+        *open = true;
+    }
     Ok(Leaf {
         pages: blocks.len(),
         older: before.is_some(),
@@ -98,7 +101,7 @@ fn said(entries: &mut Vec<Entry>, message: Message, calls: impl FnOnce(&str) -> 
         });
         return;
     }
-    if let Some(work) = message.work.filter(|w| w.tools > 0) {
+    if let Some(work) = message.work.filter(|w| w.tools > 0 || w.notes) {
         let steps = calls(&work.turn);
         if !steps.is_empty() {
             entries.push(Entry::Steps {
@@ -158,10 +161,25 @@ pub fn handoff(t: &Transfer) -> String {
     format!("{} → {}{state}", from.join(", "), label(&t.to))
 }
 
+/// The steps of a turn that ended without an answer. They stay open until the
+/// next turn begins, because nothing else says what happened.
+fn unanswered(entries: &mut [Entry]) -> Option<(i64, &mut bool)> {
+    match entries {
+        [.., Entry::Steps { id, open, .. }, Entry::Notice { .. }] => Some((*id, open)),
+        _ => None,
+    }
+}
+
 /// Keeps what the person opened when a conversation is read again.
-pub fn keep_open(old: &[Entry], new: &mut [Entry]) {
+pub fn keep_open(old: &mut [Entry], new: &mut [Entry]) {
     let mut open: BTreeMap<i64, (bool, Vec<bool>)> = BTreeMap::new();
-    for entry in old {
+    let last = unanswered(new).map(|(id, _)| id);
+    if let Some((id, open)) = unanswered(old)
+        && last != Some(id)
+    {
+        *open = false;
+    }
+    for entry in &*old {
         if let Entry::Steps { id, steps, open: o } = entry {
             open.insert(*id, (*o, steps.iter().map(|s| s.open).collect()));
         }
@@ -254,7 +272,7 @@ mod tests {
             open,
         };
         let mut new = [entry(false, false)];
-        keep_open(&[entry(true, true)], &mut new);
+        keep_open(&mut [entry(true, true)], &mut new);
         assert!(
             matches!(&new, [Entry::Steps { open: true, steps, .. }] if steps.iter().all(|s| s.open))
         );

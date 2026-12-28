@@ -4,25 +4,19 @@
 //! and each says which project it belongs to.
 use crate::{
     Action, Pane, Studio, Target,
-    controls::{CAPTION, Icon, LABEL, TITLE, button, scroll},
+    controls::{CAPTION, Icon, TITLE, button},
     identity::tone,
     layout::SLOTS,
 };
 use rune::{
-    Align, DragPayload, El, PayloadHover, PayloadHoverPhase, PointerEvent, Side, Tx, col, el, row,
-    text,
+    DragPayload, El, PayloadHover, PayloadHoverPhase, PointerEvent, Tx, col, el, row, text,
 };
 use std::{cell::RefCell, collections::BTreeMap};
 
-/// Projects the menu lists before it scrolls.
-const LISTED: f32 = 9.;
-const ROW: f32 = 32.;
-
 #[derive(Clone, Copy, Debug)]
 pub enum Input {
-    /// Opens the list of projects a new thread can go to, or closes it.
     Menu(u8),
-    Project(u8, i64),
+    Choose(crate::projects::Choice),
 }
 
 /// A pane on its way to another place.
@@ -43,7 +37,6 @@ enum Aim {
 pub struct State {
     /// Pane numbers from the first place to the last.
     order: Vec<u8>,
-    menu: Option<u8>,
     aim: Option<(u8, Aim)>,
     /// How wide each pane is drawn.
     wide: RefCell<BTreeMap<u8, f32>>,
@@ -74,6 +67,38 @@ impl Studio {
             .copied()
             .chain(rest)
             .filter_map(|number| self.pane(number))
+    }
+
+    /// Only mounted panes count, including those hidden by tabs or zoom.
+    pub fn thread_pane(&self, id: i64) -> Option<u8> {
+        self.panes()
+            .find(|p| p.target.thread == Some(id))
+            .map(|p| p.number)
+    }
+
+    pub fn pane_badge(&self, number: u8) -> Option<El> {
+        if self.others.is_empty() {
+            return None;
+        }
+        let c = self.data.colors;
+        let active = self.active.number == number;
+        let place = self.place(number);
+        let (fill, ink) = if active {
+            (c.signal, c.background)
+        } else {
+            (c.text.alpha(0.08), c.text)
+        };
+        Some(
+            row()
+                .label(format!("Pane {place}"))
+                .w(18.)
+                .h(18.)
+                .center()
+                .radius(c.soft(5.))
+                .fill(fill)
+                .border(1., ink.alpha(0.32))
+                .child(text(place.to_string()).font(CAPTION.mono()).color(ink)),
+        )
     }
 
     /// The number a person sees on a pane.
@@ -135,36 +160,23 @@ impl Studio {
     pub fn place_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
             Input::Menu(number) => {
-                let open = self.places.menu == Some(number);
-                self.close_menus();
-                self.places.menu = (!open).then_some(number);
-            }
-            Input::Project(number, project) => {
-                self.places.menu = None;
-                let known = self.data.overview.projects.iter().any(|p| p.id == project);
-                if let Some(pane) = self
-                    .pane_mut(number)
-                    .filter(|p| known && p.target.thread.is_none())
+                self.activate(number);
+                if self.active.number == number
+                    && self.active.target == Target::blank(self.active.target.project)
                 {
-                    pane.target = Target::blank(project);
-                    self.refresh();
-                    self.draft_changed(tx);
+                    self.show(crate::Panel::NewThread, tx);
+                    self.repos.move_draft = true;
                 }
-                self.focus_pane(number, tx);
             }
+            Input::Choose(choice) => self.choose_destination(choice, tx),
         }
-    }
-
-    pub fn close_places(&mut self) -> bool {
-        self.places.menu.take().is_some()
     }
 
     fn drop_thread(&mut self, number: u8, id: i64, aim: Aim, tx: &mut Tx) {
         if self.panel.is_some() {
             return;
         }
-        let shown = self.panes().find(|p| p.target.thread == Some(id));
-        if let Some(open) = shown.map(|p| p.number) {
+        if let Some(open) = self.thread_pane(id) {
             return self.trade_places(open, number, tx);
         }
         let Some(thread) = self.thread(id).cloned() else {
@@ -230,6 +242,13 @@ impl Studio {
                 s.places.aim = None;
                 let aim = s.aimed(Some(point));
                 s.drop_thread(number, thread.0, aim, tx);
+            })
+            .on_drop_files(move |s: &mut Self, files, tx| {
+                s.places.aim = None;
+                s.drop_files(number, files, tx);
+            })
+            .on_drop_hover(move |s: &mut Self, over, _| {
+                s.places.aim = over.then_some((number, Aim::Whole));
             });
         let Some((_, aim)) = self.places.aim.filter(|(n, _)| *n == number) else {
             return body;
@@ -314,6 +333,7 @@ impl Studio {
         .grow(1.)
         .shrink()
         .min_w(0.)
+        .children(self.pane_badge(n))
         .child(words);
         if self.others.is_empty() {
             return bar;
@@ -344,53 +364,6 @@ impl Studio {
                 .shrink(),
         )
         .child(Icon::Down.draw(13., c.muted))
-    }
-
-    pub fn projects_menu(&self) -> Option<El> {
-        let number = self.places.menu.filter(|_| self.panel.is_none())?;
-        let pane = self.pane(number)?;
-        let c = self.data.colors;
-        let projects = &self.data.overview.projects;
-        let mut list = scroll("project-pick-list");
-        let mut count = 0.;
-        for project in projects.iter().filter(|p| !self.scratch(p)).take(256) {
-            count += 1.;
-            let on = project.id == pane.target.project;
-            let line = button(
-                format!("project-pick-{}", project.id),
-                project.name.clone(),
-                c,
-                Action::Place(Input::Project(number, project.id)),
-            )
-            .h(ROW)
-            .px(8.)
-            .gap(8.)
-            .child(self.project_mark(project.id, 16.))
-            .child(
-                text(project.name.clone())
-                    .font(LABEL)
-                    .color(c.text)
-                    .truncate()
-                    .min_w(0.)
-                    .shrink()
-                    .grow(1.),
-            )
-            .children(on.then(|| Icon::Check.draw(14., c.muted)));
-            list = list.child(line);
-        }
-        let menu = c
-            .popover(col().key("project-pick-menu").w(250.).padding(5.))
-            .role("menu")
-            .label("Projects")
-            .modal_tx(true, |s: &mut Self, _| {
-                s.close_places();
-            })
-            .child(col().h(ROW * f32::clamp(count, 1., LISTED)).child(list));
-        Some(self.attach(
-            menu,
-            format!("pane-{number}/project-pick"),
-            (Side::Bottom, Align::Center, 6.),
-        ))
     }
 }
 

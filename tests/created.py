@@ -23,7 +23,12 @@ def event(number,turn="turn",status="completed",exit_code=0):
     send(method="item/completed",params=dict(threadId="native",turnId=turn,item=item))
 
 assert sys.argv[1] == "app-server"
-assert all(a == "-c" or a.startswith(("mcp_servers.boocode.", "hooks.", "features.hooks=")) for a in sys.argv[2:])
+tools = ("elevate", "keep", "cozycode-sudo", "cozycode-passwords", "boocode-sudo", "boocode-passwords")
+disabled = "skills.config=[" + ",".join('{name="' + name + '",enabled=false}' for name in tools) + "]"
+settings = sys.argv[3::2]
+assert sys.argv[2::2] == ["-c"] * len(settings)
+assert all(a == disabled or a.startswith(("mcp_servers.cozycode.", "hooks.", "features.hooks="))
+           for a in settings)
 for line in sys.stdin:
     request=json.loads(line)
     if request["method"]=="initialized": continue

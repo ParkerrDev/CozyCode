@@ -66,6 +66,36 @@ impl Plans {
 }
 
 impl Studio {
+    fn plan_for(&self, name: &str) -> Option<&PlanUsage> {
+        let plans = &self.selector.plans;
+        if plans.error.is_some() {
+            return None;
+        }
+        let plan = plans.report.accounts.get(name)?;
+        let profile = self.data.profiles.iter().find(|p| p.name == name)?;
+        plan.matches(profile).then_some(plan)
+    }
+
+    pub(crate) fn plan_tier(&self, name: &str) -> Option<&str> {
+        self.data
+            .usage
+            .iter()
+            .chain(&self.data.accounts)
+            .find(|u| u.name == name)
+            .and_then(|u| u.plan.as_deref())
+            .or_else(|| self.plan_for(name)?.tier.as_deref())
+    }
+
+    pub(crate) fn current_plan(&self, name: &str) -> Option<&PlanUsage> {
+        let plan = self.plan_for(name)?;
+        let canonical = |v: &str| v.to_ascii_lowercase().replace([' ', '_'], "");
+        (plan.tier.as_deref().map(canonical) == self.plan_tier(name).map(canonical)).then_some(plan)
+    }
+
+    pub(crate) fn account_rate(&self, name: &str) -> omarchycode::ladder::Rate {
+        omarchycode::ladder::Rate::new(self.current_plan(name), self.plan_tier(name))
+    }
+
     pub(crate) fn toggle_plans(&mut self) {
         let plans = &mut self.selector.plans;
         plans.visible = !plans.visible;
@@ -78,11 +108,13 @@ impl Studio {
     }
 
     pub(crate) fn refresh_plans(&mut self, tx: &mut Tx) {
-        if self.panel != Some(Panel::Models)
-            || !self.selector.plans.visible
-            || self.pending.quit
-            || !self.library_ui.interactive
-        {
+        let comparing = self.panel == Some(Panel::Models) && self.selector.plans.visible;
+        let ranking = self.prefs.auto
+            || matches!(
+                self.panel,
+                Some(Panel::Presets | Panel::Fallback | Panel::Picker)
+            );
+        if !(comparing || ranking) || self.pending.quit || !self.library_ui.interactive {
             return;
         }
         let plans = &self.selector.plans;
@@ -102,7 +134,7 @@ impl Studio {
         );
     }
 
-    fn request_plans(&mut self, save: Option<(String, PlanUsage, String)>) {
+    pub(crate) fn request_plans(&mut self, save: Option<(String, PlanUsage, String)>) {
         let plans = &mut self.selector.plans;
         if plans.loading {
             return;
@@ -142,6 +174,7 @@ impl Studio {
             }
             Err(e) => plans.error = Some(e),
         }
+        self.refresh_presets();
     }
 
     pub(crate) fn plan_input(&mut self, cmd: Command, tx: &mut Tx) {

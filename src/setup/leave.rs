@@ -53,7 +53,7 @@ impl Store {
         check(sound == "ok", "The saved copy did not pass its check")?;
         check(
             self.has_all(source)?,
-            "A thread is not in BooCode yet, so nothing was removed",
+            "A thread is not in CozyCode yet, so nothing was removed",
         )
     }
 }

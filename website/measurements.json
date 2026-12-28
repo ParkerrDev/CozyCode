@@ -729,7 +729,7 @@
       "cpu": "Intel Core i9-14900HX",
       "os": "Linux 7.3.6",
       "app": {
-        "pb": "P3 Code release",
+        "pb": "CozyCode release",
         "t3": "T3 Code Nightly 0.1.9-nightly.20261110.4491",
         "herdr": "Herdr 0.9.5"
       },

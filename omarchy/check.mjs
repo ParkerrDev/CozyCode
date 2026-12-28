@@ -52,3 +52,18 @@ assert.equal(resetResult(JSON.stringify({...offer,review:'bad'}),false).outcome,
 assert.equal(resetResult('{"outcome":"reset"}',false).outcome,'failed')
 assert.equal(resetResult('{"outcome":"reset"}',true).outcome,'reset')
 assert.equal(resetResult('',true).outcome,'uncertain')
+
+const profiles = [{name:html,icon:'codex',peak:89},{name:'Other',icon:'codex',peak:null},{name:'Shell',icon:'bs'}]
+const part = {name:html,left:11,label:html,credits:1}
+const pooled = {title:'Codex',accounts:[html,'Other'],segments:[part],left:11}
+const model = patch => panel(JSON.stringify({files:[], profiles, groups:[{...pooled,...patch}]}))
+assert.equal(model({}).groups.length,2)
+assert.equal(model({}).groups[0].segments[0].credit,true)
+assert.equal(model({}).groups[1].name,'Shell')
+assert.equal(model({}).groups[1].left,null)
+assert.ok(!plain(model({}).groups[0].segments[0].name).includes('<'))
+for (const bad of [{left:-2},{left:101},{left:'10'},{accounts:['Other','Other']},
+                   {segments:[part,part]}, {segments:[{...part,name:'Shell'}]}, {accounts:['Unknown']},
+                   {segments:[{...part,left:102}]}, {title:'bad\nname'}]) {
+  assert.equal(model(bad).profiles,null)
+}

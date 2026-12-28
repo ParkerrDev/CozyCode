@@ -15,7 +15,7 @@
 use crate::item::Item;
 use crate::scrub::Scrubbers;
 use crate::store::Keyring;
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use serde_json::{json, Value};
 
 /// What a hook says: JSON for Claude Code, a message for the person, and
@@ -103,8 +103,8 @@ fn deny(reason: &str) -> Verdict {
     }
 }
 
-const SETTINGS: &str = "What agents may do with keep is the person's to set: in BooCode, or with \
-                        `keep settings` at their own terminal.";
+const SETTINGS: &str =
+    "Only the person can change agent permissions in CozyCode under Settings > Passwords.";
 
 /// The commands of keep that no agent runs.
 const PERSONS: [&str; 9] = [
@@ -147,11 +147,14 @@ pub fn refused_command(command: &str) -> Option<&'static str> {
     let runs_keep = words.windows(2).any(|w| {
         matches!(w, [program, verb] if program.rsplit('/').next() == Some("keep")
             && PERSONS.contains(verb))
+    }) || words.windows(3).any(|w| {
+        matches!(w, [program, "passwords", verb] if
+            matches!(program.rsplit('/').next(), Some("cozycode" | "boocode" | "omarchycode" | "p3code" | "pbraincode" | "tasto"))
+            && PERSONS.contains(verb))
     });
     if runs_keep {
         return Some(
-            "Those keep commands are the person's (typing a value, changing what a secret allows) or the \
-             MCP server's. Use the keep_* tools, and keep_ask to have the person type a value.",
+            "CozyCode reserves this password command for the person or the password service. Use CozyCode's keep_* tools and keep_ask for private entry.",
         );
     }
     if c.contains("/keep/files/") || c.contains("/keep/requests/") {
@@ -205,7 +208,9 @@ fn post_tool_use(
     // it ever does not, stop rather than let the original through.
     let Ok(rewritten) = serde_json::from_slice::<Value>(&clean) else {
         return Verdict {
-            stderr: Some(format!("keep: {tool} printed a saved secret and it could not be redacted. Treat it as exposed.")),
+            stderr: Some(format!(
+                "CozyCode could not redact a saved secret printed by {tool}. Treat it as exposed."
+            )),
             block: true,
             ..Verdict::default()
         };
@@ -217,7 +222,7 @@ fn post_tool_use(
         return Verdict {
             stdout: Some(json!({
                 "decision": "block",
-                "reason": format!("The tool ran. keep took a saved secret out of its result:\n{plain}"),
+                "reason": format!("The tool ran. CozyCode removed a saved secret from the result.\n{plain}"),
             })),
             ..Verdict::default()
         };
@@ -225,7 +230,7 @@ fn post_tool_use(
     Verdict {
         stdout: Some(json!({
             "hookSpecificOutput": { "hookEventName": "PostToolUse", "updatedToolOutput": rewritten },
-            "systemMessage": format!("keep: redacted a saved secret from {tool} output ({hits} time(s)). Something printed it."),
+            "systemMessage": format!("CozyCode redacted a saved secret from {tool} output ({hits} matches)."),
         })),
         ..Verdict::default()
     }
@@ -239,7 +244,7 @@ fn user_prompt(payload: &Value, all: &[(Item, Secret)], scrub: &Scrubbers) -> Ve
     note(all, scrub, prompt, "a message");
     Verdict {
         stderr: Some(
-            "\n  keep stopped this message: it has one of your saved secrets in it.\n  \
+            "\n  CozyCode stopped this message because it contains a saved secret.\n  \
              Nothing was sent to the model. The agent can use the secret by name: ask for the task in plain words.\n"
                 .into(),
         ),
@@ -264,6 +269,9 @@ mod tests {
         for bad in [
             "secret-tool lookup service dev.keep.secret name gh",
             "secret-tool search --all service x",
+            "cozycode passwords answer abc123",
+            "cozycode passwords answer abc123",
+            "omarchycode passwords export /tmp/test",
             "~/.local/bin/keep answer abc123",
             "keep mcp <<< '{}'",
             "keep export /tmp/all.csv --csv",

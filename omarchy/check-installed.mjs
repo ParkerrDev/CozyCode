@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm'
 
 const base = 'parkerrdev.omarchycode'
 const folder = join(homedir(),'.config/omarchy/plugins',base)
-const app = join(homedir(),'.local/bin/tasto')
+const app = join(homedir(),'.local/bin/cozycode')
 for (const file of ['Usage.js','BarWidget.qml','manifest.json','i18n/en.json','LICENSE.omarchy']) {
   const installed = readFileSync(join(folder,file))
   const local = readFileSync(new URL('./'+base+'/'+file,import.meta.url))
@@ -20,7 +20,19 @@ assert.ok(enabled.some(p=>p.id===base && p.enabled),'Enable the installed usage 
 
 function snapshot(env) {
   const read = cmd => execFileSync(app,[cmd],{env,encoding:'utf8',timeout:8000})
-  const rows = panel(read('panel')).profiles
+  const raw = read('panel')
+  const {profiles: rows, groups} = panel(raw)
+  const summary = JSON.parse(raw).groups
+  assert.ok(Array.isArray(summary), 'The installed CLI needs provider summaries')
+  assert.equal(groups.flatMap(g => g.accounts).length, rows?.length)
+  for (const [i, group] of summary.entries()) {
+    const shown = groups[i]
+    assert.equal(shown.name, group.title)
+    assert.deepEqual(Array.from(shown.accounts, a => a.name), group.accounts)
+    assert.deepEqual(Array.from(shown.segments, s => [s.name, s.left]),
+      group.segments.map(s => [s.name, s.left]))
+    assert.equal(shown.left, group.left)
+  }
   const cli = JSON.parse(read('usage'))
   assert.ok(rows && rows.length === cli.length)
   for (const [i,p] of cli.entries()) {

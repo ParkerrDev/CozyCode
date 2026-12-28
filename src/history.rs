@@ -2,7 +2,7 @@ mod native;
 use crate::{Error, Result, Store, check};
 pub(crate) use native::conversations;
 pub use native::{Imported, Source};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -17,6 +17,7 @@ mod turns;
 mod unsupported;
 mod work;
 pub use archive::{Activity, Attachment};
+pub(crate) use follow::open as open_t3;
 pub use follow::{Follow, Followed};
 pub use preferences::T3Preferences;
 pub use schedules::Schedule;
@@ -43,7 +44,7 @@ pub struct ImportReport {
     pub sessions: usize,
     /// Outstanding T3 work added as paused, or closed because T3 finished it.
     pub outstanding: usize,
-    /// Scheduled tasks added or changed. P3 Code never runs them.
+    /// Scheduled tasks added or changed. CozyCode never runs them.
     pub schedules: usize,
     /// Settings keys and fields that still need T3, counted once each.
     pub unsupported: usize,
@@ -137,16 +138,14 @@ impl Store {
         } else {
             None
         };
-        if wanted.own.is_some() {
+        if wanted.own.is_some() && wanted.waiting {
             warm(&path);
         }
-        let mut source = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        source.pragma_update(None, "trusted_schema", false)?;
+        let mut source = follow::open(&path)?;
         let read = source.transaction()?;
         if let Some(own) = &wanted.own {
             only_own(&read, own)?;
         }
-        let chosen = wanted.own.as_ref().is_some_and(|o| !o.without.is_empty());
         let from = Origin {
             files: archive::Files::open(&path, wanted.files)?,
             config: config.as_ref(),
@@ -161,14 +160,13 @@ impl Store {
                 report.imported = copies::gather(&read, db, &from.files)?;
             }
             copies::hide(&read, db)?;
+            let chosen = wanted.own.as_ref().is_some_and(|o| !o.without.is_empty());
             projects(&read, db, chosen)?;
             if let Some(data) = &config {
-                report.configurations = data.store(db)?;
-                report.stale_settings = data.stale(db)?;
-                data.record_unsupported(db)?;
+                data.import(db, &mut report)?;
             }
             threads(&read, db, &from, &mut report)?;
-            report.sessions = pending::sessions(&read, db)?;
+            report.sessions = pending::sessions(&read, db, None)?;
             if wanted.waiting {
                 report.outstanding = pending::outstanding(&read, db)?;
             }
@@ -178,10 +176,8 @@ impl Store {
                 report.events = archive::activity(&read, db)?;
                 report.work = work::import(&read, db)?;
             }
-            if wanted.own.is_some()
-                && let Some(since) = follow::newest(&read)?
-            {
-                follow::reached(db, &since)?;
+            if from.own && from.turns && !from.open {
+                follow::reached(&read, db)?;
             }
             Ok(report)
         })?;
@@ -208,8 +204,6 @@ struct Own {
     without: Vec<String>,
     /// Threads that were deleted here.
     gone: Vec<String>,
-    /// Only what changed at this moment or later, as T3 Code writes it.
-    since: Option<String>,
     /// Threads both sides go on with, whatever their provider.
     shared: Vec<String>,
 }
@@ -254,25 +248,17 @@ fn only_own(src: &Connection, own: &Own) -> Result<()> {
         "CREATE TEMP TABLE orchestration_v2_projection_threads AS
          SELECT * FROM main.orchestration_v2_projection_threads WHERE 0",
     )?;
-    let since = if own.since.is_some() {
-        "updated_at>=?3"
-    } else {
-        "?3 IS NULL"
-    };
     src.execute(
-        &format!(
-            "INSERT INTO temp.orchestration_v2_projection_threads
-             SELECT * FROM main.orchestration_v2_projection_threads WHERE {since}
-             AND (default_provider NOT IN (SELECT value FROM json_each(?1))
-              OR thread_id IN (SELECT value FROM json_each(?4)))
+        "INSERT INTO temp.orchestration_v2_projection_threads
+             SELECT * FROM main.orchestration_v2_projection_threads
+             WHERE deleted_at IS NULL AND (default_provider NOT IN (SELECT value FROM json_each(?1))
+              OR thread_id IN (SELECT value FROM json_each(?3)))
              AND thread_id NOT IN (SELECT value FROM json_each(?2))
              AND CASE WHEN json_valid(payload_json)
-              THEN json_extract(payload_json,'$.lineage.relationshipToParent') END IS NOT 'subagent'"
-        ),
+              THEN json_extract(payload_json,'$.lineage.relationshipToParent') END IS NOT 'subagent'",
         params![
             serde_json::to_string(&own.without)?,
             serde_json::to_string(&own.gone)?,
-            own.since,
             serde_json::to_string(&own.shared)?
         ],
     )?;
@@ -333,13 +319,7 @@ fn project(db: &Connection, key: &str, name: &str, root: &str) -> Result<i64> {
     Ok(id)
 }
 
-fn threads(
-    src: &Connection,
-    db: &Connection,
-    from: &Origin<'_>,
-    report: &mut ImportReport,
-) -> Result<()> {
-    let config = from.config;
+fn thread_rows(src: &Connection, config: bool) -> Result<rusqlite::Statement<'_>> {
     let has_payload: bool = src.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('orchestration_v2_projection_threads')
          WHERE name='payload_json')",
@@ -351,16 +331,26 @@ fn threads(
     } else {
         "NULL"
     };
-    let selection = if has_payload && config.is_some() {
+    let selection = if has_payload && config {
         "json_extract(t.payload_json,'$.modelSelection')"
     } else {
         "NULL"
     };
-    let mut stmt = src.prepare(&format!(
+    Ok(src.prepare(&format!(
         "SELECT t.thread_id,t.project_id,t.title,t.default_provider,p.title,p.workspace_root,{path},{selection}
          FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
          WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY t.created_at,t.thread_id LIMIT 4097"
-    ))?;
+    ))?)
+}
+
+fn threads(
+    src: &Connection,
+    db: &Connection,
+    from: &Origin<'_>,
+    report: &mut ImportReport,
+) -> Result<()> {
+    let config = from.config;
+    let mut stmt = thread_rows(src, config.is_some())?;
     let mut rows = stmt.query([])?;
     let mut since = std::time::Instant::now();
     for count in 0..4097_usize {
@@ -371,6 +361,12 @@ fn threads(
             since = std::time::Instant::now();
         }
         let key: String = row.get(0)?;
+        if from.own
+            && !from.open
+            && copies::standing(db, &key)?.is_some_and(|at| at.running || (at.local && !at.shared))
+        {
+            continue;
+        }
         let title: String = row.get(2)?;
         let adapter: String = row.get(3)?;
         let profile = config.map_or_else(
@@ -455,7 +451,9 @@ fn import_thread(
             params![target, id],
         )?;
     }
-    if let Some(path) = &checkout {
+    if let Some(path) = &checkout
+        && (kept.is_none() || crate::scratch::loose(path))
+    {
         crate::scratch::bring(db, (id, target), path)?;
     }
     Ok((id, target != parent || checkout.is_some()))

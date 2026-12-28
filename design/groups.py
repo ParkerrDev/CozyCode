@@ -52,8 +52,10 @@ GROUPS = {
      "sidebar-popout sidebar-quit-default panels-quit-hold"),
 ],
 "composer": [
-    ("images", "Images and files", "Can't paste, drop or see images yet.", "t3",
-     "composer-paste-image composer-drop-files composer-thumbnails chat-attach-thumbs panels-sent-media composer-attach-folder composer-folder-files-limit"),
+    ("done-images", "Images, files and chips", "Paste, drop, chips and menus as in T3 Code.", "t3",
+     "composer-paste-image composer-drop-files composer-thumbnails chat-attach-thumbs composer-attach-folder composer-inline-chips composer-slash-btw composer-slash-clear composer-slash-side composer-slash-setting"),
+    ("images", "Media and uploads", "No video or audio player. No upload states.", "t3",
+     "panels-sent-media composer-folder-files-limit"),
     ("steer", "Send while it works", "Send now stops the agent. T3 adds to the running turn.", "t3",
      "composer-steer composer-followup-setting composer-stop-pending composer-resume-button"),
     ("done-send", "No wait, send now", "Goes at once. Waiting messages can jump in.", "t3",
@@ -61,15 +63,15 @@ GROUPS = {
     ("strip", "Branch and worktree under the box", "T3 picks both before sending.", "t3",
      "composer-context-strip composer-env-mode composer-branch-picker composer-run-on composer-banner-branch panels-branch-selector panels-workspace-selector"),
     ("typing", "Typing", "Up arrow doesn't bring back prompts. Ctrl+Shift+H does.", "t3",
-     "composer-prompt-history composer-inline-chips composer-rich-text composer-prompt-suggestion composer-length-limit composer-placeholder-states"),
+     "composer-prompt-history composer-rich-text composer-prompt-suggestion composer-length-limit composer-placeholder-states"),
     ("done-box", "Prompt box basics", "Placeholder, height and tooltips now match.", "t3",
      "composer-placeholder composer-placeholder-running composer-height composer-send-tooltips"),
     ("keys-paste", "Pasted keys", "T3 catches a pasted API key. Ours checks at send.", "t3",
      "composer-secret-paste"),
     ("sending", "Sending", "No background send, no compact first.", "t3",
      "composer-send-background composer-compact-send settings-composer-settings"),
-    ("slash", "Slash commands", "/clear and /side act differently. We add more.", "you",
-     "composer-slash-btw composer-slash-clear composer-slash-side composer-slash-extra composer-slash-setting composer-actions-bang"),
+    ("slash", "Extra slash commands", "The rest matches. We add /goal and /organize-threads.", "you",
+     "composer-slash-extra composer-actions-bang"),
     ("banners", "Notices above the box", "T3 stacks them, and warns near a limit.", "t3",
      "composer-banner-stack composer-banner-limit composer-banner-usage composer-banner-waiting chat-provider-banner chat-force-stop"),
     ("stash", "Stash", "Ours shows its button while you type.", "ours",
@@ -106,7 +108,7 @@ GROUPS = {
      "chat-questions chat-plan-card"),
     ("approvals", "Approval cards", "No title, no \"allow this session\".", "t3",
      "chat-approval-buttons chat-approval-title"),
-    ("work", "What the agent is doing", "No thinking. Text and tools aren't in order.", "t3",
+    ("work", "What the agent is doing", "In order, folded as in T3 Code. What it thinks isn't shown yet.", "t3",
      "chat-reasoning chat-interleave chat-subagent-rows chat-background-work chat-working-row chat-work-fold chat-command-label settings-calls-labels"),
     ("usermsg", "Your messages", "Shown as raw Markdown. Long ones never fold.", "t3",
      "chat-user-markdown chat-user-fold"),
@@ -143,7 +145,7 @@ GROUPS = {
      "panels-project-actions panels-project-actions-hooks"),
     ("scheduled", "Scheduled tasks", "Ours are Routines, in Settings.", "you",
      "panels-scheduled-tasks panels-mcp-schedule settings-other-pages panels-workflows"),
-    ("mcptools", "Tools for agents", "Ours control BooCode. T3's also delegate and handle PRs.", "t3",
+    ("mcptools", "Tools for agents", "Ours control CozyCode. T3's also delegate and handle PRs.", "t3",
      "panels-mcp-delegate panels-mcp-pr-tools panels-mcp-issue-tools panels-mcp-worktree panels-mcp-attachments panels-mcp-secret panels-mcp-widgets-theme panels-mcp-extra"),
     ("html", "Pages in chat", "Agents can't show a page or chart.", "you",
      "panels-html-render panels-mcp-html"),
@@ -208,13 +210,15 @@ chat-user-width chat-headings chat-quote-tooltip chat-compaction-tokens chat-her
 chat-code-header chat-link-click chat-provider-header chat-task-list panels-diff-whitespace-default
 settings-whitespace-default composer-undo-send composer-sending-spinner composer-queue-steer
 composer-queue-rows sidebar-key-queue sidebar-draft-rows sidebar-pin-indicator chat-title-menu
-chat-header-extra panels-details-card""".split())
+chat-header-extra panels-details-card chat-interleave chat-working-row chat-work-fold
+composer-paste-image composer-drop-files composer-thumbnails chat-attach-thumbs composer-attach-folder
+composer-inline-chips composer-slash-btw composer-slash-clear composer-slash-side composer-slash-setting""".split())
 
 # The audit found these twice.
 TWICE = set("""settings-follow-up settings-auto-settle sidebar-file-picker settings-quit-shortcut
 settings-project-settings chat-starters""".split())
 
-# Things only BooCode has. (area, id, title, line, suggestion, rows)
+# Things only CozyCode has. (area, id, title, line, suggestion, rows)
 OURS = [
     ("models", "auto", "Auto model", "Picks a model for each prompt.", "ours", [
         ("Auto switch in the model picker", "None.", "Weighs the prompt, your accounts and what is left.", "You asked for it."),
@@ -256,7 +260,7 @@ OURS = [
         ("Cues on buttons and panes", "Only the thread numbers.", "Every button and pane.", "You asked for it."),
     ]),
     ("composer", "refine", "Refine prompt", "Cuts filler, keeps your meaning.", "ours", [
-        ("The wand at the prompt's top right", "None.", "A popup to edit and improve it before you use it.", "You asked for it."),
+        ("Ctrl+Shift+R with no selection", "None.", "A popup to edit and improve it before you use it.", "You asked for it."),
         ("On selected text", "None.", "Only the selection changes, in place.", "You asked for it."),
     ]),
     ("machines", "scan", "Connect by QR code", "Scan each computer once.", "ours", [

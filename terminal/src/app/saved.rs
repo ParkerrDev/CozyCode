@@ -76,7 +76,7 @@ struct Entry {
 
 impl Entry {
     fn written(&self) -> bool {
-        !self.draft.is_empty() || !self.files.is_empty() || !self.outbox.is_empty()
+        !self.draft.trim().is_empty() || !self.files.is_empty() || !self.outbox.is_empty()
     }
 
     fn unsent(self) -> Unsent {
@@ -104,7 +104,11 @@ impl Entry {
             doubt: item.doubt,
         });
         Self {
-            draft: unsent.draft,
+            draft: if unsent.draft.trim().is_empty() {
+                String::new()
+            } else {
+                unsent.draft
+            },
             files: unsent.files,
             outbox: queue.collect(),
             at: kept.at,

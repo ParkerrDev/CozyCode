@@ -60,3 +60,23 @@ with tempfile.TemporaryDirectory() as tmp:
             else:
                 raise AssertionError('Ambiguous or missing identity selected')
 print('Profile expiry, device, bundle priority and duplicate identity checks passed')
+
+update_identity = installer['update_identity']
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    with patch.dict(update_identity.__globals__, HOME=home, identity=lambda: 'dev-id'):
+        assert update_identity() == '-'
+        (home/'Applications'/installer['APP']).mkdir(parents=True)
+        with patch('subprocess.run') as signature:
+            signature.return_value.stderr = b'Signature=adhoc\n'
+            assert update_identity() == '-'
+            signature.return_value.stderr = b'Authority=Apple Development\n'
+            assert update_identity() == 'dev-id'
+            signature.side_effect = OSError('codesign failed')
+            try:
+                update_identity()
+            except OSError:
+                pass
+            else:
+                raise AssertionError('Unverified installation must not fall back to ad hoc signing')
+print('Mac update signing mode and refusal on inspection failure passed')

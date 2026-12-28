@@ -90,7 +90,7 @@ def value_checks(work):
     # Build only the real table declarations. Keep foreign keys and app
     # triggers outside this row-local comparison.
     with closing(sqlite3.connect(":memory:")) as schema, closing(sqlite3.connect(":memory:")) as db:
-        schema.executescript((HERE.parents[1] / "src/schema.sql").read_text())
+        schema.executescript((HERE / "reference/sqlite/schema.sql").read_text())
         db.execute("PRAGMA foreign_keys=OFF")
         store = fixture(work, "values", None)
         log = store / "log.ktl"

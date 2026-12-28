@@ -7,7 +7,7 @@
 //! and never returned. The person is reached by notification first
 //! ([`person`]), so nothing takes their screen unasked.
 //!
-//! Nothing here prints. The command line in `main.rs` is the only code that
+//! Nothing here prints. The command line in `src/passwords_cli.rs` is the only code that
 //! writes to standard output or standard error.
 
 pub mod app;

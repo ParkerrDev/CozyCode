@@ -120,3 +120,28 @@ fn a_pull_request_on_both_computers_is_listed_once() {
     assert_eq!(urls, ["b", "c", "a"]);
     assert_eq!(all.total, 3);
 }
+
+#[test]
+fn matching_account_names_keep_each_computers_limits_and_resets() -> Result<()> {
+    use crate::pocket::Usage;
+    let one: Usage = serde_json::from_str(
+        r#"{
+        "fresh":7, "limits":[{"title":"Codex","credits":1,
+        "quotas":[{"label":"Weekly","left":15,"accounts":[{"name":"Work","left":15,"resets":"2d"}]}]}]
+    }"#,
+    )?;
+    let two: Usage = serde_json::from_str(
+        r#"{
+        "fresh":8, "limits":[{"title":"Codex","credits":2,
+        "quotas":[{"label":"Weekly","left":85,"accounts":[{"name":"Work","left":85,"resets":"4d"}]}]}]
+    }"#,
+    )?;
+    let all = merge::usage(vec![(0, one.clone()), (1, two.clone())]);
+    assert_eq!(all.by_computer.get(&0), Some(&one.limits));
+    assert_eq!(all.by_computer.get(&1), Some(&two.limits));
+    assert_eq!(all.fresh, 15);
+    let partial = merge::usage(vec![(1, two)]);
+    assert!(!partial.by_computer.contains_key(&0));
+    assert_eq!(partial.by_computer.get(&1), all.by_computer.get(&1));
+    Ok(())
+}

@@ -4,7 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 programs=(mcp-lazy omarchycode-browser omarchycode-chat)
 # The password manager and the signed-in browser are for Omarchy.
 case "${OMARCHYCODE_TARGET:-$(uname -s)}" in
-  *[Ll]inux*) programs+=(keep agent-browser) ;;
+  *[Ll]inux*) programs+=(agent-browser) ;;
 esac
 build_release() {
   cargo build --locked --release --manifest-path "$here/Cargo.toml" --target-dir "$here/target" \
@@ -49,10 +49,10 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stage.mkdir()
     programs = sys.argv[4:]
     signed_in = ("agent-browser/extension/dist", "agent-browser/shared.py", "agent-browser/workspace.py",
-                 "agent-browser/skill", "keep/skill", "keep/plugin")
+                 "agent-browser/skill", "keep/plugin")
     for relative in (*(f"bin/{program}" for program in programs), "run", "enable", "browser/extension",
-                     "browser/LICENSE", "chatgpt/bin", "chatgpt/skill", "boocode/skill", "shared", "workspace", "sync",
-                     *(signed_in if "keep" in programs else ()), "DECISIONS.md", "README.md"):
+                     "browser/LICENSE", "chatgpt/bin", "chatgpt/skill", "cozycode/skill", "shared", "workspace", "sync",
+                     *(signed_in if "agent-browser" in programs else ()), "DECISIONS.md", "README.md"):
         source = Path(sys.argv[3]) / Path(relative).name if relative.startswith("bin/") else src / relative
         target = stage / relative
         target.parent.mkdir(exist_ok=True, parents=True)

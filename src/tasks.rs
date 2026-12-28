@@ -309,10 +309,12 @@ fn written(db: &Connection, thread: i64) -> Result<String> {
         let _ = write!(out, "\nRemoved by the person: {}", removed.join("; "));
         db.execute("DELETE FROM task_removed WHERE thread=?", [thread])?;
     }
-    db.execute(
-        "UPDATE tasks SET fresh=0 WHERE fresh AND (thread=?1 OR (project=?2 AND kind='goal'))",
-        [thread, project],
-    )?;
+    if !db.is_readonly(rusqlite::MAIN_DB)? {
+        db.execute(
+            "UPDATE tasks SET fresh=0 WHERE fresh AND (thread=?1 OR (project=?2 AND kind='goal'))",
+            [thread, project],
+        )?;
+    }
     Ok(out)
 }
 
@@ -398,6 +400,29 @@ impl Store {
     /// # Errors
     /// Rejects a missing thread.
     pub fn read_tasks(&self, thread: i64) -> Result<String> {
-        self.write(|db| written(db, thread))
+        let mut reader = self.db()?;
+        let snapshot = reader.transaction()?;
+        let fresh: bool = snapshot.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_removed WHERE thread=?1)
+             OR EXISTS(SELECT 1 FROM tasks WHERE fresh AND (thread=?1 OR
+               (kind='goal' AND project=(SELECT project FROM threads WHERE id=?1))))",
+            [thread],
+            |r| r.get(0),
+        )?;
+        if !fresh {
+            return written(&snapshot, thread);
+        }
+        drop(snapshot);
+        self.agent_write(|db| written(db, thread))
+    }
+
+    pub(crate) fn update_agent_tasks(&self, thread: i64, edits: &[Edit]) -> Result<String> {
+        // An acknowledgement must describe the same commit as the edits.
+        self.agent_write(|db| {
+            for change in edits.iter().take(MOST) {
+                edit(db, change, By::Agent)?;
+            }
+            written(db, thread)
+        })
     }
 }

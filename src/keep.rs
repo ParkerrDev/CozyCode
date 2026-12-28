@@ -1,7 +1,4 @@
-//! The person's own password manager, [keep](https://github.com/ParkerrDev/keep),
-//! when it is installed. `BooCode` is the window onto it, and every message to and
-//! from a model passes its check for saved passwords. No answer from keep holds a
-//! value, so nothing here can leak one.
+//! CozyCode's password manager. Desktop operations use a hardened subprocess.
 mod files;
 mod gate;
 mod hooks;
@@ -142,6 +139,10 @@ impl Keep {
     /// The installed keep, when it is new enough to answer an app.
     #[must_use]
     pub fn find() -> Option<Self> {
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("OMARCHYCODE_KEEP").is_none() {
+            return Self::at(crate::install_dir().ok()?.join("omarchycode"));
+        }
         Self::at(companion::find("keep", "OMARCHYCODE_KEEP")?)
     }
 

@@ -75,7 +75,7 @@ impl Store {
              EXISTS(SELECT 1 FROM bs_permissions WHERE thread=c.id AND decision IS NULL),
              c.project!=p.project,h.last_message>0,coalesce(g.output_bytes,0),coalesce(g.tools,0),
              (SELECT CASE WHEN m.role='assistant' AND c.status='idle' THEN m.id END
-              FROM messages m WHERE m.thread=c.id ORDER BY m.id DESC LIMIT 1)
+              FROM current_messages m WHERE m.thread=c.id ORDER BY m.id DESC LIMIT 1)
              FROM threads c JOIN threads p ON p.id=c.parent JOIN handoffs h ON h.child=c.id
              LEFT JOIN live_turns l ON l.thread=c.id LEFT JOIN child_progress g ON g.turn=l.turn
              WHERE c.parent=? AND c.id<? ORDER BY c.id DESC LIMIT 100",
@@ -111,7 +111,7 @@ impl Store {
             .db()?
             .query_row(
                 "SELECT t.provider,m.id,coalesce(v.version,0),m.body FROM threads t
-             JOIN messages m ON m.id=(SELECT max(id) FROM messages WHERE thread=t.id)
+             JOIN current_messages m ON m.id=(SELECT max(id) FROM current_messages WHERE thread=t.id)
              LEFT JOIN message_versions v ON v.message=m.id
              WHERE t.parent=? AND t.id=? AND t.status='idle' AND m.role='assistant'",
                 params![parent, child],

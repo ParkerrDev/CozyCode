@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Run guarded Rune patches and the inspector in a private CozyCode workspace."""
+import json
+import os
+from pathlib import Path
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = ROOT / 'target'
+CLI = TARGET / 'debug/rune'
+MANIFEST = ROOT / 'desktop/Cargo.toml'
+
+
+def cli():
+    if CLI.exists() and CLI.stat().st_mtime >= MANIFEST.stat().st_mtime:
+        return
+    rustc = subprocess.check_output(['rustc', '-vV'], text=True)
+    host = next(line[6:] for line in rustc.splitlines() if line.startswith('host: '))
+    meta = subprocess.check_output(['cargo', 'metadata', '--locked', '--format-version', '1',
+                                    '--filter-platform', host])
+    rune = next(Path(p['manifest_path']) for p in json.loads(meta)['packages'] if p['name'] == 'rune')
+    subprocess.run(['cargo', 'build', '--locked', '--manifest-path', rune.parent.parent / 'rune-cli/Cargo.toml',
+                    '--target-dir', TARGET, '--bin', 'rune'], check=True)
+
+
+def members(session):
+    # dx creates its own process group. Only signal members of our private session.
+    for word in subprocess.check_output(['ps', '-ax', '-o', 'pid=']).split():
+        pid = int(word)
+        try:
+            if os.getsid(pid) == session:
+                yield pid
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def stop(process):
+    for sig, retries in [(signal.SIGINT, 20), (signal.SIGTERM, 10), (signal.SIGKILL, 5)]:
+        for pid in list(members(process.pid)):
+            try:
+                if os.getsid(pid) == process.pid:
+                    os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        for _ in range(retries):
+            process.poll()
+            if not any(members(process.pid)):
+                return
+            time.sleep(0.1)
+
+
+def interrupt(*_):
+    raise KeyboardInterrupt
+
+
+def preview(folder):
+    home = folder / 'home'
+    workspace = folder / 'studio'
+    socket = folder / 'ui.sock'
+    home.mkdir()
+    workspace.mkdir()
+    (workspace / 'providers.json').write_text('[{"name":"Echo","command":"cat","args":[]}]')
+    env = dict(os.environ)
+    env.setdefault('CARGO_HOME', str(Path.home() / '.cargo'))
+    env.setdefault('RUSTUP_HOME', str(Path.home() / '.rustup'))
+    env.update(HOME=str(home), TASTO_HOME=str(workspace), OMARCHYCODE_KEEP='off',
+               OMARCHYCODE_DRAFT='Preview a change', TMPDIR=str(folder))
+    for kind in ('CACHE', 'CONFIG', 'DATA', 'STATE'):
+        env['XDG_' + kind + '_HOME'] = str(folder / kind.lower())
+    for name in ('OMARCHYCODE_THREAD', 'TASTO_AGENTS', 'PBRAINCODE_INBOX'):
+        env.pop(name, None)
+    print('Layout', workspace / 'live-ui.json', flush=True)
+    command = ['bin/dev', 'inspect', '--socket', str(socket), 'windows']
+    print('Inspector', shlex.join(command), flush=True)
+    args = [CLI, 'dev', '--manifest-path', MANIFEST, '--target-dir', TARGET, *sys.argv[1:],
+            '--', '--inspect-socket', socket]
+    process = subprocess.Popen(args, env=env, start_new_session=True)
+    try:
+        return process.wait()
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        stop(process)
+
+
+if __name__ == '__main__':
+    os.chdir(ROOT)
+    cli()
+    if sys.argv[1:2] == ['inspect']:
+        os.execv(CLI, [str(CLI), *sys.argv[1:]])
+    os.umask(0o077)
+    for requested in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(requested, interrupt)
+    with tempfile.TemporaryDirectory(prefix='cozy.', dir=os.getenv('COZYCODE_SCRATCH')) as scratch:
+        sys.exit(preview(Path(scratch)))

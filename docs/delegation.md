@@ -1,8 +1,8 @@
 # Delegate work to another provider
 
 To carry on with another model, pick it in the model picker. Delegating is for
-an agent that hands a part of its work to a second one: with BooCode's tools,
-or with `boocode delegate` in a shell. Ctrl+D does it in the terminal. The
+an agent that hands a part of its work to a second one: with CozyCode's tools,
+or with `cozycode delegate` in a shell. Ctrl+D does it in the terminal. The
 desktop has no button for it.
 
 The worktree starts at the selected folder's committed HEAD. Uncommitted

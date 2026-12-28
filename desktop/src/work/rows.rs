@@ -1,17 +1,18 @@
 //! Rows of the conversation's work log: one quiet line per tool call, runs of
 //! the same kind folded into one, and what was asked and answered below it.
-use super::words::{Sort, many};
+use super::words::{Sort, summary};
 use crate::{
     Action, Studio,
     controls::{CAPTION, CODE, Icon, LABEL, button, turning},
+    find::Marks,
+    pictures::Source,
     threads::Tone,
 };
 use omarchycode::{Tool, ToolState};
 use rune::{El, ScrollSpec, col, el, row, text};
 
-/// Calls of one kind in a row before they share a line.
-const RUN: usize = 3;
-const LINES: usize = 200;
+/// Rows one opened group shows.
+const MOST: usize = 512;
 
 fn duration(ms: u32) -> String {
     match ms {
@@ -59,28 +60,39 @@ impl Studio {
         words: El,
     ) -> El {
         let c = self.data.colors;
+        let glyph = row()
+            .w(24.)
+            .h(24.)
+            .center()
+            .child(icon.draw(16., c.muted.alpha(0.7)));
         let base = if fold {
             let open = self.work.folds.contains(&key);
             button(key.clone(), label.to_owned(), c, Action::WorkRow(key))
                 .expanded(open)
                 .hover(c.text.alpha(0.))
-                .child(icon.draw(15., c.muted))
+                .child(glyph)
                 .child(words)
-                .child(turning(open, 12., c.muted))
+                .hover_group()
+                .child(turning(open, 12., c.muted).group_opacity(if open { 1. } else { 0. }, 1.))
         } else {
             row()
                 .key(key)
                 .label(label.to_owned())
                 .center_y()
-                .child(icon.draw(15., c.muted))
+                .child(glyph)
                 .child(words)
         };
-        base.help(label.to_owned()).min_w(0.).h(24.).px(0.).gap(8.)
+        base.help(label.to_owned())
+            .min_w(0.)
+            .shrink()
+            .h(24.)
+            .px(0.)
+            .gap(6.)
     }
 
-    pub(super) fn call_row(&self, key: &str, tool: &Tool) -> El {
+    /// What a call was about and how it went, and the same for a reader.
+    fn call_words(&self, sort: Sort, tool: &Tool) -> (El, String) {
         let c = self.data.colors;
-        let sort = Sort::of(&tool.name);
         let (verb, object) = sort.words(tool);
         let elapsed = tool.elapsed_ms.map(duration);
         let trouble = trouble(tool);
@@ -96,8 +108,7 @@ impl Studio {
             .shrink()
             .child(text(verb).font(LABEL).color(c.muted));
         if !object.is_empty() {
-            let line = text(object).font(LABEL).color(c.text);
-            words = words.child(line.min_w(0.).shrink().truncate());
+            words = words.child(line(object, c.text));
         }
         if let Some((added, removed)) = tool.body.lines {
             words = words.child(self.line_counts(added, removed));
@@ -111,19 +122,48 @@ impl Studio {
         if let Some(elapsed) = elapsed {
             words = words.child(text(elapsed).font(CAPTION).color(c.muted));
         }
+        (words, accessible)
+    }
+
+    fn call_row(&self, thread: i64, key: &str, tool: &Tool, gallery: &[Source]) -> El {
+        let sort = Sort::of(&tool.name);
+        let (words, accessible) = self.call_words(sort, tool);
         let body = &tool.body;
-        let more = !body.output.is_empty() || body.input.len() > 80 || body.input.contains('\n');
-        let icon = (sort.icon(), accessible.as_str());
-        let head = row().child(self.log_row(key.to_owned(), icon, more, words));
+        let images = self.tool_images(thread, tool);
+        let file = matches!(sort, Sort::Read | Sort::Edit | Sort::Create | Sort::Delete)
+            && !body.input.is_empty()
+            && images.is_empty();
+        let more = file
+            || !images.is_empty()
+            || !body.output.is_empty()
+            || body.input.len() > 80
+            || body.input.contains('\n');
+        let icon = if images.is_empty() {
+            sort.icon()
+        } else {
+            Icon::Eye
+        };
+        let head = row().w_full().min_w(0.).child(self.log_row(
+            key.to_owned(),
+            (icon, &accessible),
+            more,
+            words,
+        ));
         if !more || !self.work.folds.contains(key) {
             return head;
         }
-        col()
-            .w_full()
-            .min_w(0.)
-            .gap(4.)
-            .child(head)
-            .child(self.call_body(key, sort, tool))
+        let mut block = col().w_full().min_w(0.).gap(4.).child(head);
+        if !images.is_empty() {
+            let gallery = if gallery.is_empty() { &images } else { gallery };
+            block = block.child(self.image_strip(key, &images, gallery, false));
+            if body.output.is_empty() {
+                return block;
+            }
+        }
+        if file || body.lines.is_some() {
+            return block.child(self.file_details(thread, key, sort, tool));
+        }
+        block.child(self.call_body(key, sort, tool))
     }
 
     pub(super) fn line_counts(&self, added: u32, removed: u32) -> El {
@@ -151,25 +191,9 @@ impl Studio {
             };
             block = block.child(text(input).font(CODE).color(c.text).wrap_anywhere());
         }
-        if body.lines.is_none() {
+        if !body.output.is_empty() {
             let output = text(body.output.clone()).font(CODE).color(c.muted);
-            return if body.output.is_empty() {
-                block
-            } else {
-                block.child(output.wrap_anywhere())
-            };
-        }
-        for line in body.output.lines().take(LINES) {
-            let tone = match line.as_bytes().first() {
-                Some(b'+') => Tone::Success.ink(c),
-                Some(b'-') => c.error,
-                _ => c.muted,
-            };
-            block = block.child(text(line.to_owned()).font(CODE).color(tone).wrap_anywhere());
-        }
-        if body.output.lines().nth(LINES).is_some() {
-            let note = format!("Only the first {LINES} lines are shown");
-            block = block.child(text(note).font(CAPTION).color(c.muted));
+            block = block.child(output.selectable(true).wrap_anywhere());
         }
         block
     }
@@ -181,7 +205,7 @@ impl Studio {
             .key(format!("{key}-body"))
             .w_full()
             .min_w(0.)
-            .max_h(320.)
+            .max_h(384.)
             .scroll(ScrollSpec::default())
             .gap(2.)
             .px(12.)
@@ -191,61 +215,108 @@ impl Studio {
             .border(1., c.line)
     }
 
-    pub(super) fn tool_rows<'a>(
-        &self,
-        key: &str,
-        total: usize,
-        tools: impl Iterator<Item = &'a Tool>,
-    ) -> El {
-        let c = self.data.colors;
-        let tools: Vec<&Tool> = tools.take(512).collect();
-        let mut list = col().key(key.to_owned()).w_full().min_w(0.).gap(2.);
-        if total > 64 {
-            list = list.child(text("Latest 64 calls").font(CAPTION).color(c.muted));
-        }
-        let alike = |a: &&Tool, b: &&Tool| {
-            let sort = Sort::of(&a.name);
-            sort.groups()
-                && sort == Sort::of(&b.name)
-                && a.state == ToolState::Completed
-                && b.state == ToolState::Completed
-        };
+    /// A turn's messages and calls in the order they came. What one message
+    /// led to stands below it, folded into a line.
+    pub(super) fn sequence(&self, thread: i64, key: &str, lines: &[Tool], calls: bool) -> El {
+        let mut list = col().key(key.to_owned()).w_full().min_w(0.).gap(10.);
         let mut first = 0_usize;
-        for run in tools.chunk_by(alike) {
-            let row_key = |(i, tool): (usize, &&Tool)| {
-                let index = tool
-                    .number
-                    .checked_sub(1)
-                    .and_then(|n| usize::try_from(n).ok());
-                format!("{key}-{}", index.unwrap_or(first.saturating_add(i)))
-            };
-            let rows = run
-                .iter()
-                .enumerate()
-                .map(|(i, tool)| self.call_row(&row_key((i, tool)), tool));
-            if run.len() < RUN {
-                list = list.children(rows);
-            } else if let Some(lead) = run.first() {
-                let group = format!("{}-group", row_key((0, lead)));
-                let open = self.work.folds.contains(&group);
-                list = list.child(self.run_row(group, run));
-                if open {
-                    list = list.child(col().w_full().min_w(0.).pl(20.).gap(2.).children(rows));
+        let said = |tool: &Tool| tool.name == omarchycode::NOTE;
+        for run in lines.chunk_by(|a, b| !said(a) && !said(b)).take(4096) {
+            match run {
+                [note] if said(note) => {
+                    let words = if note.body.output.is_empty() {
+                        &note.detail
+                    } else {
+                        &note.body.output
+                    };
+                    let body = self.prose(Some(thread), words, false, Marks::default());
+                    list = list.child(body.key(format!("{key}-said-{first}")));
                 }
+                _ if calls => list = list.child(self.calls(thread, (key, first), run, false)),
+                _ => (),
             }
             first = first.saturating_add(run.len());
         }
         list
     }
 
-    fn run_row(&self, key: String, run: &[&Tool]) -> El {
+    /// The calls between two messages. `now` says the agent is at them: then
+    /// the line names the one that runs, and otherwise what they were.
+    pub(super) fn calls(
+        &self,
+        thread: i64,
+        (key, first): (&str, usize),
+        run: &[Tool],
+        now: bool,
+    ) -> El {
+        let row_key = |(at, tool): (usize, &Tool)| {
+            let index = tool.number.checked_sub(1);
+            let index = index.and_then(|n| usize::try_from(n).ok());
+            format!("{key}-{}", index.unwrap_or(first.saturating_add(at)))
+        };
+        let (Some(lead), Some(last)) = (run.first(), run.last()) else {
+            return el();
+        };
+        if run.len() == 1 {
+            return self.call_row(thread, &row_key((0, lead)), lead, &[]);
+        }
+        let group = format!("{}-group", row_key((0, lead)));
+        let open = self.work.folds.contains(&group);
+        let runs = run.iter().rev().find(|t| t.state == ToolState::Running);
+        let head = match runs.filter(|_| now) {
+            Some(tool) => self.now_row(group, tool),
+            None => self.run_row(group, run, last.state.problem()),
+        };
+        let gap = self.live.size("activity_gap");
+        let mut block = col().w_full().min_w(0.).gap(gap).child(head);
+        if open {
+            let skip = run.len().saturating_sub(MOST);
+            let mut rows = col()
+                .w_full()
+                .min_w(0.)
+                .pl(self.live.size("activity_indent"))
+                .gap(gap);
+            if skip > 0 {
+                let note = format!("Latest {MOST} calls");
+                let color = self.data.colors.muted;
+                rows = rows.child(text(note).font(CAPTION).color(color));
+            }
+            let gallery = self.group_images(thread, run);
+            if gallery.len() > 1 {
+                rows = rows.child(self.image_strip(
+                    &format!("{key}-{first}-strip"),
+                    &gallery,
+                    &gallery,
+                    true,
+                ));
+            }
+            let shown = run.iter().enumerate().skip(skip);
+            let shown =
+                shown.map(|(at, tool)| self.call_row(thread, &row_key((at, tool)), tool, &gallery));
+            block = block.child(rows.children(shown));
+        }
+        block
+    }
+
+    /// The line of a group while one of its calls runs.
+    fn now_row(&self, key: String, tool: &Tool) -> El {
+        let sort = Sort::of(&tool.name);
+        let (words, label) = self.call_words(sort, tool);
+        row()
+            .w_full()
+            .min_w(0.)
+            .child(self.log_row(key, (sort.icon(), &label), true, words))
+    }
+
+    fn run_row(&self, key: String, run: &[Tool], failed: bool) -> El {
         let c = self.data.colors;
-        let sort = run.first().map_or(Sort::Other, |t| Sort::of(&t.name));
-        let label = many(sort, run.len());
+        let (icon, label) = summary(run);
         let words = row()
             .center_y()
             .gap(6.)
-            .child(text(label.clone()).font(LABEL).color(c.muted));
+            .min_w(0.)
+            .shrink()
+            .child(line(label.clone(), c.muted));
         let sum = run.iter().filter_map(|t| t.body.lines).fold(
             None,
             |sum: Option<(u32, u32)>, (added, removed)| {
@@ -253,7 +324,18 @@ impl Studio {
                 Some((a.saturating_add(added), r.saturating_add(removed)))
             },
         );
-        let words = words.children(sum.map(|(a, r)| self.line_counts(a, r)));
-        row().child(self.log_row(key, (sort.icon(), &label), true, words))
+        let mut words = words.children(sum.map(|(a, r)| self.line_counts(a, r)));
+        if failed {
+            words = words.child(text("failed").font(CAPTION).color(c.error));
+        }
+        row()
+            .w_full()
+            .min_w(0.)
+            .child(self.log_row(key, (icon, &label), true, words))
     }
+}
+
+fn line(words: String, color: rune::Color) -> El {
+    let words = text(words).font(LABEL).color(color);
+    words.min_w(0.).shrink().truncate()
 }

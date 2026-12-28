@@ -78,7 +78,7 @@ impl Icon {
 }
 
 /// Kitty, Ghostty and `WezTerm` bring these pictures along, and Omarchy sets a
-/// font that has them. `BOOCODE_ICONS` decides where that is wrong.
+/// font that has them. `COZYCODE_ICONS` decides where that is wrong.
 fn known(wish: Option<&str>, term: &str, program: &str, omarchy: bool) -> bool {
     match wish {
         Some(wish) => !matches!(wish, "0" | "off" | "no"),
@@ -102,7 +102,7 @@ fn drawn_here() -> bool {
         let omarchy = omarchycode::theme_path().is_some_and(|p| p.is_file());
         // The console of the machine itself has only its own letters.
         let omarchy = omarchy && term != "linux";
-        known(read("BOOCODE_ICONS").as_deref(), &term, &program, omarchy)
+        known(read("COZYCODE_ICONS").as_deref(), &term, &program, omarchy)
     })
 }
 

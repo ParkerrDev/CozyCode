@@ -11,7 +11,7 @@ pub const CODE: TextStyle = TextStyle::new(13., 400.).mono().lh(20.);
 
 #[path = "../../assets/brand.rs"]
 mod logo;
-pub use logo::brand;
+pub use logo::{brand, cup};
 
 #[expect(dead_code, reason = "The phone draws a few of its own.")]
 #[path = "../../assets/icons.rs"]

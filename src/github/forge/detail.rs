@@ -436,7 +436,7 @@ impl Store {
         let variables = json!({"owner": owner, "name": name, "number": number});
         let data = block(graph(query, variables, "/repository/item"))?;
         Report::read(&data)
-            .ok_or_else(|| Trouble::Other("GitHub sent an answer BooCode cannot read.".into()))
+            .ok_or_else(|| Trouble::Other("GitHub sent an answer CozyCode cannot read.".into()))
     }
 }
 

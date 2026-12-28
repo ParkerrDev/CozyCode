@@ -1,6 +1,6 @@
 //! Plain `sudo`, for an agent that types it.
 //!
-//! BooCode puts a `sudo` of its own first on its agents' `PATH`. It comes
+//! CozyCode puts a `sudo` of its own first on its agents' `PATH`. It comes
 //! here: the policy is asked, then whoever has to say yes, and only then does
 //! the system's own sudo get the password, on a pipe. The command keeps the
 //! caller's own standard input, and its output goes back through the scrubber.
@@ -33,7 +33,7 @@ const REASON: &str = "plain sudo in the agent's own shell";
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "BooCode supplies the password itself, so `sudo -S` has nothing to read. Run the same \
+        "CozyCode supplies the password itself, so `sudo -S` has nothing to read. Run the same \
          command as plain `sudo`, and never handle the password yourself."
     )]
     OnStdin,
@@ -41,7 +41,7 @@ pub enum Error {
     Missing,
     #[error("a password is required")]
     NotSaved,
-    #[error("BooCode refused this command.\n\n{0}")]
+    #[error("CozyCode refused this command.\n\n{0}")]
     Refused(Refused),
     #[error("{0}")]
     Declined(String),
@@ -210,7 +210,7 @@ pub fn run(
         Plan::Run { words, .. } => words,
     };
     // Before the password is read: this process cannot be looked into. What
-    // could not be done about that is what `boocode sudo doctor` reports.
+    // could not be done about that is what `cozycode sudo doctor` reports.
     let _ = harden::harden_process();
     let cfg = Config::load().map_err(|_| Error::NotSaved)?;
     let secret = store::load_configured(&cfg)?;

@@ -1,0 +1,122 @@
+# shellcheck shell=bash
+# Shared by the source and packaged Linux installers. Lock the installation,
+# not the workspace. A command using a private database still replaces the
+# same binaries. Running windows and workers never need this lock for work.
+root="$HOME/.local"
+bin="$root/bin"
+data="$root/share/omarchycode"
+mkdir -p "$bin"
+exec 9<"$bin"
+flock -n 9 || { echo 'CozyCode is already being installed. Wait for that installation to finish.' >&2; exit 75; }
+names=(omarchycode omarchycode-remote omarchycode-terminal omarchycode-desktop)
+scratch=$(mktemp -d "$bin/.cozycode.XXXXXXXX")
+destinations=()
+aliases=()
+publishing=
+bundle_stage=
+notification_stage=
+
+finish_install() {
+  local code=$? i path
+  trap - EXIT
+  trap '' INT TERM HUP
+  if [[ -n $publishing ]]; then
+    if declare -F restore_bundle >/dev/null; then restore_bundle; fi
+    for path in "${aliases[@]}"; do
+      if [[ -L "$path" ]]; then rm -f "$path"; fi
+    done
+    for i in "${!destinations[@]}"; do
+      path=${destinations[i]}
+      if [[ ! -f "$scratch/old.$i" ]]; then
+        rm -f "$path"
+      elif [[ ! "$scratch/old.$i" -ef "$path" ]]; then
+        mv -fT "$scratch/old.$i" "$path"
+      fi
+    done
+  fi
+  rm -rf "$scratch"
+  if [[ -n "$bundle_stage" ]]; then rm -rf "$bundle_stage"; fi
+  if [[ -n "$notification_stage" ]]; then rm -f "$notification_stage"; fi
+  exit "$code"
+}
+trap finish_install EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+stage_file() {
+  local source=$1 path=$2 mode=$3 i=${#destinations[@]}
+  mkdir -p "$(dirname "$path")"
+  if [[ -e "$path" || -L "$path" ]]; then
+    [[ -f "$path" && -O "$path" && ! -L "$path" ]] || {
+      echo "Cannot safely replace $path" >&2
+      exit 1
+    }
+    ln "$path" "$scratch/old.$i"
+  fi
+  if [[ $source == "$scratch/omarchycode"* ]]; then
+    ln "$source" "$scratch/new.$i"
+  else
+    install -m"$mode" "$source" "$scratch/new.$i"
+  fi
+  destinations+=("$path")
+}
+
+stage_metal() {
+  local from=$1 path dir="$bin/cozycode-metal" mode
+  [[ ! -L $dir ]] || return 1
+  if [[ ! -f $from/revision ]]; then
+    if [[ -f $dir/revision ]]; then
+      printf 'rust\n' > "$scratch/engine"
+      stage_file "$scratch/engine" "$dir/revision" 644
+    fi
+    return 0
+  fi
+  [[ ! -L $dir/terminal-x86_64 ]] || return 1
+  while IFS= read -r -d '' path; do
+    [[ $path != "$from/revision" ]] || continue
+    mode=644
+    if [[ -x $path ]]; then mode=755; fi
+    stage_file "$path" "$dir/${path#"$from"/}" "$mode"
+  done < <(find "$from" -type f -print0)
+  stage_file "$from/revision" "$dir/revision" 644
+}
+
+stage_programs() {
+  local from=$1 name
+  mkdir -m700 "$scratch/state"
+  for name in "${names[@]}"; do
+    install -m755 "$from/$name" "$scratch/$name"
+  done
+  # An account probe can outlive the UI check. Only the installer should
+  # hold the lock after the checked program exits.
+  (
+    export TASTO_HOME="$scratch/state" OMARCHYCODE_KEEP=off
+    "$scratch/omarchycode-desktop" --check-ui
+    "$scratch/omarchycode" --version
+    "$scratch/omarchycode-terminal" --help >/dev/null
+    "$scratch/omarchycode-remote" --help >/dev/null
+  ) 9<&-
+  # Only the compatibility check sees the real workspace. Never run a
+  # candidate's normal startup or migrations here.
+  "$scratch/omarchycode-desktop" --check-workspace 9<&-
+  for name in "${names[@]}"; do
+    stage_file "$scratch/$name" "$bin/$name" 755
+  done
+}
+
+publish_files() {
+  local i
+  publishing=1
+  for i in "${!destinations[@]}"; do
+    mv -fT "$scratch/new.$i" "${destinations[i]}"
+  done
+}
+
+add_alias() {
+  local target=$1 path=$2
+  if [[ ! -L $path ]]; then
+    ln -s "$target" "$path"
+    aliases+=("$path")
+  fi
+}

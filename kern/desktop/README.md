@@ -154,7 +154,7 @@ alongside the GTK host. Keep both together and launch by path. Building
 the key name table uses libxkbcommon. Layout tests also use xkbcli.
 
 The probe takes one absolute trusted Wayland socket path. By default it
-negotiates an offline P3 Code toplevel without mapping it. With a second
+negotiates an offline CozyCode toplevel without mapping it. With a second
 argument of `--frame`, supply two little-endian u32 dimensions and a single
 opaque BGRA frame on stdin. They must match the configured size. The probe
 exits after a frame callback. On success it writes four little-endian u32
@@ -1834,7 +1834,7 @@ pointer against the replacement layout. The desktop uses its bundled
 Inter face where the local Pango font map supports loading font files.
 
 A primary click copies ordinary destinations to the clipboard. Canonical
-`p3code://thread/WORKSPACE/ID` links require a writable workspace. A worker
+`cozycode://thread/WORKSPACE/ID` links require a writable workspace. A worker
 checks the workspace ID before focusing an existing pane or switching
 through the same parked-editor transaction as Search. Foreign workspaces
 are refused. No external browser launches. Tab and Shift+Tab visit visible
@@ -2804,7 +2804,7 @@ In a writable workspace, press **Ctrl+M** for the active pane or click
 the model icon immediately to the left of a pane's provider name. The
 adjacent chevron still opens harness settings. The list shows the saved
 provider and offers enabled Claude, Codex and OpenCode profiles.
-Built-in presets show **Harness default** or **P3 Code lean**. OpenCode
+Built-in presets show **Harness default** or **CozyCode lean**. OpenCode
 uses its default launch. A changed or custom preset marked **Save only**
 can be selected without enabling execution. Sending still requires
 a configured executable. Ctrl+L manages Codex visibility.

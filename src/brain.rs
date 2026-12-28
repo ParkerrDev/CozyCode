@@ -19,7 +19,7 @@ pub use learning::{CountLesson, Teach};
 pub(crate) use reduction::may_observe;
 use rusqlite::params;
 use serde_json::{Value, json};
-pub use suggest::{CountReview, Suggestion};
+pub use suggest::{CountReview, Reviewed, Suggestion};
 use tokio::process::Command;
 
 #[derive(Clone, Debug)]
@@ -104,7 +104,7 @@ fn policy(action: &Brain) -> Result<()> {
     Ok(())
 }
 
-fn learning_policy() -> Result<()> {
+pub(crate) fn learning_policy() -> Result<()> {
     for key in POLICY {
         if let Ok(value) = std::env::var(key)
             && matches!(
@@ -119,9 +119,7 @@ fn learning_policy() -> Result<()> {
 }
 
 fn command(root: &str) -> Result<Command> {
-    let engine = std::env::current_exe()?
-        .canonicalize()?
-        .with_file_name("pbraincode-engine");
+    let engine = crate::install_dir()?.join("pbraincode-engine");
     let mut cmd = if engine.try_exists()? {
         Command::new(engine)
     } else {
@@ -179,7 +177,7 @@ impl Store {
             .next()
             .ok_or_else(|| invalid("No project folder"))?;
         let (id, last_message) = db.query_row(
-            "SELECT lower(hex(randomblob(16))),coalesce(max(id),0) FROM messages WHERE thread=?",
+            "SELECT lower(hex(randomblob(16))),coalesce(max(id),0) FROM current_messages WHERE thread=?",
             [thread],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -202,9 +200,9 @@ impl Store {
             self.check_learning(db, scope)?;
             let (message, ask, reply): (i64, String, String) = db
                 .query_row(
-                    "SELECT a.id,q.body,a.body FROM messages a
-                 JOIN count_evidence e ON e.message=a.id JOIN messages q ON q.id=e.prompt
-                 WHERE a.thread=?1 AND a.id=(SELECT max(id) FROM messages WHERE thread=?1)
+                    "SELECT a.id,q.body,a.body FROM current_messages a
+                 JOIN count_evidence e ON e.message=a.id JOIN current_messages q ON q.id=e.prompt
+                 WHERE a.thread=?1 AND a.id=(SELECT max(id) FROM current_messages WHERE thread=?1)
                  AND q.thread=a.thread AND e.root=?2 AND e.provider=?3
                  AND NOT EXISTS(SELECT 1 FROM message_versions WHERE message IN (q.id,a.id))",
                     params![scope.thread, scope.root, scope.provider],

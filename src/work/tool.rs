@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum ToolState {
     Running,
     Completed,
@@ -37,7 +37,7 @@ impl ToolState {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Tool {
     pub number: u32,
     pub name: String,
@@ -45,6 +45,7 @@ pub struct Tool {
     pub detail: String,
     pub elapsed_ms: Option<u32>,
     pub body: super::Body,
+    #[serde(skip)]
     key: Option<blake3::Hash>,
 }
 

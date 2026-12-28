@@ -25,6 +25,8 @@ const HEARD: usize = 8;
 const RECENT: i64 = 3_600;
 /// The longest time an agent can ask the others to be quiet.
 const QUIET: i64 = 120;
+const MEASURING: &str = "Measuring for up to ";
+const RELEASE: &str = "Done measuring. Go ahead.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Room {
@@ -118,11 +120,11 @@ fn files(db: &Connection, thread: i64, turn: &str) -> Result<Vec<String>> {
 fn peers(db: &Connection, but: Option<i64>, commands: &[Command]) -> Result<Vec<Peer>> {
     let mut all = db.prepare(
         "SELECT t.id,t.project,p.name,t.title,t.provider,l.turn,
-          unixepoch()-coalesce((SELECT max(at) FROM message_times JOIN messages m ON m.id=message
+          unixepoch()-coalesce((SELECT max(at) FROM message_times JOIN current_messages m ON m.id=message
            WHERE m.thread=t.id AND m.role='user'),unixepoch()),
           coalesce((SELECT title FROM tasks WHERE thread=t.id AND away=0 AND state='doing'
             ORDER BY place LIMIT 1),
-           (SELECT substr(body,1,300) FROM messages WHERE thread=t.id AND role='user'
+           (SELECT substr(body,1,300) FROM current_messages WHERE thread=t.id AND role='user'
             ORDER BY id DESC LIMIT 1),''),
           q.until,q.reason
          FROM live_turns l JOIN threads t ON t.id=l.thread JOIN projects p ON p.id=t.project
@@ -231,6 +233,34 @@ fn mark(db: &Connection, thread: i64, upto: i64) -> Result<()> {
     Ok(())
 }
 
+// Input is newest first. If both notices arrived between tool calls, nobody
+// needs to pause. Keep a release for anyone who already heard the request.
+fn current_requests(db: &Connection, new: &mut Vec<Said>) -> Result<()> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut releases = BTreeMap::new();
+    let mut skip = BTreeSet::new();
+    let mut active =
+        db.prepare("SELECT 1 FROM quiet_times WHERE thread=? AND until>unixepoch()")?;
+    for entry in &*new {
+        let Some(sender) = entry.thread.filter(|_| entry.project.is_none()) else {
+            continue;
+        };
+        if entry.body == RELEASE {
+            releases.insert(sender, entry.id);
+        }
+        if entry.body.starts_with(MEASURING) {
+            if let Some(release) = releases.remove(&sender) {
+                skip.insert(release);
+                skip.insert(entry.id);
+            } else if !active.exists([sender])? {
+                skip.insert(entry.id);
+            }
+        }
+    }
+    new.retain(|v| !skip.contains(&v.id));
+    Ok(())
+}
+
 /// What others said since this agent last heard, and how many of it is left
 /// out. Reading it once is hearing it.
 fn unheard(db: &Connection, thread: i64) -> Result<(Vec<Said>, usize)> {
@@ -246,13 +276,14 @@ fn unheard(db: &Connection, thread: i64) -> Result<(Vec<Said>, usize)> {
     let mut new = db
         .prepare(&format!(
             "SELECT {COLUMNS} FROM agent_chat c LEFT JOIN threads t ON t.id=c.thread
-             WHERE c.id>?1 AND c.thread IS NOT ?2 AND (c.project IS NULL
+             WHERE c.id>?1 AND c.at>=unixepoch()-?3 AND c.thread IS NOT ?2 AND (c.project IS NULL
               OR c.project=(SELECT project FROM threads WHERE id=?2))
              ORDER BY c.id DESC LIMIT 200"
         ))?
-        .query_map([upto, thread], said)?
+        .query_map([upto, thread, RECENT], said)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let newest = new.first().map(|s| s.id);
+    current_requests(db, &mut new)?;
     let gone = new.len().saturating_sub(HEARD);
     new.truncate(HEARD);
     new.reverse();
@@ -288,7 +319,7 @@ fn scratch_note(days: i64) -> String {
         n => format!("it is cleared {n} days after your last turn"),
     };
     format!(
-        "Throwaway files go to $BOOCODE_SCRATCH: {after}. Leave nothing else behind: no notes, \
+        "Throwaway files go to $COZYCODE_SCRATCH: {after}. Leave nothing else behind: no notes, \
          logs or copies outside it, no second build folder beside the project's own, no process \
          still running. What the person should keep belongs in the project."
     )
@@ -326,9 +357,10 @@ pub(crate) fn brief(db: &Connection, thread: i64, commands: &[Command]) -> Resul
         }
         if !peers.is_empty() {
             out.push_str(
-                "\nSettle it among yourselves with the BooCode tool `say`, without asking the \
-                 person: before a heavy build, and before changing files another agent changes. \
-                 Before measuring anything call `quiet`. `around` shows this again.",
+                "\nUse CozyCode `say` only when another agent needs to act on a file conflict, \
+                 shared build or blocker. Check `around` first. Skip progress reports, routine tests, \
+                 acknowledgments and all-clear messages unless someone is waiting. Use `quiet` \
+                 before measuring. It already notifies others.",
             );
         }
     }
@@ -348,6 +380,21 @@ fn post(db: &Connection, room: Room, thread: Option<i64>, body: &str) -> Result<
         body.chars().count() <= BODY,
         "Keep a message within 2,000 characters",
     )?;
+    if let Some(sender) = thread {
+        let previous = db
+            .query_row(
+                "SELECT id,body FROM agent_chat WHERE project IS ?1 AND thread=?2
+             AND at>=unixepoch()-300 ORDER BY id DESC LIMIT 1",
+                params![room.project(), sender],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        if let Some((id, last)) = previous
+            && last.split_whitespace().eq(body.split_whitespace())
+        {
+            return Ok(id);
+        }
+    }
     let who: String = match thread {
         Some(id) => db
             .query_row("SELECT title FROM threads WHERE id=?", [id], |r| r.get(0))
@@ -460,7 +507,7 @@ impl Store {
         }
         let mut out = "New in the agents' chat:".to_owned();
         messages(&mut out, &new, gone);
-        out.push_str("\nAnswer with the BooCode tool `say` when it concerns you.");
+        out.push_str("\nReply only if another agent needs a decision or a handoff.");
         Ok(Some(out))
     }
 
@@ -468,7 +515,7 @@ impl Store {
     /// # Errors
     /// Rejects an empty or a long message.
     pub fn say(&self, room: Room, thread: Option<i64>, body: &str) -> Result<i64> {
-        self.write(|db| post(db, room, thread, body))
+        self.agent_write(|db| post(db, room, thread, body))
     }
 
     /// A room's messages, oldest first, ending before one when it is given.
@@ -515,15 +562,10 @@ impl Store {
     pub fn quiet(&self, thread: i64, minutes: i64, reason: &str) -> Result<()> {
         let minutes = minutes.clamp(0, QUIET);
         let reason = line(reason, 120);
-        self.write(|db| {
+        self.agent_write(|db| {
             if minutes == 0 {
                 if db.execute("DELETE FROM quiet_times WHERE thread=?", [thread])? > 0 {
-                    post(
-                        db,
-                        Room::Everyone,
-                        Some(thread),
-                        "Done measuring. Go ahead.",
-                    )?;
+                    post(db, Room::Everyone, Some(thread), RELEASE)?;
                 }
                 return Ok(());
             }
@@ -533,7 +575,7 @@ impl Store {
                 params![thread, reason, minutes],
             )?;
             let text = format!(
-                "Measuring for up to {minutes} min ({reason}). Please start nothing heavy until \
+                "{MEASURING}{minutes} min ({reason}). Please start nothing heavy until \
                  I say so."
             );
             post(db, Room::Everyone, Some(thread), &text).map(drop)

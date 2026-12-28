@@ -15,11 +15,11 @@ use std::path::{Path, PathBuf};
 
 pub const SERVICE: &str = "dev.elevate.credential";
 
-/// BooCode's folder on macOS, under the home directory.
+/// CozyCode's folder on macOS, under the home directory.
 const MAC_DIR: &str = "Library/Application Support/elevate";
 
 /// Nothing of ours that gets shredded is anywhere near this long. A file that
-/// is has not been written by BooCode, and is unlinked without being
+/// is has not been written by CozyCode, and is unlinked without being
 /// overwritten first.
 const SHRED_MAX: usize = 1 << 20;
 
@@ -27,11 +27,11 @@ const SHRED_MAX: usize = 1 << 20;
 /// or written.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("BooCode has no saved sudo password yet. Run: boocode sudo setup")]
+    #[error("CozyCode has no saved sudo password yet. Run: cozycode sudo setup")]
     NotSetUp,
     #[error("cannot read {}: {why}", .path.display())]
     Read { path: PathBuf, why: io::Error },
-    #[error("{} is corrupt: {why}. Re-run: boocode sudo setup", .path.display())]
+    #[error("{} is corrupt: {why}. Re-run: cozycode sudo setup", .path.display())]
     Corrupt {
         path: PathBuf,
         why: serde_json::Error,
@@ -83,7 +83,7 @@ impl Backend {
         match self {
             Backend::Keychain => {
                 "Encrypted at rest by macOS, unlocked with your login. Safe against disk theft, \
-                 backups, and anything that reads files. The item admits BooCode without asking; \
+                 backups, and anything that reads files. The item admits CozyCode without asking; \
                  another program that asks for it makes macOS ask you first."
             }
             Backend::Libsecret => {
@@ -121,13 +121,13 @@ fn default_version() -> u32 {
 }
 
 impl Config {
-    /// Read the configuration the last `boocode sudo setup` wrote.
+    /// Read the configuration the last `cozycode sudo setup` wrote.
     ///
     /// # Errors
     ///
     /// Fails with [`Error::NotSetUp`] when there is no configuration, with
     /// [`Error::Read`] when it cannot be read, and with [`Error::Corrupt`]
-    /// when it is not what BooCode wrote.
+    /// when it is not what CozyCode wrote.
     pub fn load() -> Result<Self, Error> {
         let path = config_file();
         let raw = match fs::read(&path) {
@@ -175,7 +175,7 @@ fn contained(path: PathBuf) -> PathBuf {
 
 /// Where the configuration is: `$ELEVATE_HOME` when it is set, otherwise
 /// the XDG folder on Linux and `~/Library/Application Support/elevate` on
-/// macOS, where BooCode 0.1.0 kept it too.
+/// macOS, where CozyCode 0.1.0 kept it too.
 pub fn config_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("ELEVATE_HOME") {
         return contained(PathBuf::from(dir));

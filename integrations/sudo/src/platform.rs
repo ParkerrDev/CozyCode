@@ -9,7 +9,7 @@
 //! the code takes a [`Platform`] as a value wherever it can, so the tests on
 //! either system can check what the other one would say.
 
-/// The systems BooCode knows how to work on.
+/// The systems CozyCode knows how to work on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
     /// Omarchy, on Arch Linux: Omarchy's own commands, pacman and the AUR,
@@ -56,7 +56,7 @@ impl Platform {
         }
     }
 
-    /// The two lines of `boocode sudo setup`'s banner that say what the password is
+    /// The two lines of `cozycode sudo setup`'s banner that say what the password is
     /// for here.
     #[must_use]
     pub const fn setup_scope(self) -> [&'static str; 2] {

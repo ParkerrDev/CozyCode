@@ -24,9 +24,8 @@ static MET: Mutex<BTreeMap<PathBuf, (SystemTime, Option<Value>)>> = Mutex::new(B
 
 /// The copy that came with this app, beside the program that is running.
 fn bundled(name: &str) -> Option<PathBuf> {
-    let app = std::env::current_exe().ok()?.canonicalize().ok()?;
-    let bin = app
-        .parent()?
+    let bin = crate::install_dir()
+        .ok()?
         .join("../share/omarchycode/integrations/bin")
         .canonicalize()
         .ok()?;
@@ -108,7 +107,11 @@ pub(crate) fn exchange(
     request: Zeroizing<String>,
     limit: Duration,
 ) -> Result<Value> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    if name == "keep" && program.ends_with("omarchycode") {
+        command.arg("passwords");
+    }
+    let mut child = command
         .arg("app")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

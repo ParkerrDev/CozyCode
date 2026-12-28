@@ -1,5 +1,5 @@
 [Unit]
-Description=BooCode GitHub Actions failure alerts
+Description=CozyCode GitHub Actions failure alerts
 ConditionFileIsExecutable=%h/.local/bin/tasto
 
 [Service]

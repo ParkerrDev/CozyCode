@@ -7,7 +7,7 @@
   }
 
   proc launch_label(n,value) {
-    if value==1 { return put(page_text,n,"P3 Code lean"); }
+    if value==1 { return put(page_text,n,"CozyCode lean"); }
     return put(page_text,n,"Harness default");
   }
 

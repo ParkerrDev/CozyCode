@@ -63,6 +63,9 @@ pub struct Waiting {
     /// What was typed, when the prompt is only what stands in for nothing.
     pub empty_draft: Option<String>,
     pub organizer: bool,
+    /// It begins a new session of the thread.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
     /// It may have arrived on another computer already.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub doubt: Option<Doubt>,
@@ -125,7 +128,7 @@ impl Place {
 impl Unsent {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.draft.is_empty()
+        self.draft.trim().is_empty()
             && self.files.is_empty()
             && self.quotes.is_empty()
             && self.queue.is_empty()
@@ -179,8 +182,11 @@ impl Kept {
 }
 
 fn read(folder: &Path, thread: i64) -> Result<Option<Kept>> {
-    let kept: Option<Kept> = session::read(&Place::Thread(thread).file(folder, "json"))?;
-    if let Some(kept) = &kept {
+    let mut kept: Option<Kept> = session::read(&Place::Thread(thread).file(folder, "json"))?;
+    if let Some(kept) = &mut kept {
+        if kept.unsent.draft.trim().is_empty() {
+            kept.unsent.draft.clear();
+        }
         kept.unsent.validate()?;
     }
     Ok(kept)
@@ -201,10 +207,11 @@ impl Seat {
         if unsent.is_empty() {
             return clear(&path).map(drop);
         }
-        let bytes = serde_json::to_vec(&Kept {
-            unsent: unsent.clone(),
-            handed,
-        })?;
+        let mut unsent = unsent.clone();
+        if unsent.draft.trim().is_empty() {
+            unsent.draft.clear();
+        }
+        let bytes = serde_json::to_vec(&Kept { unsent, handed })?;
         // Nothing is written when nothing changed.
         if fs::read(&path).is_ok_and(|old| old == bytes) {
             return Ok(());

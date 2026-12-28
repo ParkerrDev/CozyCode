@@ -130,7 +130,7 @@ impl Studio {
                 .jobs
                 .get(&thread)
                 .filter(|j| j.live.turn.as_ref() == Some(turn))
-                .map(|j| j.live.reply.as_str()),
+                .map(|j| j.live.reply()),
         }
     }
 

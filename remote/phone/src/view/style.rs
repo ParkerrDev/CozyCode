@@ -10,6 +10,7 @@ pub struct Style<'a> {
     /// Apple's own controls, on the systems that have them.
     pub native: Option<&'a Native>,
     pub dark: bool,
+    pub reduced_motion: bool,
     pub screen: Color,
     pub group: Color,
     pub card: Color,
@@ -42,6 +43,7 @@ impl<'a> Style<'a> {
         };
         Self {
             native: state.native.on().then_some(&state.native),
+            reduced_motion: cx.is_reduced_motion(),
             ..Self::of(dark, cx.system_text_scale().clamp(0.9, 1.4))
         }
     }
@@ -50,6 +52,7 @@ impl<'a> Style<'a> {
         let pick = |light: u32, night: u32| Color::srgb(if dark { night } else { light });
         Self {
             native: None,
+            reduced_motion: false,
             dark,
             screen: pick(0x00fc_fcfc, 0x000a_0a0a),
             group: pick(0x00f4_f4f5, 0x001a_1b1b),

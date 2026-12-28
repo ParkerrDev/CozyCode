@@ -12,7 +12,7 @@ const LIMIT: Duration = Duration::from_secs(12);
 const MOST: u64 = 8_388_608;
 
 /// Claude's commands that only make sense inside its own screen, or that
-/// `BooCode` answers itself.
+/// `CozyCode` answers itself.
 const OWN: [&str; 40] = [
     "add-dir",
     "agents",
@@ -170,6 +170,7 @@ pub(super) fn split(rows: &[Value], disk: &[Skill]) -> Lists {
         match origin {
             Some(origin) => skills.push(Skill {
                 path: own.and_then(|s| s.path.clone()),
+                title: own.and_then(|s| s.title.clone()),
                 name,
                 detail,
                 origin,
@@ -188,9 +189,9 @@ pub(super) fn codex(profile: &Profile, folder: &Path) -> Result<Vec<Skill>> {
     cmd.current_dir(folder).arg("app-server");
     let ask = [
         json!({"id":1,"method":"initialize","params":{"clientInfo":{
-            "name":"boocode","title":"BooCode","version":env!("CARGO_PKG_VERSION")}}}),
+            "name":"cozycode","title":"CozyCode","version":env!("CARGO_PKG_VERSION")}}}),
         json!({"method":"initialized"}),
-        json!({"id":2,"method":"skills/list","params":{"cwds":[folder]}}),
+        json!({"id":2,"method":"skills/list","params":{"cwds":[folder],"forceReload":true}}),
     ];
     let reply = exchange(cmd, &ask, |v| {
         v.get("id").and_then(Value::as_u64) == Some(2) && v.get("method").is_none()
@@ -221,8 +222,14 @@ pub(super) fn codex_skill(row: &Value) -> Option<Skill> {
         .or_else(|| row.get("shortDescription"))
         .and_then(Value::as_str)
         .map(str::to_owned);
+    let title = row
+        .pointer("/interface/displayName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|title| !title.is_empty() && !title.contains(char::is_control));
     Some(Skill {
         name: named(row)?,
+        title: title.map(|title| title.chars().take(128).collect()),
         detail: short
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| text(row, "description")),

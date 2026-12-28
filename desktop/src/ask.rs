@@ -106,6 +106,7 @@ impl Studio {
         if !self.library_ui.interactive || self.worker.is_none() {
             return false;
         }
+        self.scan_abilities(tx);
         if past(self.upkeep.sweep) {
             self.upkeep.sweep = Instant::now().checked_add(HOUR);
             self.ask_still(sweep, |s, room, _| {

@@ -1,9 +1,9 @@
-"""Turns go both ways between BooCode and a real, throwaway T3 Code.
+"""Turns go both ways between CozyCode and a real, throwaway T3 Code.
 
     T3_APP=/path/of/unpacked/T3 python3 -B remote/tests/t3/both_ways.py
 
 T3 Code runs in an empty home inside a namespace without network, so nothing
-of the person's is read or reached. BooCode's side is `t3_code.rs`, the code
+of the person's is read or reached. CozyCode's side is `t3_code.rs`, the code
 the app runs. No agent runs in T3 Code: a turn made there is written into the
 throwaway database, as a finished run with two messages.
 """
@@ -73,7 +73,7 @@ class Box:
         assert run.returncode == 0, said
         told = json.loads((self.home / "told.json").read_text())
         shown = [step[0], "(code)"] if step[0] == "link" else step
-        print("  boocode", *shown, "->", json.dumps(told)[:300])
+        print("  cozycode", *shown, "->", json.dumps(told)[:300])
         return told
 
     def code(self):
@@ -99,13 +99,13 @@ class Box:
         return self.db().execute("SELECT count(*),count(archived_at) FROM orchestration_v2_projection_threads").fetchone()
 
     def earlier(self, seconds):
-        """As if everything was said that much earlier, in this throwaway BooCode."""
-        with sqlite3.connect(self.home / "boocode/state.db", timeout=20) as db:
+        """As if everything was said that much earlier, in this throwaway CozyCode."""
+        with sqlite3.connect(self.home / "cozycode/state.db", timeout=20) as db:
             db.execute("UPDATE message_times SET at=at-?", [seconds])
 
     def tools(self):
         """What T3 Code offers to a linked environment."""
-        link = json.loads((self.home / "boocode/devices/t3-code.json").read_text())
+        link = json.loads((self.home / "cozycode/devices/t3-code.json").read_text())
         head = {"authorization": "Bearer " + link["token"], "content-type": "application/json",
                 "accept": "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18"}
 
@@ -119,10 +119,10 @@ class Box:
             return json.loads(last[-1])["result"]
 
         ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                           "clientInfo": {"name": "BooCode", "version": "0"}})
+                           "clientInfo": {"name": "CozyCode", "version": "0"}})
         return [tool["name"] for tool in ask("tools/list", {})["tools"]]
 
-    def there(self, thread, prompt):
+    def there(self, thread, prompt, before_commit=None):
         """A finished turn in T3 Code."""
         self.turns += 1
         db = self.db(True)
@@ -151,6 +151,8 @@ class Box:
                            "streaming,created_at,updated_at,payload_json) VALUES(?,?,?,?,0,?,?,?)",
                            [name, thread, run, role, at(n + 1), at(n + 1), body])
             db.execute("UPDATE orchestration_v2_projection_threads SET updated_at=? WHERE thread_id=?", [at(3), thread])
+            if before_commit:
+                before_commit()
         db.close()
         print("  t3 code", thread[-8:], "says", prompt)
 
@@ -176,7 +178,7 @@ def main(box):
     assert box.do("link", "wrong-code"), "a wrong code is refused"
     code = box.code()
     assert box.do("link", code["credential"]) is None
-    kept = box.home / "boocode/devices/t3-code.json"
+    kept = box.home / "cozycode/devices/t3-code.json"
     same(oct(kept.stat().st_mode & 0o777), "0o600", "the link is the owner's alone")
     assert box.do("link", code["credential"]), "a code works once"
 
@@ -187,7 +189,13 @@ def main(box):
     again = box.do("now")
     same((again["sent"], again["brought"], again["more"]), (0, 0, False), "nothing goes twice")
 
-    box.there(first, "two")
+    def during_write():
+        seen = box.do("round")
+        same((seen["brought"], seen["sent"], seen["problem"]), (0, 0, None),
+             "CozyCode reads the last commit while T3 Code is writing")
+        same(box.do("show")["threads"][thread], echoed("one"), "no partial turn")
+
+    box.there(first, "two", before_commit=during_write)
     same(box.do("now")["brought"], 2, "a turn made there comes back")
     here = echoed("one") + ["two", "two (T3)"]
     same(box.do("show")["threads"][thread], here, "into the same thread")
@@ -223,7 +231,7 @@ def main(box):
 
 
 def foreign(box, model):
-    """An original of T3 Code: the row of a thread, without BooCode's mark."""
+    """An original of T3 Code: the row of a thread, without CozyCode's mark."""
     db = box.db(True)
     names = [r[1] for r in db.execute("PRAGMA table_info(orchestration_v2_projection_threads)")]
     row = dict(zip(names, db.execute("SELECT * FROM orchestration_v2_projection_threads WHERE thread_id=?", [model]).fetchone()))
@@ -278,7 +286,7 @@ def lively(box, thread):
     assert last not in (before, after)
     same(bodies, box.do("show")["threads"][thread], "both sides hold the same")
 
-    print("BooCode closes")
+    print("CozyCode closes")
     box.do("say", thread, "goodbye")
     told = box.do("close")
     assert told["took"] < 1200, told
@@ -310,16 +318,16 @@ def kills(box, thread):
 
 def end(box, thread):
     print("the link ends")
-    token = json.loads((box.home / "boocode/devices/t3-code.json").read_text())["token"]
-    kept = (box.home / "boocode/devices/t3-code.json").read_bytes()
-    for file in (box.home / "boocode").glob("state.db*"):
+    token = json.loads((box.home / "cozycode/devices/t3-code.json").read_text())["token"]
+    kept = (box.home / "cozycode/devices/t3-code.json").read_bytes()
+    for file in (box.home / "cozycode").glob("state.db*"):
         assert token.encode() not in file.read_bytes(), file
     assert box.do("unlink") is None
     same(box.do("show")["link"], "None", "unlinked")
     box.do("say", thread, "later")
     same(box.do("now")["sent"], 0, "nothing goes without a link")
     # The file as it was: T3 Code must have forgotten it.
-    path = box.home / "boocode/devices/t3-code.json"
+    path = box.home / "cozycode/devices/t3-code.json"
     path.write_bytes(kept)
     path.chmod(0o600)
     ended = box.do("now")
@@ -346,7 +354,7 @@ if __name__ == "__main__":
             root = pathlib.Path(home)
             (root / "proj").mkdir()
             subprocess.run(["git", "-C", root / "proj", "init", "-q"], check=True)
-            (root / "boocode").mkdir(mode=0o700)
-            (root / "boocode/providers.json").write_text('[{"name":"Claude","command":"tail","args":["-n","1"]}]')
+            (root / "cozycode").mkdir(mode=0o700)
+            (root / "cozycode/providers.json").write_text('[{"name":"Claude","command":"tail","args":["-n","1"]}]')
             env = {**os.environ, "T3_BOX_HOME": home, "T3_DRIVER": build()}
             sys.exit(subprocess.run([HERE / "box.sh", home, sys.executable, "-B", __file__], env=env).returncode)

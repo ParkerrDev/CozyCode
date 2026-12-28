@@ -36,6 +36,7 @@ function write(changes={}) {
 try {
   mkdirSync(directory,{recursive:true})
   mkdirSync(folder)
+  writeFileSync(join(folder,"auth.json"),"{}")
   writeFileSync(join(home,'providers.json'),JSON.stringify([{name:'Default',command:'codex'}]))
   write()
   assert.deepEqual(JSON.parse(invoke('usage-accounts','Default')),['personal','work'])
@@ -43,13 +44,19 @@ try {
   invoke('account','Other','Office',folder)
   const all = ['Default','Office','Other']
   const first = read(all,75)
+  assert.equal(first.groups.length,1)
+  const codex = first.groups[0]
+  assert.equal(codex.name,'Codex')
+  assert.equal(codex.left,53)
+  assert.deepEqual(Array.from(codex.accounts,row=>row.name),['Office','Other','Default'])
+  assert.deepEqual(Array.from(codex.segments,row=>[row.name,row.left,row.credit]),[['Office',25,true],['Default',80,false]])
   assert.equal(first.profiles[1].usage,'Weekly 75% used, 25% left')
   assert.equal(first.profiles[1].reset,'Free resets: 2 · Weekly '+expiry)
   assert.equal(first.profiles[2].usage,'Unsupported')
   assert.equal(first.files.filter(path => path === usage).length,1)
   assert.ok(refreshAfter(first.profiles, Date.now()) > 0)
   invoke('disable','Office')
-  read(['Default','Other'],20)
+  assert.equal(read(['Default','Other'],20).groups[0].left,80)
   invoke('disable','Default')
   assert.ok(!read(['Other'], null).files.includes(usage))
   invoke('enable','Office')
@@ -59,7 +66,10 @@ try {
       resetCredits:{available:2,nextExpiresAt:'2001-01-01T00:00:00Z'}},'Stale']
   ]) {
     write(entry)
-    const office = read(['Office','Other'],null).profiles[0]
+    const state = read(['Office','Other'],null)
+    assert.equal(state.groups[0].left,null)
+    assert.equal(state.groups[0].segments.length,0)
+    const office = state.profiles[0]
     assert.equal(office.usage,status)
     assert.equal(office.reset,'')
   }

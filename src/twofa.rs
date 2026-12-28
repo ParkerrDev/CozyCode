@@ -168,7 +168,7 @@ impl Twofa {
         let speaks = said.and_then(|s| s.get("protocol")?.as_u64());
         check(
             speaks.is_some_and(|v| v >= PROTOCOL),
-            "Update twofa: this one is too old to answer BooCode.",
+            "Update twofa: this one is too old to answer CozyCode.",
         )?;
         Ok(Some(Self { program }))
     }

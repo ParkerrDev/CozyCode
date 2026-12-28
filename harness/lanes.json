@@ -13,7 +13,7 @@
       "project": 65
     }
   ],
-  "lanes_dir": "~/.t3/projects/boocode-metal-port-lanes",
+  "lanes_dir": "~/.t3/projects/cozycode-metal-port-lanes",
   "main_branch": "metal-port-qwen",
   "turn_seconds": 5400,
   "stall_turns": 3,

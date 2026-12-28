@@ -9,20 +9,28 @@ use std::{
 use axum::http::StatusCode;
 use tokio::{sync::oneshot, task};
 
-use crate::{Shared, live::Activity};
+use crate::{Shared, activity::Watch, live::Activity};
 
 const MAX_JOBS: usize = 4;
 
 struct Job {
     cancel: Arc<AtomicBool>,
     turn: Option<String>,
-    activity: Activity,
+    activity: Watch,
 }
 
 #[derive(Default)]
 pub struct Jobs(Mutex<BTreeMap<i64, Job>>);
 
 impl Jobs {
+    pub(crate) fn reserved(&self, id: i64) -> Result<bool, StatusCode> {
+        let jobs = self
+            .0
+            .lock()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        Ok(jobs.contains_key(&id))
+    }
+
     fn reserve(&self, id: i64) -> Result<Arc<AtomicBool>, StatusCode> {
         let mut jobs = self
             .0
@@ -40,7 +48,7 @@ impl Jobs {
             Job {
                 cancel: cancel.clone(),
                 turn: None,
-                activity: Activity::default(),
+                activity: Watch::default(),
             },
         );
         Ok(cancel)
@@ -62,7 +70,7 @@ impl Jobs {
         Ok(jobs
             .get(&id)
             .filter(|j| j.turn.as_deref() == Some(turn))
-            .map(|j| j.activity.clone()))
+            .map(|j| j.activity.now.clone()))
     }
 
     pub(crate) fn reviews(&self) -> Result<Vec<i64>, StatusCode> {
@@ -73,7 +81,7 @@ impl Jobs {
         Ok(jobs
             .iter()
             .take(MAX_JOBS)
-            .filter(|(_, job)| job.activity.review.is_some())
+            .filter(|(_, job)| job.activity.now.review.is_some())
             .map(|(id, _)| *id)
             .collect())
     }
@@ -83,12 +91,13 @@ impl Jobs {
             && let Some(job) = jobs.get_mut(&id)
             && job
                 .activity
+                .now
                 .review
                 .as_ref()
                 .is_some_and(|r| r.ticket == ticket)
         {
-            job.activity.review = None;
-            job.activity.waiting = false;
+            job.activity.now.review = None;
+            job.activity.now.waiting = false;
         }
     }
 

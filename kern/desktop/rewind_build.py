@@ -29,7 +29,7 @@ def compile_task(root, output=HERE/"build/rewind"):
     planner.write_text(code.replace("    br_load();", ""))
     task = branch.STORE.read_text()
     fields, code = branch.digest_source().split("  proc ", 1)
-    task = insert(task, "  var dir_n;", fields + "  buf reviewed[790528];")
+    task = insert(task, "  var dir_n;", fields + "  var parked_slots;\n  buf reviewed[790528];")
     task = insert(task, '  include "forms/native/write.kn"', '  include "branch_state.kn"')
     helpers = ['  include "branch.kn"', '  proc ' + code]
     for file, proc in (("commands", "br_check_tail"), ("panes", "pane_expect")):

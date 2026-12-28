@@ -1,4 +1,4 @@
-use crate::{Profile, Result, Store, check};
+use crate::{Profile, Result, Store, Target, check};
 use rusqlite::{Connection, params};
 
 impl Profile {
@@ -175,72 +175,55 @@ impl Profile {
 }
 
 impl Store {
-    /// Switch the faster service tier on or off for a thread, even on a blank pane.
+    /// Set the service tier for the next turn, including during a running turn.
     /// # Errors
-    /// Rejects stale targets, providers without the tier and active turns.
-    pub fn set_speed(&self, target: crate::Target, provider: &str, fast: bool) -> Result<i64> {
-        if fast {
-            self.profile(provider)?.apply_speed()?;
-        }
-        self.write(|db| {
-            let id = if let Some(id) = target.thread {
-                select_account(db, id, target.project, provider)?;
-                id
-            } else {
-                Self::create_thread(db, target.project, provider, target.parent)?
-            };
-            db.execute("DELETE FROM thread_speed WHERE thread=?", [id])?;
-            if fast {
-                db.execute(
-                    "INSERT INTO thread_speed(thread,tier) VALUES(?,?)",
-                    params![id, FAST_TIER],
-                )?;
-            }
-            Ok(id)
-        })
+    /// Rejects stale targets and providers without the requested tier.
+    pub fn set_speed(&self, target: Target, provider: &str, fast: bool) -> Result<i64> {
+        self.choose_next(Selection::Speed(target, provider, fast))
+            .map(|pick| pick.id)
     }
 
     /// Save model and reasoning preferences as one change, even on a blank pane.
     /// # Errors
-    /// Rejects stale targets, incompatible arguments and active turns.
+    /// Rejects stale targets and incompatible arguments.
     pub fn configure_model(
         &self,
-        target: crate::Target,
+        target: Target,
         provider: &str,
         model: Option<&str>,
         effort: Option<&str>,
     ) -> Result<i64> {
-        let mut profile = self.profile(provider)?;
-        if let Some(value) = model {
-            profile.apply_model(value)?;
-        }
-        if let Some(level) = effort {
-            check(
-                model.is_some(),
-                "Choose a model before choosing reasoning effort",
-            )?;
-            profile.apply_effort(level)?;
-        }
-        self.write(|db| {
-            let id = if let Some(id) = target.thread {
-                select_account(db, id, target.project, provider)?;
-                id
-            } else {
-                Self::create_thread(db, target.project, provider, target.parent)?
-            };
-            write_model(db, id, model)?;
-            if let Some(value) = effort {
-                db.execute(
-                    "INSERT INTO thread_effort(thread,level) VALUES(?,?)",
-                    params![id, value],
-                )?;
-            }
-            Ok(id)
-        })
+        self.choose_next(Selection::Model(target, provider, model, effort))
+            .map(|pick| pick.id)
     }
 }
 
-fn select_account(db: &Connection, id: i64, project: i64, provider: &str) -> Result<()> {
+fn account(db: &Connection, target: Target, provider: &str) -> Result<i64> {
+    let Some(id) = target.thread else {
+        return Store::create_thread(db, target.project, provider, target.parent);
+    };
+    crate::away::stays_there(db, id)?;
+    let current = Store::stored_thread(db, id)?;
+    if current.status == "running" {
+        check(
+            current.project == target.project && current.provider == provider,
+            "The active account has changed",
+        )?;
+    } else {
+        select_account(db, id, target.project, provider)?;
+        if current.provider != provider {
+            crate::handoff::select(db, id, None, None)?;
+        }
+    }
+    Ok(id)
+}
+
+mod switching;
+pub use switching::{
+    CONTINUE_SELECTION, QueuedSelection, Selection, SelectionChange, SelectionResume,
+};
+
+pub(crate) fn select_account(db: &Connection, id: i64, project: i64, provider: &str) -> Result<()> {
     let changed = db.execute(
         "UPDATE threads SET provider=?3 WHERE id=?1 AND project=?2 AND status!='running'
          AND (provider=?3 OR (status='idle' AND parent IS NULL AND source IS NULL

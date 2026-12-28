@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 const PROTOCOL: &str = "2025-06-18";
 
-const INSTRUCTIONS: &str = "keep is the person's persistent password manager. \
+const INSTRUCTIONS: &str = "CozyCode manages the person's saved passwords. \
 Secrets are saved by name in the login keyring and used through these tools; you never see a value \
 and must never ask the person to paste one into the chat. Look first with keep_list. When a secret \
 you need is missing, keep_ask has the person type it in (a notification, then a private window), or, \
@@ -64,7 +64,9 @@ fn reason() -> Value {
     string("Why, in one line: shown to the person when they are asked, and logged")
 }
 
-fn definitions() -> Value {
+/// Password tools served directly by `CozyCode`.
+#[must_use]
+pub fn definitions() -> Value {
     let settings = crate::settings::current();
     let ask = format!(
         "Ask the person to type in a secret that is not saved yet, and save it, for good or for \
@@ -121,7 +123,9 @@ fn call(deps: &Deps, name: &str, args: &Value) -> Result<Value, Refusal> {
     }
 }
 
-fn result_of(deps: &Deps, params: &Value) -> Value {
+/// Run through the same policy, approval and redaction path on both transports.
+#[must_use]
+pub fn result_of(deps: &Deps, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let args = params
         .get("arguments")
@@ -150,7 +154,7 @@ pub fn answer(deps: &Deps, message: &Value) -> Option<Value> {
         "initialize" => json!({
             "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or(PROTOCOL),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "keep", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": { "name": "cozycode-passwords", "version": env!("CARGO_PKG_VERSION") },
             "instructions": INSTRUCTIONS,
         }),
         "tools/list" => json!({ "tools": definitions() }),

@@ -130,7 +130,7 @@ pub(crate) fn speak(profile: &Profile, folder: &Path, prompt: &str) -> Spoken {
         return plain;
     }
     let mut skills = disk::skills(profile, folder);
-    skills.extend(super::listed(profile));
+    skills.extend(super::listed(profile, folder));
     let found = mentions(prompt, &skills);
     if claude_here {
         claude(prompt, &found)

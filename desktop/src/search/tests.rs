@@ -77,3 +77,29 @@ fn the_stash_opens_into_a_view_that_can_be_searched() -> Result<()> {
     assert!(rt.state.panel.is_none());
     Ok(())
 }
+
+#[test]
+fn the_catalog_and_palette_offer_the_editable_organizer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("Keep this draft");
+    rt.frame(0.);
+    crate::check::act(&mut rt, Action::Show(crate::Panel::Help));
+    rt.paste("organize");
+    rt.frame(0.);
+    assert!(
+        rt.state
+            .palette()
+            .iter()
+            .any(|e| e.title == "Organize threads")
+    );
+    crate::check::act(&mut rt, Action::Dismiss);
+    click(&mut rt, "pane-1/prompts")?;
+    click(&mut rt, "catalog-organize")?;
+    pump_until(&mut rt, |s| s.active.organizing())?;
+    assert_eq!(rt.state.active.draft.text, omarchycode::organize::DRAFT);
+    click(&mut rt, "thread-1")?;
+    assert_eq!(rt.state.active.draft.text, "Keep this draft");
+    Ok(())
+}

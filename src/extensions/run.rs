@@ -50,6 +50,11 @@ fn started(command: &str, folder: &Path, variables: &[(String, String)]) -> Resu
         .args(["-c", command])
         .current_dir(folder)
         .envs(variables.iter().map(|(k, v)| (k, v)))
+        // Existing user extensions can read their original event keys.
+        .envs(variables.iter().filter_map(|(k, v)| {
+            k.strip_prefix("COZYCODE_")
+                .map(|suffix| (format!("BOOCODE_{suffix}"), v))
+        }))
         .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -115,11 +120,11 @@ impl Store {
         let at = self.thread_by_id(id)?;
         let roots = Self::roots(&self.db()?, at.project)?;
         Ok(vec![
-            ("BOOCODE_THREAD".into(), id.to_string()),
-            ("BOOCODE_TITLE".into(), at.title),
-            ("BOOCODE_PROVIDER".into(), at.provider),
+            ("COZYCODE_THREAD".into(), id.to_string()),
+            ("COZYCODE_TITLE".into(), at.title),
+            ("COZYCODE_PROVIDER".into(), at.provider),
             (
-                "BOOCODE_PROJECT".into(),
+                "COZYCODE_PROJECT".into(),
                 roots.into_iter().next().unwrap_or_default(),
             ),
         ])
@@ -154,7 +159,7 @@ impl Store {
                 continue;
             };
             let mut variables = extension.variables();
-            variables.push(("BOOCODE_EVENT".into(), event.name().into()));
+            variables.push(("COZYCODE_EVENT".into(), event.name().into()));
             variables.extend(scene);
             let key = format!("event:{}:{}", extension.id, event.name());
             let store = Store::at(self.directory());

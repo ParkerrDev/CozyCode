@@ -68,7 +68,7 @@ pub(super) fn run(folder: &Path, moves: &Moves) -> Result<()> {
 }
 
 fn busy() -> Error {
-    Error::Invalid("BooCode is being reset. Try again in a moment".into())
+    Error::Invalid("CozyCode is being reset. Try again in a moment".into())
 }
 
 /// Finish what was cut short. False when there was nothing to finish.

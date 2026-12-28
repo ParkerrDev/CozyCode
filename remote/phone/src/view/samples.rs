@@ -1,5 +1,5 @@
 //! Every page with made-up data: for the pictures in `pictures`, and for the
-//! simulator, where an app built with `samples` opens on `BOOCODE_SCENE`.
+//! simulator, where an app built with `samples` opens on `COZYCODE_SCENE`.
 #[cfg(test)]
 mod pictures;
 
@@ -86,7 +86,7 @@ fn talk(s: &mut State) -> Result<()> {
 
 pub type Scene = (&'static str, fn(&mut State) -> Result<()>);
 
-pub const SCENES: [Scene; 25] = [
+pub const SCENES: [Scene; 26] = [
     ("welcome", |s| {
         s.page = Page::Connect;
         s.gateway = None;
@@ -139,6 +139,17 @@ pub const SCENES: [Scene; 25] = [
     }),
     ("limits", |s| {
         s.aside.tab = Tab::Usage;
+        Ok(())
+    }),
+    ("paired-limits", |s| {
+        two(s, Place::Here)?;
+        s.aside.tab = Tab::Usage;
+        let usage = s.aside.usage.as_mut().context("usage")?;
+        let mut groups = std::mem::take(&mut usage.limits).into_iter();
+        usage
+            .by_computer
+            .insert(0, groups.by_ref().take(1).collect());
+        usage.by_computer.insert(1, groups.collect());
         Ok(())
     }),
     ("tokens", |s| {
@@ -221,11 +232,11 @@ pub fn set(s: &mut State, wanted: &str) -> Result<()> {
 /// Open on the scene the simulator was asked for.
 #[cfg(all(feature = "samples", not(test)))]
 pub fn open(s: &mut State) -> Result<()> {
-    let wanted = std::env::var("BOOCODE_SCENE").ok();
+    let wanted = std::env::var("COZYCODE_SCENE").ok();
     set(s, wanted.as_deref().unwrap_or("threads"))
 }
 
-/// Another scene in the open app: `boocode://scene/chat`, or `chat.dark`.
+/// Another scene in the open app: `cozycode://scene/chat`, or `chat.dark`.
 #[cfg(all(feature = "samples", not(test)))]
 pub fn turn(s: &mut State, wanted: &str) {
     let (scene, look) = wanted.split_once('.').unwrap_or((wanted, ""));

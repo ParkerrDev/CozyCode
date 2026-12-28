@@ -10,7 +10,7 @@ use crate::scrub::Scrubbers;
 use crate::settings::{self, Settings};
 use crate::store::Keyring;
 use crate::{audit, fill, make, run, typing};
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use serde_json::{json, Value};
 use std::time::Duration;
 

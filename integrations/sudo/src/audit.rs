@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt as _;
 
-/// How many entries `boocode sudo audit` shows when it is not told.
+/// How many entries `cozycode sudo audit` shows when it is not told.
 const DEFAULT_LISTING: usize = 30;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -183,7 +183,7 @@ pub fn tail(limit: usize) -> Vec<String> {
     entries
 }
 
-/// `boocode sudo audit [-n N]`: the recent entries, or a line saying there are none.
+/// `cozycode sudo audit [-n N]`: the recent entries, or a line saying there are none.
 pub fn listing(args: &[String], out: &mut impl Say) {
     let limit = args
         .iter()

@@ -11,12 +11,13 @@
   - An index or a selector can point to a new element after an update. Keep an exact anchor reference in the isolated world and bind its random ID to the latest document snapshot. Only a trusted extension popup can approve navigation, with a fresh identity and visibility check.
   - The upstream browser-control package requires a separate private dependency. Direct browser debugging, arbitrary scripts, identity manipulation and credential automation exceed what a tab review needs.
 - Keep the password manager, the signed-in browser and the sync in this repository, on the owner's request, and install them with the app.
-  - They were three programs with an installer each, so BooCode could be newer than what it depended on. One build now makes them agree.
-  - Their commands keep their names and places. MCP registrations, hooks and the browser's native host point at `~/.local/bin` and go on working.
+  - They were three programs with an installer each, so CozyCode could be newer than what it depended on. One build now makes them agree.
+  - Browser and sync commands stay in `~/.local/bin`. Password hooks call `cozycode passwords`.
   - twofa and OpenAir stay separate programs.
-- Run root commands from the app itself, on the owner's request. elevate is now the `boocode-sudo` library in `sudo/`, and `boocode sudo` its command line.
-  - The saved password, the policy and the log stay where elevate kept them, so nothing has to be set up again. `elevate` stays as another name for the app, because hooks and MCP settings outside it call that.
-  - The access level of a thread decides who says yes: the person for each command, or nobody. An agent whose own settings start `elevate mcp` gets the level of its thread too.
+- Serve sudo and password tools through the thread's CozyCode server.
+  - The Linux app links the password manager and sudo libraries. Both use the login session for keyring operations, with the original storage, approval settings and audit logs.
+  - The thread's access level determines which tools it receives and whether a root command needs approval. Project-only threads receive neither tool set.
+  - External hooks use `cozycode sudo` and `cozycode passwords` directly. Inside CozyCode the old servers advertise no tools, including when a provider loads them from its own settings.
 - Import shared workspace layout and desk operations separately, since their activation and rollback differ. Keep existing installations until users switch.
   - dot-code already includes agent-workspace and chatgpt-agent. Shipping a duplicate copy would give two different implementations the same names. Adapt the turn parser separately from the provider's own browser session.
 

@@ -217,7 +217,7 @@
     nav_base();
     refresh();
     if boot_session(7)==0 || px_resize(wl_width,wl_height)==0 { return 0; }
-    let n_=putnum(wl_name,put(wl_name,0,"P3 Code (local workspace, private session "),psave_slot);
+    let n_=putnum(wl_name,put(wl_name,0,"CozyCode (local workspace, private session "),psave_slot);
     return wl_label(2,put(wl_name,n_,")"));
   }
 
@@ -225,13 +225,13 @@
     al_reset(); ax_pending=0; ax_length=0; ax_priority=0; ax_revision=0;
     wl_clip_enabled=1;
     if wl_start(fd_,3000,1420,900)==0 { return 0; }
-    var title_size_=put(wl_name,0,"P3 Code (offline)");
-    if px_native==6 { title_size_=put(wl_name,0,"P3 Code (read-only snapshot)"); }
+    var title_size_=put(wl_name,0,"CozyCode (offline)");
+    if px_native==6 { title_size_=put(wl_name,0,"CozyCode (read-only snapshot)"); }
     if px_native==7 {
-      title_size_=putnum(wl_name,put(wl_name,0,"P3 Code (local workspace, private session "),psave_slot);
+      title_size_=putnum(wl_name,put(wl_name,0,"CozyCode (local workspace, private session "),psave_slot);
       title_size_=put(wl_name,title_size_,")");
     }
-    if boot_new==1 { title_size_=put(wl_name,0,"P3 Code (new workspace)"); }
+    if boot_new==1 { title_size_=put(wl_name,0,"CozyCode (new workspace)"); }
     if wl_label(2,title_size_)==0 ||
        wl_label(3,put(wl_name,0,"app.p3.KernDesktop"))==0 { return 0; }
     store32(wl_out,8,320); store32(wl_out,12,240);

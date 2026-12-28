@@ -44,6 +44,15 @@ fn counts(db: &Connection, project: i64) -> Result<ProjectRemoval> {
 }
 
 pub(crate) fn remove(db: &Connection, project: i64) -> Result<()> {
+    let incoming: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM thread_moves WHERE project=?)",
+        [project],
+        |r| r.get(0),
+    )?;
+    check(
+        !incoming,
+        "Cancel pending moves to this project before removing it",
+    )?;
     let threads = db
         .prepare("SELECT id FROM threads WHERE project=?")?
         .query_map([project], |r| r.get::<_, i64>(0))?
@@ -95,7 +104,8 @@ impl Store {
             let found = db
                 .prepare(
                     "SELECT id FROM projects p WHERE id<>? AND coalesce(source,'') NOT GLOB 'away:*'
-                     AND NOT EXISTS(SELECT 1 FROM threads WHERE project=p.id)",
+                     AND NOT EXISTS(SELECT 1 FROM threads WHERE project=p.id)
+                     AND NOT EXISTS(SELECT 1 FROM thread_moves WHERE project=p.id)",
                 )?
                 .query_map([keep], |r| r.get::<_, i64>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;

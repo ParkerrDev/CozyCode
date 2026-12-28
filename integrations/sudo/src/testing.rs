@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-/// The variables that decide where BooCode keeps its files.
+/// The variables that decide where CozyCode keeps its files.
 const MOVING: [&str; 5] = [
     "HOME",
     "ELEVATE_HOME",
@@ -81,7 +81,7 @@ impl Drop for Restore {
 }
 
 /// Run `body` at home in a directory of its own, with every variable that
-/// moves BooCode's files pointing there or cleared.
+/// moves CozyCode's files pointing there or cleared.
 pub(crate) fn sandbox<T>(body: impl FnOnce(&Home) -> T) -> T {
     let _turn = TURN
         .get_or_init(|| Mutex::new(()))

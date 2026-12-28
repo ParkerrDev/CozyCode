@@ -46,10 +46,10 @@ impl Shop {
     #[must_use]
     pub fn topic(self) -> &'static str {
         match self {
-            Self::Extensions => "boocode-extension",
-            Self::Skills => "boocode-skill",
-            Self::Servers => "boocode-mcp",
-            Self::Actions => "boocode-actions",
+            Self::Extensions => "cozycode-extension",
+            Self::Skills => "cozycode-skill",
+            Self::Servers => "cozycode-mcp",
+            Self::Actions => "cozycode-actions",
         }
     }
 
@@ -384,7 +384,7 @@ impl Store {
             Shop::Actions => catalog()?
                 .actions
                 .iter()
-                .map(|row| action_offer(row, "BooCode", None))
+                .map(|row| action_offer(row, "CozyCode", None))
                 .collect(),
         })
     }
@@ -459,7 +459,7 @@ impl Store {
         let offer = &ready.offer;
         let source = match (&offer.origin, &ready.commit) {
             (Origin::Repo { repo, .. }, Some(commit)) => format!("{repo}@{commit}"),
-            (Origin::Bundled(_), _) => "BooCode".into(),
+            (Origin::Bundled(_), _) => "CozyCode".into(),
             _ => offer.link.clone().unwrap_or_default(),
         };
         match (&offer.origin, &ready.folder) {

@@ -17,6 +17,7 @@ use omarchycode::{
 use rune::{Color, El, TextEdit, Tx, col, el, text};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -52,7 +53,7 @@ struct Shown {
     view: Option<Result<View, String>>,
     thread: Option<i64>,
     due: Option<Instant>,
-    asking: bool,
+    asking: Option<Arc<()>>,
 }
 
 /// What all extensions that are on change about the look.
@@ -78,6 +79,7 @@ pub struct Form {
 #[derive(Default)]
 pub struct State {
     all: Vec<Extension>,
+    reading: Arc<()>,
     failures: BTreeMap<String, Vec<String>>,
     routines: Vec<Routine>,
     open: Option<String>,
@@ -182,11 +184,13 @@ impl State {
     }
 
     /// Puts the colors and corners of extensions over the theme's.
-    pub fn dress(&self, c: &mut Colors) {
+    pub fn dress(&self, c: &mut Colors, live: &omarchycode::extensions::Look) {
         let clear = c.canvas.a;
-        for (name, [r, g, b, a]) in &self.dress.colors {
-            let whole = u32::from_be_bytes([0, *r, *g, *b]);
-            let color = Color::srgb(whole).alpha(f32::from(*a) / 255.);
+        let overrides = live.colors.keys().filter_map(|k| Some((k, live.color(k)?)));
+        let installed = self.dress.colors.iter().map(|(k, v)| (k, *v));
+        for (name, [r, g, b, a]) in installed.chain(overrides) {
+            let whole = u32::from_be_bytes([0, r, g, b]);
+            let color = Color::srgb(whole).alpha(f32::from(a) / 255.);
             let at = match name.as_str() {
                 "background" => {
                     c.canvas = color.alpha(color.a * clear);
@@ -233,6 +237,8 @@ impl Studio {
     /// Reads what is installed again, and dresses the window when that
     /// changed its look.
     pub fn read_extensions(&mut self) {
+        let reading = Arc::new(());
+        self.extend.reading = reading.clone();
         self.ask_still(
             |store| {
                 let all = store.extensions()?;
@@ -245,12 +251,25 @@ impl Studio {
                 }
                 Ok((all, failures, store.routines()?))
             },
-            |s, answer, tx| {
+            move |s, answer, tx| {
+                if !Arc::ptr_eq(&reading, &s.extend.reading) {
+                    return;
+                }
                 let Some((all, failures, routines)) = s.got(answer) else {
                     return;
                 };
                 let dress = Dress::of(&all);
                 let state = &mut s.extend;
+                // Invalidate even one-shot panels when their settings or manifest change.
+                if state.all != all {
+                    let same: BTreeSet<_> = all
+                        .iter()
+                        .filter(|e| e.active && state.all.contains(e))
+                        .map(|e| &e.id)
+                        .collect();
+                    state.views.retain(|(id, _), _| same.contains(id));
+                    tx.animated();
+                }
                 state.all = all;
                 state.failures = failures;
                 state.routines = routines;
@@ -340,13 +359,15 @@ impl Studio {
                 view: None,
                 thread,
                 due: Some(now),
-                asking: false,
+                asking: None,
             });
             if shown.thread != thread {
                 shown.thread = thread;
+                shown.view = None;
+                shown.asking = None;
                 shown.due = Some(now);
             }
-            if shown.asking || shown.due.is_none_or(|due| due > now) {
+            if shown.asking.is_some() || shown.due.is_none_or(|due| due > now) {
                 if let Some(due) = shown.due {
                     tx.wake_after(
                         due.saturating_duration_since(now)
@@ -355,8 +376,9 @@ impl Studio {
                 }
                 continue;
             }
-            shown.asking = true;
-            self.fill_panel(which, panel, thread);
+            let request = Arc::new(());
+            shown.asking = Some(request.clone());
+            self.fill_panel(which, panel, thread, request);
         }
         false
     }
@@ -366,15 +388,21 @@ impl Studio {
         which: Which,
         panel: omarchycode::extensions::Panel,
         thread: Option<i64>,
+        request: Arc<()>,
     ) {
         let id = which.0.clone();
         let every = panel.every;
         self.ask(
             move |store| Ok(store.view(&id, &panel, thread)),
             move |s, answer, _| {
-                let view = s.got(answer);
-                if let Some(shown) = s.extend.views.get_mut(&which) {
-                    shown.asking = false;
+                if let Some(shown) = s.extend.views.get_mut(&which)
+                    && shown
+                        .asking
+                        .as_ref()
+                        .is_some_and(|id| Arc::ptr_eq(id, &request))
+                {
+                    let view = answer.map_err(|e| s.note = Some(e.to_string())).ok();
+                    shown.asking = None;
                     shown.view = view.map(|v| v.map_err(|e| e.to_string()));
                     shown.due = (every > 0)
                         .then(|| Instant::now().checked_add(Duration::from_secs(every)))
@@ -538,5 +566,45 @@ impl State {
                 panels.map(|(i, p)| ((e.id.clone(), i), p))
             })
             .filter(move |(_, p)| wanted(p))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{pump_until, workspace};
+    use anyhow::{Context, Result};
+    use omarchycode::extensions;
+    use serde_json::json;
+
+    #[test]
+    fn editing_a_manifest_replaces_the_open_once_only_panel() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 1)?;
+        let store = rt.state.store.clone().context("no store")?;
+        let folder = store.extension_home().join("sample");
+        std::fs::create_dir_all(&folder)?;
+        let save = |word: &str| {
+            let body = json!({"name":"Sample", "panels":[{
+                "title":"Sample","place":"sidebar","run":format!("printf {word}")
+            }]});
+            crate::settings::replace(&folder.join(extensions::FILE), body.to_string().as_bytes())
+        };
+        let shows = |s: &Studio, word: &str| {
+            let shown = s
+                .extend
+                .views
+                .get(&("sample".to_owned(), 0))
+                .and_then(|item| item.view.as_ref())
+                .and_then(|v| v.as_ref().ok());
+            matches!(shown.and_then(|v| v.rows.first()),
+                Some(extensions::Row::Text { text, .. }) if text == word)
+        };
+        save("before")?;
+        store.set_extension("sample", true)?;
+        rt.update(|s, _| s.setup(Arc::new(|| {})));
+        pump_until(&mut rt, |s| shows(s, "before"))?;
+        save("after")?;
+        pump_until(&mut rt, |s| shows(s, "after"))
     }
 }

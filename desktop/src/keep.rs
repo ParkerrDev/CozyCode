@@ -243,7 +243,7 @@ impl Studio {
         let task = worker.task(move |_| {
             let done = match Keep::find() {
                 Some(keep) => work(&keep).map_err(|e| e.to_string()),
-                None => Err("keep is not installed any more.".into()),
+                None => Err("CozyCode could not open the password manager.".into()),
             };
             Event::Keep(reply(done))
         });
@@ -363,7 +363,7 @@ impl Studio {
         let task = worker.task(move |_| {
             let keep = Keep::find();
             let set = keep.map(|k| k.configure(&options).map_err(|e| e.to_string()));
-            let gone = || Err("keep is not installed any more.".into());
+            let gone = || Err("CozyCode could not open the password manager.".into());
             Event::Keep(Reply::Options(set.unwrap_or_else(gone)))
         });
         if let Err(e) = task {
@@ -415,7 +415,7 @@ impl Studio {
         let missing = if entry.label.is_empty() {
             Some("Give the password a name first.")
         } else if form.editing == Editing::New && typed.is_none() && !random {
-            Some("Type the password, or let BooCode make a random one.")
+            Some("Type the password, or let CozyCode make a random one.")
         } else {
             None
         };

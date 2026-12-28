@@ -2,7 +2,7 @@
 //!
 //! Used when there is no OS keystore to talk to: a headless server, a
 //! container, a box where the login keyring never gets unlocked. It is the
-//! *last* choice, because it is the only backend where BooCode is responsible
+//! *last* choice, because it is the only backend where CozyCode is responsible
 //! for the cryptography rather than the operating system.
 //!
 //! # What the key is made of
@@ -18,7 +18,7 @@
 //! tarball, a synced dotfiles repo, someone grepping `$HOME`. It does not
 //! protect against code running as you on this machine, because that code can
 //! re-derive the key exactly as we do. That limitation is inherent to
-//! unattended decryption and is stated plainly in `boocode sudo doctor` rather than
+//! unattended decryption and is stated plainly in `cozycode sudo doctor` rather than
 //! papered over.
 //!
 //! With a passphrase, the credential is safe even against local code, at the
@@ -76,17 +76,17 @@ pub enum Error {
     Encrypt,
     #[error("cannot read vault: {0}")]
     Read(std::io::Error),
-    #[error("vault file is truncated. Re-run: boocode sudo setup")]
+    #[error("vault file is truncated. Re-run: cozycode sudo setup")]
     Truncated,
-    #[error("vault file is not an BooCode vault (or is from a newer version)")]
+    #[error("vault file is not an CozyCode vault (or is from a newer version)")]
     NotAVault,
-    #[error("this vault is passphrase-protected. Unlock it with: boocode sudo unlock")]
+    #[error("this vault is passphrase-protected. Unlock it with: cozycode sudo unlock")]
     NeedsPassphrase,
     #[error("vault did not open: wrong passphrase, or the file was tampered with")]
     WrongPassphrase,
     #[error(
         "vault did not open. It is bound to this machine and user; if you moved it, or \
-         the machine ID changed, re-run: boocode sudo setup"
+         the machine ID changed, re-run: cozycode sudo setup"
     )]
     WrongMachine,
     #[error("bad Argon2 parameters: {0}")]
@@ -94,7 +94,7 @@ pub enum Error {
     #[error("key derivation failed: {0}")]
     Kdf(argon2::Error),
     #[error(
-        "{} is missing. Without it the vault cannot be opened; re-run: boocode sudo setup",
+        "{} is missing. Without it the vault cannot be opened; re-run: cozycode sudo setup",
         .0.display()
     )]
     SaltMissing(PathBuf),
@@ -394,7 +394,7 @@ mod tests {
             std::fs::write(&path, &whole[..40]).unwrap();
             assert_eq!(
                 load(None).err().unwrap().to_string(),
-                "vault file is truncated. Re-run: boocode sudo setup"
+                "vault file is truncated. Re-run: cozycode sudo setup"
             );
 
             let mut other = whole.clone();
@@ -402,7 +402,7 @@ mod tests {
             std::fs::write(&path, &other).unwrap();
             assert_eq!(
                 load(None).err().unwrap().to_string(),
-                "vault file is not an BooCode vault (or is from a newer version)"
+                "vault file is not an CozyCode vault (or is from a newer version)"
             );
 
             let mut flagged = whole.clone();
@@ -410,7 +410,7 @@ mod tests {
             std::fs::write(&path, &flagged).unwrap();
             assert_eq!(
                 load(None).err().unwrap().to_string(),
-                "this vault is passphrase-protected. Unlock it with: boocode sudo unlock"
+                "this vault is passphrase-protected. Unlock it with: cozycode sudo unlock"
             );
 
             std::fs::write(&path, &whole).unwrap();
@@ -419,7 +419,7 @@ mod tests {
                 .err()
                 .unwrap()
                 .to_string()
-                .ends_with("vault.salt is missing. Without it the vault cannot be opened; re-run: boocode sudo setup"));
+                .ends_with("vault.salt is missing. Without it the vault cannot be opened; re-run: cozycode sudo setup"));
         });
     }
 }

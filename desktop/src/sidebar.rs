@@ -11,12 +11,88 @@ pub const WIDTH: f32 = 360.;
 /// How far it can be dragged.
 pub const WIDTHS: (f32, f32) = (210., 520.);
 /// Folds the threads without a project. No project has this number.
-const CHATS: i64 = 0;
+pub const CHATS: i64 = 0;
+const PROJECTS: usize = 256;
+pub const FOLDS: usize = PROJECTS + 1;
+
+/// Only headings drawn in this view participate in Collapse all.
+#[derive(Clone, Default)]
+pub struct Groups {
+    projects: Vec<i64>,
+    others: bool,
+    pub devices: Vec<String>,
+    pub shelves: Vec<crate::threads::Shelf>,
+}
+
+impl Groups {
+    fn button(self, app: &Studio) -> Option<El> {
+        if self.projects.is_empty()
+            && !self.others
+            && self.devices.is_empty()
+            && self.shelves.is_empty()
+        {
+            return None;
+        }
+        let open = self.projects.iter().any(|id| !app.collapsed.contains(id))
+            || (self.others && app.threads.others)
+            || self
+                .devices
+                .iter()
+                .any(|id| !app.threads.folded.contains(id))
+            || self
+                .shelves
+                .iter()
+                .any(|id| app.threads.shelves.contains(id));
+        let (key, label, icon) = if open {
+            ("collapse-all", "Collapse all", Icon::Up)
+        } else {
+            ("expand-all", "Expand all", Icon::Down)
+        };
+        Some(small(
+            key,
+            label,
+            icon,
+            app.data.colors,
+            Action::FoldAll(Box::new(self), open),
+        ))
+    }
+}
 
 impl Studio {
-    pub fn sidebar(&self, frame: Frame, width: f32) -> El {
+    /// Reserve the traffic lights, wordmark and sidebar toggle even at the
+    /// smallest drag width and the largest custom sidebar padding.
+    pub fn rail_width(&self, frame: Frame) -> f32 {
+        self.splits
+            .rail()
+            .max(5. + self.live.size("sidebar_padding") * 2. + frame.leading + 178.)
+    }
+
+    fn sidebar_header(&self, frame: Frame, width: f32) -> El {
         let c = self.data.colors;
-        let header = frame
+        let animate = !frame.reduced_motion && !self.effects.away && self.options.now.panel_ms > 0;
+        let room = width - 5. - self.live.size("sidebar_padding") * 2. - frame.leading;
+        let logo = brand(c.text, c.dark(), animate);
+        let version = text(concat!(
+            "v",
+            env!("CARGO_PKG_VERSION"),
+            " · #",
+            env!("COZYCODE_BUILD")
+        ))
+        .key("desktop-build")
+        .label_static(concat!(
+            "CozyCode ",
+            env!("CARGO_PKG_VERSION"),
+            " build ",
+            env!("COZYCODE_BUILD")
+        ))
+        .font(rune::TextStyle::new(11., 400.).lh(14.))
+        .color(c.muted);
+        let identity = if room >= 298. {
+            row().center_y().gap(9.).child(logo).child(version)
+        } else {
+            col().pt(3.).child(logo).child(version)
+        };
+        frame
             .band(row())
             .key("rail-title")
             .h(HEIGHT)
@@ -24,7 +100,7 @@ impl Studio {
             .center_y()
             .pl(6. + frame.leading)
             .pr(6.)
-            .child(brand(30., Some(c.text)))
+            .child(identity)
             .child(el().grow(1.))
             .child(small(
                 "sidebar",
@@ -32,70 +108,101 @@ impl Studio {
                 Icon::Sidebar,
                 c,
                 Action::ToggleSidebar,
-            ));
-        let search = row()
-            .center_y()
-            .gap(4.)
-            .child(self.thread_search_box().grow(1.).min_w(0.).shrink())
-            .child(small(
-                "scratch",
-                "New thread without a project",
-                Icon::Chat,
-                c,
-                Action::Thread(crate::threads::Input::Scratch),
             ))
-            .child(small("new", "New thread", Icon::New, c, Action::New));
-        let rail = col()
+    }
+
+    pub fn sidebar(&self, frame: Frame, width: f32) -> El {
+        let c = self.data.colors;
+        let search = || {
+            row()
+                .center_y()
+                .gap(4.)
+                .child(self.thread_search_box().grow(1.).min_w(0.).shrink())
+                .child(small(
+                    "scratch",
+                    "New thread without a project",
+                    Icon::Chat,
+                    c,
+                    Action::Thread(crate::threads::Input::Scratch),
+                ))
+                .child(small("new", "New thread", Icon::New, c, Action::New))
+        };
+        let mut rail = col()
             .key("rail")
             .w(width - 5.)
             .h_full()
-            .px(12.)
-            .gap(5.)
+            .px(self.live.size("sidebar_padding"))
+            .gap(self.live.size("sidebar_gap"))
             .fill(c.side())
-            .child(header)
-            .child(search)
-            .child(el().h(6.))
-            .child(self.projects());
+            .child(self.sidebar_header(frame, width));
+        for part in self.live.order("sidebar") {
+            rail = match part {
+                "search" => rail.child(search()).child(el().h(6.)),
+                "projects" => rail.child(self.projects()),
+                "usage" => self.usage_rows(rail),
+                "extensions" => rail.children(
+                    self.extension_panels(Place::Sidebar)
+                        .map(|panels| panels.px(4.).py(6.)),
+                ),
+                "tools" => rail
+                    .child(el().h(1.).fill(c.line.alpha(0.6)))
+                    .child(self.tools()),
+                _ => rail,
+            };
+        }
         row()
             .h_full()
             .w(width)
-            .child(self.footer(rail))
+            .child(rail.child(el().h(6.)))
             .child(self.edge(false))
-    }
-
-    fn footer(&self, rail: El) -> El {
-        let c = self.data.colors;
-        let own = self.extension_panels(Place::Sidebar);
-        self.usage_rows(rail)
-            .children(own.map(|panels| panels.px(4.).py(6.)))
-            .child(el().h(1.).fill(c.line.alpha(0.6)))
-            .child(self.tools())
-            .child(el().h(6.))
     }
 
     /// The buttons for everything that is not one thread.
     pub fn tools(&self) -> El {
         let c = self.data.colors;
-        let mut tools = row().center_y().gap(4.);
-        for (key, label, symbol, panel) in [
-            ("settings", "Settings", Icon::Settings, Panel::Settings),
-            ("pulls", "Pull requests", Icon::Pull, Panel::Pulls),
-            ("issues", "Issues", Icon::Issue, Panel::Issues),
-        ] {
-            if !self.extend.hides(key) {
-                tools = tools.child(small(key, label, symbol, c, Action::Show(panel)));
+        let mut tools = row().center_y().gap(self.live.size("tool_gap"));
+        for key in self.live.order("tools") {
+            if self.extend.hides(key) {
+                continue;
             }
-        }
-        if !self.extend.hides("usage") {
-            let usage = Action::Limits(crate::limits::Input::Toggle);
-            tools = tools.child(small("providers", "Usage", Icon::Usage, c, usage));
+            tools = match key {
+                "settings" => tools.child(small(
+                    "settings",
+                    "Settings",
+                    Icon::Settings,
+                    c,
+                    Action::Show(Panel::Settings),
+                )),
+                "pulls" => tools.child(small(
+                    "pulls",
+                    "Pull requests",
+                    Icon::Pull,
+                    c,
+                    Action::Show(Panel::Pulls),
+                )),
+                "issues" => tools.child(small(
+                    "issues",
+                    "Issues",
+                    Icon::Issue,
+                    c,
+                    Action::Show(Panel::Issues),
+                )),
+                "usage" => tools.child(small(
+                    "providers",
+                    "Usage",
+                    Icon::Usage,
+                    c,
+                    Action::Limits(crate::limits::Input::Toggle),
+                )),
+                "notices" => tools.child(self.bell()),
+                "computers" => tools.child(self.computers_status()),
+                "extensions" => tools.children(self.extension_buttons(Place::Sidebar)),
+                _ => tools,
+            };
         }
         let more = Action::More(!self.notices.more);
         let more = small("more", "More", Icon::More, c, more);
         tools
-            .child(self.bell())
-            .child(self.computers_status())
-            .children(self.extension_buttons(Place::Sidebar))
             .child(el().grow(1.))
             .child(more.children(self.talk.fresh().then(|| {
                 el().w(6.)
@@ -182,8 +289,33 @@ impl Studio {
     }
 
     pub fn fold_project(&mut self, id: i64) {
-        if !self.collapsed.remove(&id) && self.collapsed.len() < 256 {
+        if !self.collapsed.remove(&id) && self.collapsed.len() < FOLDS {
             self.collapsed.insert(id);
+        }
+    }
+
+    pub fn fold_all(&mut self, groups: Groups, collapse: bool) {
+        if collapse {
+            if !groups.projects.is_empty() {
+                self.collapsed = groups.projects.into_iter().collect();
+            }
+            if !groups.devices.is_empty() {
+                self.threads.folded = groups.devices.into_iter().collect();
+            }
+            for shelf in groups.shelves {
+                self.threads.shelves.remove(&shelf);
+            }
+        } else {
+            for id in groups.projects {
+                self.collapsed.remove(&id);
+            }
+            for device in groups.devices {
+                self.threads.folded.remove(&device);
+            }
+            self.threads.shelves.extend(groups.shelves);
+        }
+        if groups.others {
+            self.threads.others = !collapse;
         }
     }
 
@@ -193,14 +325,13 @@ impl Studio {
         }
         let c = self.data.colors;
         let recent = self.display.recent;
-        let head = self.order_buttons(recent);
+        let mut groups = Groups::default();
         let mut list = scroll(if recent {
             "recent-list"
         } else {
             "project-list"
         })
         .gap(crate::threads::GAP);
-        list = self.draft_rows(list);
         if recent {
             list = self.recent_rows(list);
             let away = self.data.elsewhere.iter().all(|e| e.threads.is_empty());
@@ -214,24 +345,10 @@ impl Studio {
                 );
             }
         } else {
-            let (used, others): (Vec<_>, Vec<_>) = self
-                .ordered_projects()
-                .into_iter()
-                .take(256)
-                .filter(|p| !self.loose(p.id))
-                .partition(|p| self.in_use(p.id));
-            for project in used {
-                list = list.child(self.project_row(project, true));
-                if self.collapsed.contains(&project.id) {
-                    continue;
-                }
-                list = self.grouped(list, project.id);
-            }
-            list = self.chats(list);
-            list = self.other_projects(list, &others);
-            list = self.away_rows(list);
+            list = self.grouped_sidebar(list, &mut groups);
         }
-        list = self.shelf_rows(list);
+        list = self.shelf_rows(list, &mut groups);
+        let head = self.order_buttons(recent, groups);
         col()
             .grow(1.)
             .min_h(0.)
@@ -241,8 +358,40 @@ impl Studio {
             .children(self.undo_row())
     }
 
+    fn grouped_sidebar(&self, list: El, groups: &mut Groups) -> El {
+        let mut list = self.draft_rows(list);
+        let mut others = Vec::new();
+        for project in self.ordered_projects().into_iter().take(PROJECTS) {
+            let id = project.id;
+            if self.loose(id) {
+                continue;
+            }
+            let used = self
+                .data
+                .overview
+                .threads
+                .iter()
+                .any(|t| t.project == id && self.listed(t));
+            if !used && id != self.active.target.project {
+                others.push(project);
+                continue;
+            }
+            list = list.child(self.project_row(project, used));
+            if used {
+                groups.projects.push(id);
+                if !self.collapsed.contains(&id) {
+                    list = self.grouped(list, id);
+                }
+            }
+        }
+        list = self.chats(list, groups);
+        groups.others = !others.is_empty();
+        list = self.other_projects(list, &others);
+        self.away_rows(list, groups)
+    }
+
     /// Threads without a project, together under one heading.
-    fn chats(&self, mut list: El) -> El {
+    fn chats(&self, mut list: El, groups: &mut Groups) -> El {
         let c = self.data.colors;
         let threads = self.data.overview.threads.iter();
         let chats: Vec<_> = threads
@@ -252,6 +401,7 @@ impl Studio {
         if chats.is_empty() {
             return list;
         }
+        groups.projects.push(CHATS);
         let folded = self.collapsed.contains(&CHATS);
         let count = chats.len().to_string();
         list = list.child(
@@ -269,18 +419,6 @@ impl Studio {
             }
         }
         list
-    }
-
-    /// A project worth a place in the list: it shows threads, or is the one
-    /// being written in.
-    fn in_use(&self, id: i64) -> bool {
-        id == self.active.target.project
-            || self
-                .data
-                .overview
-                .threads
-                .iter()
-                .any(|t| t.project == id && self.listed(t))
     }
 
     /// The projects with nothing to show, behind one heading.
@@ -370,7 +508,7 @@ impl Studio {
         list
     }
 
-    fn order_buttons(&self, recent: bool) -> El {
+    fn order_buttons(&self, recent: bool, groups: Groups) -> El {
         let c = self.data.colors;
         let mut head = row().center_y().gap(2.);
         for (key, label, on) in [
@@ -397,14 +535,15 @@ impl Studio {
                     ),
             );
         }
-        head = head.child(el().grow(1.)).child(small(
-            "project",
-            "New project",
-            Icon::Add,
-            c,
-            Action::Show(Panel::Project),
-        ));
-        head
+        head.child(el().grow(1.))
+            .children(groups.button(self))
+            .child(small(
+                "project",
+                "New project",
+                Icon::Add,
+                c,
+                Action::Show(Panel::Project),
+            ))
     }
 
     pub fn display_title<'a>(&self, t: &'a Thread) -> &'a str {
@@ -415,6 +554,8 @@ impl Studio {
                 .any(|p| p.target.thread == Some(t.id) && p.organizing())
         {
             "Organize threads"
+        } else if t.title == "New thread" && t.parent.is_some() {
+            "Side chat"
         } else {
             &t.title
         }

@@ -1,18 +1,25 @@
+mod files;
+mod live;
+mod preview;
 mod rows;
 mod view;
 mod words;
 
 use crate::{Studio, worker::Event};
+pub use live::{Live, Part};
 use omarchycode::{Output, Tool, ToolState};
 use rune::Tx;
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Update {
     Start(String),
     Text(String),
+    /// What is written next is another message.
+    NextMessage,
     Progress(String),
     Tool(Tool),
 }
@@ -30,6 +37,7 @@ impl Update {
     pub fn event(id: i64, output: Output<'_>) -> Option<Event> {
         let update = match output {
             Output::Text(text) | Output::Preview(text) => Self::Text(text.into()),
+            Output::NextMessage => Self::NextMessage,
             Output::Progress(text) => Self::Progress(label(text)),
             Output::Tool(tool) => Self::Tool(tool.clone()),
             Output::Permission(p) => return Some(Event::Permission(id, p.cloned())),
@@ -45,80 +53,12 @@ impl Update {
     }
 }
 
-pub struct Live {
-    pub turn: Option<String>,
-    pub reply: String,
-    pub tools: VecDeque<Tool>,
-    recent: Option<String>,
-    total: usize,
-    issues: u32,
-    started: Instant,
-    seconds: u64,
-}
-
-impl Live {
-    pub fn new() -> Self {
-        Self {
-            turn: None,
-            reply: String::new(),
-            tools: VecDeque::new(),
-            recent: None,
-            total: 0,
-            issues: 0,
-            started: Instant::now(),
-            seconds: 0,
-        }
-    }
-
-    /// Whole seconds since the turn began here.
-    pub fn seconds(&self) -> u64 {
-        self.started.elapsed().as_secs()
-    }
-
-    fn apply(&mut self, update: Update) -> bool {
-        match update {
-            Update::Start(turn) => self.turn = Some(turn),
-            Update::Text(text) => {
-                let remaining = omarchycode::MAX_REPLY_BYTES.saturating_sub(self.reply.len());
-                let end = text.floor_char_boundary(remaining.min(text.len()));
-                if let Some(delta) = text.get(..end).filter(|d| !d.is_empty()) {
-                    self.reply.push_str(delta);
-                    self.recent = None;
-                    return true;
-                }
-            }
-            Update::Progress(note) => self.recent = Some(note),
-            Update::Tool(tool) => {
-                self.recent = None;
-                self.issues = self.issues.saturating_add(u32::from(tool.state.problem()));
-                let n = usize::try_from(tool.number).unwrap_or(usize::MAX);
-                if n > self.total {
-                    self.total = n;
-                    if self.tools.len() >= 64 {
-                        self.tools.pop_front();
-                    }
-                    self.tools.push_back(tool);
-                } else if let Some(row) = self.tools.iter_mut().find(|t| t.number == tool.number) {
-                    *row = tool;
-                }
-            }
-        }
-        false
-    }
-
-    fn tick(&mut self, tx: &mut Tx) -> bool {
-        let elapsed = self.started.elapsed();
-        let seconds = elapsed.as_secs();
-        let next = Duration::from_secs(seconds.saturating_add(1));
-        tx.wake_after(next.saturating_sub(elapsed));
-        std::mem::replace(&mut self.seconds, seconds) != seconds
-    }
-}
-
 #[derive(Default)]
 pub struct State {
+    current: files::Current,
     expanded: BTreeMap<i64, Option<Details>>,
-    follow: BTreeMap<i64, String>,
+    /// The unanswered turn at the end of each thread, which opens by itself.
+    unanswered: BTreeMap<i64, i64>,
     outside: Option<Outside>,
     asked: Option<Instant>,
     /// Opened rows of the work log, by key.
@@ -127,13 +67,13 @@ pub struct State {
 
 /// A turn another process runs in the open thread, as far as it has saved.
 struct Outside {
+    permission: Option<omarchycode::Permission>,
     thread: i64,
-    total: usize,
     tools: Vec<Tool>,
 }
 
 pub type Details = Result<Vec<Tool>, String>;
-pub type Running = Result<Option<(usize, Vec<Tool>)>, String>;
+pub type Running = Result<(Vec<Tool>, Option<omarchycode::Permission>), String>;
 
 const OUTSIDE_POLL: Duration = Duration::from_secs(2);
 
@@ -160,7 +100,7 @@ impl Studio {
         }
     }
 
-    /// Follow a turn that another process, such as `boocode send`, runs in the
+    /// Follow a turn that another process, such as `cozycode send`, runs in the
     /// open thread: read the tool calls it saves every two seconds.
     fn poll_outside(&mut self, tx: &mut Tx) -> bool {
         let running = self.active.target.thread.filter(|id| {
@@ -183,7 +123,13 @@ impl Studio {
         {
             self.work.asked = Some(Instant::now());
             let task = worker.task(move |store| {
-                Event::Outside(id, store.running_tools(id).map_err(|e| e.to_string()))
+                let live = store.running_tools(id).and_then(|tools| {
+                    Ok((
+                        tools.map_or_else(Vec::new, |(_, list)| list),
+                        store.permission(id)?,
+                    ))
+                });
+                Event::Outside(id, live.map_err(|e| e.to_string()))
             });
             if let Err(e) = task {
                 self.note = Some(e.to_string());
@@ -193,14 +139,25 @@ impl Studio {
         changed
     }
 
+    pub fn waiting_on(&self, id: i64) -> Option<&omarchycode::Permission> {
+        if let Some(job) = self.jobs.get(&id) {
+            return job.permission.as_ref().filter(|_| !job.stopping());
+        }
+        self.work
+            .outside
+            .as_ref()
+            .filter(|o| o.thread == id)?
+            .permission
+            .as_ref()
+    }
+
     pub fn accept_outside(&mut self, id: i64, running: Running) {
         self.work.outside = match running {
-            Ok(Some((total, tools))) => Some(Outside {
+            Ok((tools, permission)) => Some(Outside {
                 thread: id,
-                total,
                 tools,
+                permission,
             }),
-            Ok(None) => None,
             Err(e) => {
                 self.note = Some(e);
                 None
@@ -226,37 +183,38 @@ impl Studio {
         changed
     }
 
-    pub fn follow_work(&mut self, id: i64) {
-        if let Some(turn) = self
-            .jobs
-            .get(&id)
-            .filter(|job| job.expanded)
-            .and_then(|job| job.live.turn.as_ref())
-        {
-            self.work.follow.insert(id, turn.clone());
+    /// A turn that ended without an answer stays open with what it said and
+    /// did, until the next one starts. As in T3 Code.
+    pub fn open_unanswered(&mut self) {
+        let mut fresh = Vec::new();
+        let latest = self
+            .data
+            .histories
+            .iter()
+            .filter(|(_, h)| h.before.is_none());
+        for (&thread, history) in latest.take(256) {
+            let last = history.messages.last();
+            let last = last.filter(|m| m.role == "error" && m.work.is_some());
+            let now = last.map(|m| m.id);
+            if self.work.unanswered.get(&thread).copied() == now {
+                continue;
+            }
+            if let Some(old) = self.work.unanswered.remove(&thread) {
+                self.work.expanded.remove(&old);
+            }
+            if let Some(id) = now {
+                self.work.unanswered.insert(thread, id);
+                fresh.push((thread, id));
+            }
         }
-    }
-
-    pub fn restore_work(&mut self) {
-        for (thread, turn) in std::mem::take(&mut self.work.follow).into_iter().take(16) {
-            if let Some(reply) = self.data.histories.get(&thread).and_then(|h| {
-                h.messages
-                    .iter()
-                    .find(|m| m.work.as_ref().is_some_and(|w| w.turn == turn))
-            }) && !self.work.expanded.contains_key(&reply.id)
-            {
-                self.toggle_work(thread, Some(reply.id));
+        for (thread, id) in fresh {
+            if !self.work.expanded.contains_key(&id) {
+                self.toggle_work(thread, id);
             }
         }
     }
 
-    pub fn toggle_work(&mut self, thread: i64, reply: Option<i64>) {
-        let Some(id) = reply else {
-            if let Some(job) = self.jobs.get_mut(&thread) {
-                job.expanded = !job.expanded;
-            }
-            return;
-        };
+    pub fn toggle_work(&mut self, thread: i64, id: i64) {
         if self.work.expanded.remove(&id).is_some() {
             return;
         }

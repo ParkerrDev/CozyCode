@@ -1,6 +1,6 @@
 //! The person at the keyboard.
 //!
-//! Two things in BooCode are only for a person: typing the password in, and
+//! Two things in CozyCode are only for a person: typing the password in, and
 //! weakening the protections that keep the agent out. Both ask the same
 //! question, which is whether anyone is actually there, and the answer is the
 //! terminal. A tool call has no controlling terminal and cannot fabricate one
@@ -28,7 +28,7 @@ const KEYSTROKES_MAX: usize = 1 << 16;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "boocode sudo setup needs a real terminal to read your password ({0}). \
+        "cozycode sudo setup needs a real terminal to read your password ({0}). \
          Run it directly in your shell, not through a pipe, and not from an agent."
     )]
     NoTerminal(std::io::Error),
@@ -45,11 +45,11 @@ pub enum Error {
     Cancelled,
     #[error("that is too long to be a password")]
     TooLong,
-    /// Carries the `boocode sudo policy` words that were refused.
+    /// Carries the `cozycode sudo policy` words that were refused.
     #[error(
-        "{0} weakens BooCode's protections, so it has to be run by a person at a \
+        "{0} weakens CozyCode's protections, so it has to be run by a person at a \
          terminal. There is no controlling terminal here.\n\n\
-         If you meant to do this, run it yourself in your shell:\n  boocode sudo policy {0}"
+         If you meant to do this, run it yourself in your shell:\n  cozycode sudo policy {0}"
     )]
     NotAPerson(String),
 }
@@ -68,8 +68,8 @@ pub fn at_a_terminal() -> bool {
 
 /// Refuse a protection-weakening change unless a human is at a terminal.
 ///
-/// Everything BooCode relies on lives under the same uid the agent runs as, so
-/// an agent could otherwise run `boocode sudo policy confirm off` itself and switch
+/// Everything CozyCode relies on lives under the same uid the agent runs as, so
+/// an agent could otherwise run `cozycode sudo policy confirm off` itself and switch
 /// off the approval prompt without anyone noticing. Requiring `/dev/tty` is a
 /// real distinction rather than a cosmetic one: a tool call has no controlling
 /// terminal, and cannot fabricate one for a process it does not spawn.
@@ -301,14 +301,14 @@ mod tests {
         );
         assert_eq!(
             Error::NotAPerson("confirm off".into()).to_string(),
-            "confirm off weakens BooCode's protections, so it has to be run by a person at a \
+            "confirm off weakens CozyCode's protections, so it has to be run by a person at a \
              terminal. There is no controlling terminal here.\n\n\
-             If you meant to do this, run it yourself in your shell:\n  boocode sudo policy confirm off"
+             If you meant to do this, run it yourself in your shell:\n  cozycode sudo policy confirm off"
         );
         assert!(Error::NoTerminal(std::io::Error::other("no tty"))
             .to_string()
             .starts_with(
-                "boocode sudo setup needs a real terminal to read your password (no tty). "
+                "cozycode sudo setup needs a real terminal to read your password (no tty). "
             ));
     }
 }

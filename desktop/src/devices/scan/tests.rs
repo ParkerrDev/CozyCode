@@ -48,7 +48,7 @@ fn the_devices_list_shows_a_code_and_the_next_one_after_a_phone_pairs() -> Resul
     rt.frame(0.);
     assert!(rt.find("qr-code").is_some());
     let first = shown(&rt.state).context("no code")?.to_owned();
-    assert!(first.starts_with("boocode://pair#3~control~"));
+    assert!(first.starts_with("cozycode://pair#3~control~"));
     scanned(&dir)?;
     pump_until(&mut rt, |s| {
         s.devices.scan.connected && shown(s).is_some_and(|code| code != first)
@@ -106,6 +106,27 @@ fn the_first_code_ever_needs_no_setting() -> Result<()> {
     assert!(!rt.state.devices.door.on);
     click(&mut rt, "devices-status")?;
     pump_until(&mut rt, |s| shown(s).is_some())?;
-    assert!(rt.state.devices.door.on);
+    let door = rt.state.devices.door;
+    assert!(door.on && door.open && door.port >= 1024);
+    assert_eq!(door, omarchycode_remote::door(&Store::at(dir.path())?)?);
+    rt.update(|s, _| s.devices.door.firewall = omarchycode_remote::Firewall::Enabled);
+    rt.frame(0.);
+    assert!(rt.find("phone-wall-menu").is_some());
+    assert!(rt.find("qr-code").is_some());
+    Ok(())
+}
+
+#[test]
+fn a_lost_firewall_rule_can_be_reapplied_without_replacing_the_code() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir)?;
+    click(&mut rt, "settings")?;
+    click(&mut rt, "category-access")?;
+    pump_until(&mut rt, |s| shown(s).is_some() && s.devices.ready())?;
+    let code = shown(&rt.state).context("no code")?.to_owned();
+    rt.update(|s, _| s.devices.door.firewall = omarchycode_remote::Firewall::RuleRequested);
+    rt.frame(0.);
+    assert!(rt.find("phone-wall").is_some());
+    assert_eq!(shown(&rt.state), Some(code.as_str()));
     Ok(())
 }

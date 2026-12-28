@@ -1,5 +1,6 @@
 mod alerts;
 pub(crate) mod back;
+pub(crate) mod builds;
 mod catalog;
 pub(crate) mod drafts;
 mod interface;
@@ -35,6 +36,9 @@ pub const PULL: &str = "/v1/sync";
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route(SYNC, get(hello).post(preferences))
+        .route(builds::INDEX, get(builds::serve))
+        .route(builds::MAC, get(builds::serve))
+        .route(builds::LINUX, get(builds::serve))
         .route(receipt::PATH, post(receipt::settle))
         .route(PROMPTS, post(exchange))
         .route(drafts::PATH, post(drafts::exchange))

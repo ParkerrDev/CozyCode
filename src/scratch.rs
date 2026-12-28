@@ -56,15 +56,18 @@ pub(crate) fn bring(db: &Connection, (thread, project): (i64, i64), path: &str) 
     Ok(())
 }
 
-/// Where an imported thread without a project is by now.
+/// Keep imported scratch threads where the person put them. A conversation
+/// explicitly detached here must also stay in Chats on the next import.
 pub(crate) fn kept(db: &Connection, root: &str, source: &str) -> Result<Option<i64>> {
-    if !loose(root) {
-        return Ok(None);
-    }
+    let chats = db
+        .path()
+        .and_then(|file| Path::new(file).parent())
+        .map(|home| home.join("scratch").to_string_lossy().into_owned());
     Ok(db
         .query_row(
-            "SELECT project FROM threads WHERE source=?",
-            [source],
+            "SELECT t.project FROM threads t JOIN projects p ON t.project=p.id
+             WHERE t.source=? AND (? OR json_extract(p.roots,'$[0]')=?)",
+            params![source, loose(root), chats],
             |r| r.get(0),
         )
         .optional()?)
@@ -99,6 +102,18 @@ fn gather(db: &Connection, (from, root): (i64, &str), home: i64) -> Result<bool>
         "INSERT OR IGNORE INTO thread_folders(thread,path) SELECT id,?2 FROM threads WHERE project=?1",
         params![from, root],
     )?;
+    // A T3 scratch project can already have a separate checkout per thread.
+    // Carry those registrations and their identity checks before dropping it.
+    db.execute(
+        "INSERT OR IGNORE INTO loose_folders(project,path)
+         SELECT ?2,path FROM loose_folders WHERE project=?1",
+        [from, home],
+    )?;
+    db.execute(
+        "INSERT OR IGNORE INTO folder_identities(project,path,identity)
+         SELECT ?2,path,identity FROM folder_identities WHERE project=?1",
+        [from, home],
+    )?;
     db.execute(
         "INSERT OR IGNORE INTO recovery_roots(project,root,identity)
          SELECT ?2,root,identity FROM recovery_roots WHERE project=?1",
@@ -115,6 +130,28 @@ fn gather(db: &Connection, (from, root): (i64, &str), home: i64) -> Result<bool>
     Ok(true)
 }
 
+// Older imports kept a thread's selection but lost the registration when
+// the enclosing scratch project was removed. Never admit arbitrary paths.
+fn restore_imports(db: &Connection, home: i64, scratch: &Path, only: Option<i64>) -> Result<()> {
+    let mut query = db.prepare(
+        "SELECT DISTINCT f.path FROM threads t JOIN thread_folders f ON f.thread=t.id
+         WHERE t.project=?1 AND (?2 IS NULL OR t.id=?2) AND NOT EXISTS(SELECT 1 FROM loose_folders l
+         WHERE l.project=t.project AND l.path=f.path) LIMIT 4096",
+    )?;
+    let paths = query
+        .query_map(params![home, only], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for path in paths {
+        if Path::new(&path).parent() == Some(scratch) && crate::folder::verify(&path).is_ok() {
+            db.execute(
+                "INSERT OR IGNORE INTO loose_folders VALUES(?,?)",
+                params![home, path],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     /// Projects that are only another app's folder for one thread go, and
     /// their threads join the others without a project. Returns how many went.
@@ -129,17 +166,56 @@ impl Store {
             )?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let found: Vec<_> = all.into_iter().filter(|(_, root)| loose(root)).collect();
-        if found.is_empty() {
-            return Ok(0);
-        }
-        let home = self.scratch()?;
+        // Only the T3 container and its per-thread directories are temporary.
+        // A checkout inside one can be a project deliberately added by the user.
+        let found: Vec<_> = all
+            .into_iter()
+            .filter(|(_, root)| {
+                let path = Path::new(root);
+                path.ends_with(".t3/scratch")
+                    || (path.parent().is_some_and(|p| p.ends_with(".t3/scratch"))
+                        && !path.join(".git").exists())
+            })
+            .collect();
+        let home = match self.scratch_id()? {
+            Some(id) => id,
+            None if found.is_empty() => return Ok(0),
+            None => self.scratch()?,
+        };
         self.write(|db| {
             let mut gone = 0_usize;
             for (id, root) in found.iter().filter(|(id, _)| *id != home) {
                 gone = gone.saturating_add(usize::from(gather(db, (*id, root), home)?));
             }
+            if let Some(user) = std::env::var_os("HOME") {
+                restore_imports(db, home, &Path::new(&user).join(".t3/scratch"), None)?;
+            }
             Ok(gone)
+        })
+    }
+
+    /// Reconnect one imported chat to its own recorded T3 scratch directory.
+    /// # Errors
+    /// Rejects redirected, unrelated, replaced and missing folders.
+    pub fn restore_import_folder(&self, thread: i64) -> Result<()> {
+        let user =
+            std::env::var_os("HOME").ok_or_else(|| Error::Invalid("Missing home folder".into()))?;
+        let scratch = Path::new(&user).join(".t3/scratch");
+        let home = self
+            .scratch_id()?
+            .ok_or_else(|| Error::Invalid("Missing scratch project".into()))?;
+        self.write(|db| {
+            let t = Self::stored_thread(db, thread)?;
+            crate::check(
+                t.project == home
+                    && t.folder
+                        .as_ref()
+                        .is_some_and(|p| Path::new(p).parent() == Some(&scratch)),
+                "Select an imported T3 scratch thread",
+            )?;
+            restore_imports(db, home, &scratch, Some(thread))?;
+            Self::context_roots(db, home, thread)?;
+            Ok(())
         })
     }
 
@@ -204,7 +280,10 @@ impl Store {
     #[must_use]
     pub fn is_scratch(&self, project: &Project) -> bool {
         let folder = self.scratch_folder();
-        matches!(project.roots.as_slice(), [root] if folder.as_os_str() == root.as_str())
+        project
+            .roots
+            .first()
+            .is_some_and(|root| folder.as_os_str() == root.as_str())
     }
 
     /// Projects that stand for no project: the place for threads without one,
@@ -236,6 +315,18 @@ impl Store {
             .collect()
     }
 
+    fn scratch_id(&self) -> Result<Option<i64>> {
+        let folder = self.scratch_folder();
+        Ok(self
+            .db()?
+            .query_row(
+                "SELECT id FROM projects WHERE json_extract(roots,'$[0]')=? ORDER BY id LIMIT 1",
+                [folder.to_string_lossy().as_ref()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// The place for threads without a project, made on first use.
     /// # Errors
     /// Reports a folder that cannot be made and storage failures.
@@ -249,19 +340,27 @@ impl Store {
             .to_str()
             .ok_or_else(|| Error::Invalid("Folder name needs UTF-8".into()))?
             .to_owned();
-        let roots = serde_json::to_string(&[&path])?;
-        let known: Option<i64> = self
-            .db()?
-            .query_row(
-                "SELECT id FROM projects WHERE roots=? ORDER BY id LIMIT 1",
-                [&roots],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match known {
-            Some(id) => Ok(id),
-            None => self.project(NAME, &[path]),
+        crate::folder::verify(&path)?;
+        if let Some(id) = self.scratch_id()? {
+            self.verify_directory(id, &path)?;
+            return Ok(id);
         }
+        // Two agents can detach for the first time together. Recheck after
+        // taking the writer lock so both move to the same Chats section.
+        self.write(|db| {
+            db.execute(
+                "INSERT INTO projects(name,roots) SELECT ?1,json_array(?2)
+                 WHERE NOT EXISTS(SELECT 1 FROM projects WHERE json_extract(roots,'$[0]')=?2)",
+                params![NAME, path],
+            )?;
+            let id = db.query_row(
+                "SELECT id FROM projects WHERE json_extract(roots,'$[0]')=? ORDER BY id LIMIT 1",
+                [&path],
+                |row| row.get(0),
+            )?;
+            crate::folder::verify_root(db, id, &path)?;
+            Ok(id)
+        })
     }
 }
 
@@ -321,6 +420,41 @@ mod tests {
         let next = store.thread(home, "Codex", None)?;
         assert_eq!(Store::context_roots(&store.writer()?, home, next)?.len(), 1);
         assert_eq!(store.thread_by_id(next)?.folder, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_handoff_in_an_imported_scratch_folder_keeps_its_scope() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let base = dir.path().canonicalize()?;
+        let store = Store::at(base.join("data"))?;
+        let scratch = base.join(".t3/scratch");
+        let path = scratch.join("old-thread");
+        std::fs::create_dir_all(&path)?;
+        let folder = path.to_string_lossy();
+        let home = store.scratch()?;
+        store.add_root(home, &base.display().to_string())?;
+        assert_eq!(store.scratch()?, home);
+        let source = store.project("Imported", &[scratch.display().to_string()])?;
+        let id = store.thread(source, "Codex", None)?;
+        let db = store.writer()?;
+        super::bring(&db, (id, source), &folder)?;
+        db.execute(
+            "INSERT INTO messages(thread,role,body) VALUES(?,'user','hi')",
+            [id],
+        )?;
+        store.gather_loose()?;
+        let branch = store.handoff(id, "Codex", "Claude", (None, None))?;
+        store.delivery_target(branch, "Claude")?;
+        db.execute(
+            "DELETE FROM loose_folders WHERE project=? AND path=?",
+            rusqlite::params![home, folder],
+        )?;
+        assert!(store.delivery_target(branch, "Claude").is_err());
+        super::restore_imports(&db, home, &scratch, Some(branch))?;
+        store.delivery_target(branch, "Claude")?;
+        assert_eq!(Store::context_roots(&db, home, branch)?, [folder.as_ref()]);
+        assert!(store.set_folder(branch, Some("/")).is_err());
         Ok(())
     }
 

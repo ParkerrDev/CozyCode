@@ -1,20 +1,20 @@
-# Share a tab with P3 Code
+# Share a tab with CozyCode
 
 ## Open a reviewed link
 
-Run `p3code tool browser install brave` to register the native host after
+Run `cozycode tool browser install brave` to register the native host after
 installing the bundle. In `brave://extensions`, enable developer mode and
 choose **Load unpacked** with the printed directory. If you already loaded
 the extension, reload it after an update. Check for version 0.2.0.
 
-1. On an HTTP or HTTPS page, press Ctrl+Shift+Y or click P3 Code. **ON**
+1. On an HTTP or HTTPS page, press Ctrl+Shift+Y or click CozyCode. **ON**
    means local tools running as your user can read visible page content.
    The [suggested shortcut](https://developer.chrome.com/docs/extensions/reference/api/commands)
    uses Command on Mac. If it conflicts, choose one at `brave://extensions/shortcuts`.
-2. Give the agent the `shared_tab` tool from `p3code tool browser mcp`.
+2. Give the agent the `shared_tab` tool from `cozycode tool browser mcp`.
    It can read a `snapshot` and request `follow` with the selected link ID.
-   The terminal equivalents are `p3code tool browser snapshot` and
-   `p3code tool browser follow LINK_ID`.
+   The terminal equivalents are `cozycode tool browser snapshot` and
+   `cozycode tool browser follow LINK_ID`.
 3. When the badge shows **?**, use the shortcut or icon again. Check the
    destination. Return denies by default. Tab then Return opens the link.
    Escape closes the popup and leaves the request pending until it times out.

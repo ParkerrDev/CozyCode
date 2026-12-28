@@ -17,7 +17,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "store"))
 from forms.log import Delete, MAGIC, Put, record
 from schema_cases import OPTIONAL, future_files, optional, renamed, retyped, typed_tables, wrong_last
 
-FUTURE = b"This workspace uses a newer format. Update P3 Code before opening it.\n"
+FUTURE = b"This workspace uses a newer format. Update CozyCode before opening it.\n"
 
 
 def contents(folder):
@@ -78,7 +78,7 @@ def refused(args, reason=FUTURE):
     with window(d.CLI, *args) as w:
         assert w.child.wait(timeout=6) == 2
         err = w.child.stderr.read()
-        assert err == b"P3 Code: " + reason, (args, err, reason)
+        assert err == b"CozyCode: " + reason, (args, err, reason)
         assert not select.select([w.master], [], [], 0)[0]  # No raw mode or alternate screen.
 
 
@@ -107,14 +107,14 @@ def modes(root):
         path.write_bytes(data)
         before = contents(store)
         for command in args:
-            refused(command, b"Incompatible workspace format. Check your P3 Code version before opening it.\n")
+            refused(command, b"Incompatible workspace format. Check your CozyCode version before opening it.\n")
             assert contents(store) == before and not private.exists()
         path.unlink()
     usage = store / "reply_usage.ktb"
     usage.write_bytes(retyped(usage.read_bytes()))
     before = contents(store)
     for command in args:
-        refused(command, b"Incompatible workspace format. Check your P3 Code version before opening it.\n")
+        refused(command, b"Incompatible workspace format. Check your CozyCode version before opening it.\n")
         assert contents(store) == before and not private.exists()
     assert not child.with_suffix(".ran").exists()
     print("opening: viewer, editor and configured delivery stopped before PTY, identity and private slot")
@@ -189,7 +189,7 @@ def recheck(root):
             log.write_bytes(b"KTL3")
             previous = contents(store)
             fcntl.flock(lock, fcntl.LOCK_UN)
-            assert w.child.wait(timeout=5) == 2 and w.child.stderr.read() == b"P3 Code: " + FUTURE
+            assert w.child.wait(timeout=5) == 2 and w.child.stderr.read() == b"CozyCode: " + FUTURE
             assert not select.select([w.master], [], [], 0)[0]
     assert contents(private) == before and contents(store) == previous
     log.unlink()
@@ -199,7 +199,7 @@ def recheck(root):
         previous = contents(store)
         os.write(w.master, RELOAD)
         assert read_until(w.master, LEAVE) == LEAVE
-        assert w.child.wait(timeout=5) == 2 and w.child.stderr.read() == b"P3 Code: " + FUTURE
+        assert w.child.wait(timeout=5) == 2 and w.child.stderr.read() == b"CozyCode: " + FUTURE
     assert contents(store) == previous and contents(private) == before
     print("opening: competing writer, private recovery unchanged, future version on reload restored PTY")
 

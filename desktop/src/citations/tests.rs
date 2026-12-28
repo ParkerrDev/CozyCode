@@ -154,7 +154,7 @@ else:
     pump_until(&mut rt, |s| {
         s.jobs
             .get(&1)
-            .is_some_and(|j| j.live.reply.contains("shared draft"))
+            .is_some_and(|j| j.live.reply().contains("shared draft"))
     })?;
     frames(&mut rt);
     Ok(rt)
@@ -216,6 +216,7 @@ fn live_source_matches_a_multiline_span_before_falling_back_to_unique_text() -> 
         turn: turn.clone(),
         elapsed_ms: 2100,
         tools: 0,
+        notes: false,
     });
     m.body = "**Repeat** this.\n\n**Repeat** this.\n\nNext.".into();
     let start = m.body.rfind("Repeat").context("second")?;

@@ -5,7 +5,7 @@ description: Look up, compare, filter, and rank AI models using Artificial Analy
 
 # Artificial Analysis
 
-For a quick look at scores, run `boocode models QUERY`. It reads the copy saved on this computer, needs no key and says how old it is. Use the MCP server for anything more.
+For a quick look at scores, run `cozycode models QUERY`. It reads the copy saved on this computer, needs no key and says how old it is. Use the MCP server for anything more.
 
 The default `public` edition reads Artificial Analysis directly from its website. It works without a login or API key.
 

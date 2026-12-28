@@ -188,9 +188,9 @@ def suite(root):
     ):
         code, out, err, _ = run("S", diagnostic=msg)
         assert code == 2 and not out
-        visible = err.startswith(b"P3 Code: " + msg.rstrip(b"\n")) and msg != b"\n"
+        visible = err.startswith(b"CozyCode: " + msg.rstrip(b"\n")) and msg != b"\n"
         if msg == b"no newline":
-            assert visible and err == b"P3 Code: no newline\n"
+            assert visible and err == b"CozyCode: no newline\n"
         elif msg in (b"ok\n", b"x" * 240 + b"\n", b"Z" * 240):
             assert visible, (msg, err)
         else:

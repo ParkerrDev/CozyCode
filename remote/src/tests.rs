@@ -989,3 +989,56 @@ async fn draft_edits_require_control_and_stale_replays_do_not_change_the_project
     assert_eq!(store.prompts("")?, Vec::<String>::new());
     Ok(())
 }
+
+#[tokio::test]
+async fn desktop_builds_are_read_only_and_require_a_sync_pairing() -> Result<()> {
+    use super::sync::builds::{INDEX, LINUX, MAC};
+    let dir = tempfile::tempdir()?;
+    write_fixture(dir.path())?;
+    let store = Store::at(dir.path())?;
+    let mut access = Access::from_file(&dir.path().join("key"))?;
+    access.sync = true;
+    access.control = true;
+    let issuer = access.issuer();
+    let app = router(store.clone(), access, std::sync::Arc::default());
+    let sync = claim(&app, &store, &issuer, Scope::Sync).await?;
+    assert_eq!(
+        authenticated(&app, &sync, INDEX, None).await?.status(),
+        StatusCode::NOT_FOUND
+    );
+    let folder = dir.path().join("desktop-builds");
+    fs::create_dir(&folder)?;
+    for (name, route) in [
+        ("index.json", INDEX),
+        ("macos-aarch64.tar.gz", MAC),
+        ("linux-x86_64.tar.gz", LINUX),
+    ] {
+        fs::write(folder.join(name), name)?;
+        let response = authenticated(&app, &sync, route, None).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await?.as_ref(),
+            name.as_bytes()
+        );
+        assert_eq!(
+            authenticated(&app, &sync, route, Some("bad"))
+                .await?
+                .status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+    }
+    for scope in [Scope::View, Scope::Control] {
+        let token = claim(&app, &store, &issuer, scope).await?;
+        assert_eq!(
+            authenticated(&app, &token, INDEX, None).await?.status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    fs::remove_file(folder.join("index.json"))?;
+    std::os::unix::fs::symlink(dir.path().join("key"), folder.join("index.json"))?;
+    assert_eq!(
+        authenticated(&app, &sync, INDEX, None).await?.status(),
+        StatusCode::NOT_FOUND
+    );
+    Ok(())
+}

@@ -135,7 +135,7 @@ fn cases() -> Result<String> {
         ("omarchy", " Panel\t!? "),
         ("p3code", "panel"),
         ("tasto", "panel"),
-        ("boocode", "panel"),
+        ("cozycode", "panel"),
         ("p3code", " \u{a0}"),
     ] {
         let target = if dest == "omarchy" {
@@ -151,11 +151,11 @@ fn cases() -> Result<String> {
         result(&mut out, &db, store.suggest(target, name))?;
     }
     for (pid, exe) in [
-        (100, "boocode"),
-        (101, "/usr/share/omarchy/boocode-desktop"),
-        (102, "/synthetic/boocode-remote"),
-        (103, "boocode-desktop.old"),
-        (104, "/usr/share/omarchy/boocode-helper"),
+        (100, "cozycode"),
+        (101, "/usr/share/omarchy/cozycode-desktop"),
+        (102, "/synthetic/cozycode-remote"),
+        (103, "cozycode-desktop.old"),
+        (104, "/usr/share/omarchy/cozycode-helper"),
     ] {
         writeln_capture(&mut out, &store, &db, (pid, exe, "11"))?;
     }

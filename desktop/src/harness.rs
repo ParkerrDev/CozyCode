@@ -134,11 +134,11 @@ impl Studio {
             Reach::Project => {
                 "New threads edit the project's files. MCP servers and commands that need a question are refused."
             }
-            Reach::Sudo => "New threads run any command, sudo too, without stopping to ask.",
+            Reach::Sudo => "New threads allow tools, connectors and sudo without asking.",
         };
         list = list.child(self.launch_row("reach", "Agent access", about, self.reach_choice()));
         let about = if self.data.password {
-            "Saved in your login keyring. BooCode types it for agents, who never see it."
+            "Saved in your login keyring. CozyCode types it for agents, who never see it."
         } else {
             "Asked for once, the first time an agent needs it. You can save it now."
         };
@@ -150,7 +150,7 @@ impl Studio {
         ));
         list = list.child(self.launch_row(
             "control",
-            "Agents manage BooCode",
+            "Agents manage CozyCode",
             crate::control::ABOUT,
             self.control_choice(),
         ));

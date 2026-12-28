@@ -191,7 +191,7 @@ impl Style<'_> {
                     .radius(20.)
                     .fill(self.bubble)
                     .child(
-                        text(m.body.clone())
+                        text(m.shown.as_ref().unwrap_or(&m.body).clone())
                             .font(self.font(16., 400.))
                             .color(self.text)
                             .wrap_anywhere()

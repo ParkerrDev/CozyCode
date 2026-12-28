@@ -14,14 +14,20 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 /// The code block copied last, by its words.
 pub type Copied = Option<u64>;
 
-fn digest(source: &str) -> u64 {
+pub(crate) fn digest(source: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     source.hash(&mut hasher);
     hasher.finish()
 }
 
 impl Studio {
-    pub(crate) fn prose(&self, source: &str, error: bool, marks: Marks<'_>) -> El {
+    pub(crate) fn prose(
+        &self,
+        thread: Option<i64>,
+        source: &str,
+        error: bool,
+        marks: Marks<'_>,
+    ) -> El {
         let c = self.data.colors;
         let body = col().w_full().max_w(self.column_width());
         if !crate::find::formatted(source, self.display.chat.plain || error) {
@@ -37,13 +43,19 @@ impl Studio {
             );
         }
         let copied = self.pending.code;
-        let document = Markdown::new(source)
+        let (source, media) = self.reply_media(thread, source);
+        let document = Markdown::new(source.as_ref())
             .selectable(true)
             .wrap_code(self.options.now.wrap)
             .highlights(marks.markdown())
             .code_frame(move |card, frame| code_card(card, frame, c, copied))
             .code_frame_key((copied, format!("{:?}", (c.text, c.surface))))
-            .on_link_tx(|s: &mut Self, url, tx| s.open_words(url, tx));
+            .on_link_tx(move |s: &mut Self, url, tx| {
+                if !s.open_media(thread, url, tx) {
+                    s.open_words(url, tx);
+                }
+            });
+        let document = media.decorate(document, c, f32::from(self.options.now.media_size));
         body.child(document.render(&self.prose_style()))
     }
 

@@ -131,7 +131,7 @@ impl Studio {
             .filter_map(|pane| {
                 let place = (pane.target.project, pane.target.thread);
                 let track = self.typed.tracks.get(&pane.number);
-                let same = track.map_or(pane.draft.text.is_empty(), |t| {
+                let same = track.map_or(pane.draft.text.trim().is_empty(), |t| {
                     t.raw == pane.draft.text && t.place == place
                 });
                 (!same).then_some((pane.number, place))
@@ -147,7 +147,11 @@ impl Studio {
             return;
         };
         let raw = pane.draft.text.clone();
-        let body = crate::references::markdown(&pane.draft);
+        let body = if raw.trim().is_empty() {
+            String::new()
+        } else {
+            crate::references::markdown(&pane.draft)
+        };
         let now = crate::threads::clock::unix();
         let track = self.typed.tracks.entry(number).or_insert_with(|| Track {
             place,

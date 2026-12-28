@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Upgrade a private Linux install twice and ensure an unrelated command survives."""
+import fcntl
 import filecmp
+import sqlite3
+import time
 import json
 import os
 from pathlib import Path
@@ -23,6 +26,11 @@ with tempfile.TemporaryDirectory() as folder:
     binary.mkdir(parents=True)
     with tarfile.open(archive, 'r:gz') as tar:
         tar.extractall(package, filter='data')
+    assert not (package/'tools/bin/keep').exists()
+    assert not (package/'tools/bin/elevate').exists()
+    assert (package/'tools/keep/plugin/opencode/keep.js').is_file()
+    subprocess.run([sys.executable, '-B', root/'tests/restart_check.py',
+                    package/'omarchycode-desktop'], check=True, timeout=40)
     # The first update meets an install from before the terminal app.
     for suffix in suffixes[:3]:
         shutil.copy2(previous/('omarchycode'+suffix), binary)
@@ -44,17 +52,40 @@ with tempfile.TemporaryDirectory() as folder:
     extension = bundle/'browser/extension'
     extension.mkdir(parents=True)
     for asset in (package/'extension').iterdir():
-        (extension/asset.name).write_text('Previous '+asset.name)
+        if asset.name != 'wordmark.svg':
+            (extension/asset.name).write_text('Previous '+asset.name)
     personal = extension/'local.txt'
     personal.write_text('User file')
-    collision = binary/'boocode'
-    collision.write_text('Existing command')
-    assert subprocess.run([command], cwd=package, env=env, timeout=30).returncode
-    assert collision.read_text() == 'Existing command'
-    assert proxy.read_text() == 'Previous proxy'
-    assert host.read_text() == 'Previous host'
+    for prefix in ('cozycode', 'boocode'):
+        collision = binary/prefix
+        collision.write_text('Existing command')
+        assert subprocess.run([command], cwd=package, env=env, timeout=30).returncode
+        assert collision.read_text() == 'Existing command'
+        assert proxy.read_text() == 'Previous proxy'
+        assert host.read_text() == 'Previous host'
+        assert filecmp.cmp(previous/'omarchycode',binary/'omarchycode',shallow=False)
+        collision.unlink()
+    lock = os.open(binary, os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for installer in (command, root/'bin/install'):
+            result = subprocess.run([installer], env=env, timeout=10)
+            assert result.returncode == 75, result
+    finally:
+        os.close(lock)
+    print('PASS source and package installers honor the same lock')
+    record = bundle.parent/'install.json'
+    record.write_text('{"path":"old","build":"old"}')
+    future = home/'future'
+    future.mkdir()
+    with sqlite3.connect(future/'state.db') as db:
+        db.execute('PRAGMA user_version=99')
+        result = subprocess.run([command], cwd=package, timeout=60,
+                                env=dict(env, TASTO_HOME=str(future)))
+        assert result.returncode and db.execute('PRAGMA user_version').fetchone() == (99,)
     assert filecmp.cmp(previous/'omarchycode',binary/'omarchycode',shallow=False)
-    collision.unlink()
+    assert not (binary/'omarchycode-terminal').exists()
+    print('PASS future schema refused before publication')
     # Fail once just before publishing the new manifest. Restore every
     # previous browser component even though the host has already moved.
     fault = home/'fault'
@@ -75,9 +106,57 @@ exec /usr/bin/mv "$@"
     assert host.read_text() == 'Previous host' and proxy.read_text() == 'Previous proxy'
     assert (bundle/'run').read_text() == 'Previous dispatcher'
     for asset in (package/'extension').iterdir():
-        assert (extension/asset.name).read_text() == 'Previous '+asset.name
+        if asset.name == 'wordmark.svg':
+            assert not (extension/asset.name).exists()
+        else:
+            assert (extension/asset.name).read_text() == 'Previous '+asset.name
     assert not list(bundle.glob('.p3code.*'))
+    assert json.loads(record.read_text())['build'] == 'old'
+    assert not os.path.lexists(binary/'cozycode-terminal')
+    assert not os.path.lexists(binary/'boocode-terminal')
+    assert not list(binary.glob('.cozycode.*'))
     print('PASS interrupted browser upgrade restored the previous host, proxy and extension')
+    # The old process holds its turn while the new tools open the same database.
+    state = home/'active'
+    state.mkdir()
+    active = dict(env, TASTO_HOME=str(state), OMARCHYCODE_KEEP='off')
+    (state/'providers.json').write_text(json.dumps([dict(name='Echo', command='sh', args=[
+        '-c', 'cat >/dev/null; touch started; for i in $(seq 1 1800); do if test -f release; then echo finished; exit 0; fi; sleep 0.1; done; exit 1'
+    ])]))
+    def query(*args, program='omarchycode'):
+        return json.loads(subprocess.check_output([binary/program, *args],
+                          cwd=state, env=active, timeout=20))
+    tid = str(query('new', '1', 'Echo'))
+    worker = subprocess.Popen([binary/'omarchycode', 'send', tid, 'one prompt'],
+                              cwd=state, env=active, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for _ in range(300):
+            if (state/'started').exists() or worker.poll() is not None:
+                break
+            time.sleep(0.05)
+        assert (state/'started').exists(), worker.poll()
+        turn = query('inspect', tid)['turn']
+        assert turn
+        subprocess.run([command], cwd=package, env=active, timeout=80, check=True)
+        for program in ('cozycode', 'boocode'):
+            assert query('inspect', tid, program=program)['turn'] == turn
+        launcher = (home/'.local/share/applications/omarchycode.desktop').read_text().splitlines()
+        assert 'Name=CozyCode' in launcher and 'Exec=cozycode open' in launcher
+        assert json.loads(record.read_text()) == {}
+    finally:
+        (state/'release').touch()
+        try:
+            output, errors = worker.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            worker.kill()
+            worker.wait()
+            raise
+    assert worker.returncode == 0, errors
+    assert query('inspect',tid)['status'] == 'idle'
+    with sqlite3.connect(state/'state.db') as db:
+        rows = db.execute('SELECT role,body FROM messages WHERE thread=? ORDER BY id',(tid,)).fetchall()
+        assert [(role,body.strip()) for role,body in rows] == [('user','one prompt'),('assistant','finished')], rows
+    print('PASS running worker committed exactly once after replacement')
     for _ in range(2):
         subprocess.run([command],cwd=package,env=env,timeout=45,check=True)
         assert filecmp.cmp(package/'mcp-lazy',proxy,shallow=False)
@@ -90,6 +169,8 @@ exec /usr/bin/mv "$@"
         assert filecmp.cmp(package/'run',bundle/'run',shallow=False)
         for asset in (package/'extension').iterdir():
             assert filecmp.cmp(asset,extension/asset.name,shallow=False)
+        assert filecmp.cmp(root/'assets/wordmark.svg',extension/'wordmark.svg',shallow=False)
+        assert filecmp.cmp(root/'assets/icon.svg',home/'.local/share/icons/hicolor/scalable/apps/omarchycode.svg',shallow=False)
         assert personal.read_text() == 'User file'
         reply = subprocess.run([binary/'p3code','tool','browser','mcp'], env=env, check=True,
                                input=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
@@ -97,7 +178,8 @@ exec /usr/bin/mv "$@"
         schema = json.loads(reply.stdout)['result']['tools'][0]['inputSchema']
         assert 'follow' in schema['properties']['action']['enum']
         for suffix in suffixes:
-            alias = binary/('boocode'+suffix)
+            alias = binary/('cozycode'+suffix)
+            assert os.readlink(binary/('boocode'+suffix)) == 'omarchycode'+suffix
             assert os.readlink(binary/('p3code'+suffix)) == 'omarchycode'+suffix
             assert os.readlink(alias) == 'omarchycode'+suffix
             assert filecmp.cmp(release/('omarchycode'+suffix),alias,shallow=False)

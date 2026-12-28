@@ -202,7 +202,7 @@ impl Studio {
         for pane in self.panes() {
             let project = pane.target.project;
             let thread = pane.target.thread.and_then(|id| self.thread(id));
-            let title = thread.map_or("New thread", |t| self.display_title(t));
+            let title = thread.map_or(super::view::unsent(pane.target), |t| self.display_title(t));
             let mut tab = button(
                 format!("tab-{}", pane.number),
                 format!("{title}, {}", self.project_name(project)),
@@ -216,7 +216,7 @@ impl Studio {
                     .font(CAPTION.mono())
                     .color(c.muted),
             )
-            .child(self.project_mark(project, 14.))
+            .child(self.target_mark(pane.target, 14.))
             .child(
                 text(title.to_owned())
                     .font(CAPTION)

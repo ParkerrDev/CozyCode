@@ -2,6 +2,7 @@
 //! opened here again. A pane leaves only once the terminal has what was
 //! written in it.
 mod start;
+pub(crate) use start::project_command;
 #[cfg(test)]
 mod tests;
 mod view;

@@ -4,7 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 name=${1:-list}
 if [ "$#" -gt 0 ]; then shift; fi
 
-fail() { printf 'boocode: %s\n' "$1" >&2; exit 2; }
+fail() { printf 'cozycode: %s\n' "$1" >&2; exit 2; }
 external() {
   command -v "$1" >/dev/null || fail "$1 is unavailable on this device"
   exec "$@"
@@ -18,7 +18,7 @@ built() {
 case "$name" in
   list)
     printf '%s\n' 'sync      status | now | lazy on|off | login SERVER | auth status | secret list' \
-      'keep      ls | mcp | help' 'agent-browser  status | mcp | call TOOL JSON' 'lazy      --name SERVER -- COMMAND ...' \
+      'passwords ls | help' 'agent-browser  status | mcp | call TOOL JSON' 'lazy      --name SERVER -- COMMAND ...' \
       'browser   install BROWSER | snapshot | click LINK_ID | follow LINK_ID | up | down | top | bottom | mcp' \
       'workspace help' 'shared    install | uninstall' 'chat      ask | turn | CHATGPT-AGENT-ARGS' \
       'sudo      mcp | doctor | help' 'openair   mcp | status | devices' 'brainshell --help' ;;
@@ -30,10 +30,10 @@ case "$name" in
     esac
     exec python3 -B "$here/sync/agent-sync" "$@" ;;
   lazy) built mcp-lazy "$@" ;;
-  keep) built keep "$@" ;;
+  keep|passwords) fail 'Run cozycode passwords' ;;
   agent-browser) built agent-browser "$@" ;;
   browser) built omarchycode-browser "$@" ;;
-  workspace) fail 'the CLI runs the workspace itself. Run boocode tool workspace' ;;
+  workspace) fail 'the CLI runs the workspace itself. Run cozycode tool workspace' ;;
   shared)
     case "${1:-}" in
       install|uninstall) exec "$here/shared/$1.sh" ;;
@@ -43,7 +43,7 @@ case "$name" in
     if [ "${1:-}" = ask ]; then built omarchycode-chat; fi
     if [ "${1:-}" = turn ]; then built omarchycode-chat turn; fi
     exec "$here/chatgpt/bin/chatgpt-agent" "$@" ;;
-  sudo|elevate) fail 'the CLI runs this itself. Run boocode sudo' ;;
+  sudo|elevate) fail 'the CLI runs this itself. Run cozycode sudo' ;;
   openair)
     case "${1:-status}" in
       mcp) external openair-mcp ;;
@@ -51,5 +51,5 @@ case "$name" in
       *) fail 'choose openair mcp, status or devices' ;;
     esac ;;
   brainshell) external brainshell "$@" ;;
-  *) fail 'unknown integration. Run boocode tool list' ;;
+  *) fail 'unknown integration. Run cozycode tool list' ;;
 esac

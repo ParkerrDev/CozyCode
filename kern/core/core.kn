@@ -1,4 +1,4 @@
-# P3 Code's core rules over UTF-8 byte slices. `core RULE` reads framed
+# CozyCode's core rules over UTF-8 byte slices. `core RULE` reads framed
 # cases on standard input and writes one framed result per case: a
 # little-endian u32 length, then a tag (= value, - none, ! not UTF-8) and
 # the value. Fields live in inp and are named by start and byte length.

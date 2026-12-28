@@ -316,7 +316,7 @@ impl Studio {
                         ))
                         .child(self.report_button(
                             "report-code",
-                            "BooCode",
+                            "CozyCode",
                             Action::Compose(Destination::Code),
                         )),
                 );

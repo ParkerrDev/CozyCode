@@ -26,8 +26,14 @@ pub struct Pane {
     pub draft: TextEdit,
     pub files: Vec<omarchycode::DraftFile>,
     pub quotes: Vec<crate::citations::Draft>,
+    /// Paste tickets stay with the draft when its pane is reused.
+    pub incoming: Vec<u64>,
+    /// A send waiting for those files, with its queue priority.
+    pub after_files: Option<bool>,
     pub organizer: bool,
     pub queue: crate::outbox::Queue,
+    /// The next message begins a new session.
+    pub fresh: bool,
 }
 
 impl Pane {
@@ -41,16 +47,19 @@ impl Pane {
             quotes: Vec::new(),
             organizer: false,
             queue: crate::outbox::Queue::default(),
+            incoming: Vec::new(),
+            after_files: None,
+            fresh: false,
         }
     }
     pub fn organizing(&self) -> bool {
         omarchycode::organize::triggered(&self.draft.text)
     }
     pub fn has_draft(&self) -> bool {
-        self.composing() || !self.queue.is_empty()
+        self.composing() || !self.queue.is_empty() || !self.incoming.is_empty()
     }
     pub fn composing(&self) -> bool {
-        !self.draft.text.is_empty() || !self.files.is_empty() || !self.quotes.is_empty()
+        !self.draft.text.trim().is_empty() || !self.files.is_empty() || !self.quotes.is_empty()
     }
     pub fn prompt(&self) -> String {
         format!("pane-{}/prompt", self.number)
@@ -102,11 +111,12 @@ impl Studio {
         match action {
             PaneAction::Show(panel) => self.show(panel, tx),
             PaneAction::Reply(id, v) => self.respond(id, v, tx),
-            PaneAction::Fork(id, v) => self.write(crate::Change::Branch(id, v, None, false)),
+            PaneAction::Fork(id, v) => self.write(crate::Change::Branch(id, v)),
             PaneAction::Zoom => self.zoom(tx),
             PaneAction::Tall => self.toggle_tall(self.active.number, tx),
             PaneAction::File(input) => self.file_action(input, tx),
             PaneAction::InsertPath => self.choose_path(tx),
+            PaneAction::Send if self.waits_for_files(false) => (),
             PaneAction::Send => self.submit(),
             PaneAction::Stop(worker) => {
                 if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id))
@@ -181,11 +191,10 @@ impl Studio {
             self.persist();
         } else if let Some(message) = error {
             self.pending.quit = false;
+            self.cancel_restart();
             self.note = Some(message);
         }
-        if self.pending.quit && self.pending.layout == RequestState::Idle {
-            tx.quit();
-        }
+        self.quit_if_ready(tx);
     }
 
     pub fn split(&mut self, parent: Option<i64>, provider: String, tx: &mut Tx) {
@@ -231,6 +240,15 @@ impl Studio {
         let pane = self.resume(number, target, provider);
         self.add_pane(pane);
         true
+    }
+
+    /// Opens a pane beside the others and works in it.
+    pub fn open_pane(&mut self, pane: Pane) {
+        let number = pane.number;
+        self.close_menus();
+        self.add_pane(pane);
+        self.expanded = false;
+        self.activate(number);
     }
 
     fn mount_split(&mut self, pane: Pane, tx: &mut Tx) {
@@ -362,15 +380,10 @@ impl Studio {
             return;
         }
         self.panel = None;
-        if let Some(id) = target.thread {
-            let existing = self
-                .panes()
-                .find(|p| p.target.thread == Some(id))
-                .map(|p| p.number);
-            if let Some(number) = existing {
-                self.focus_pane(number, tx);
-                return;
-            }
+        if let Some(number) = target.thread.and_then(|id| self.thread_pane(id)) {
+            self.close_menus();
+            self.focus_pane(number, tx);
+            return;
         }
         if self.active.target != target {
             let slot = self.active.number;
@@ -410,7 +423,8 @@ impl Studio {
             self.select(target, tx);
             return;
         };
-        self.add_pane(Pane::new(number, target, thread.provider));
+        let pane = self.resume(number, target, thread.provider);
+        self.add_pane(pane);
         self.expanded = false;
         self.focus_pane(number, tx);
         self.track_threads();

@@ -11,7 +11,7 @@ use crate::scrub::Scrubbers;
 use crate::settings::{self, LONGEST};
 use crate::store::Keyring;
 use crate::{audit, clip, exposure, files, make, tools};
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use serde_json::{json, Value};
 
 /// The version of these requests.
@@ -43,7 +43,7 @@ pub enum Error {
     #[error(transparent)]
     Make(#[from] make::Error),
     #[error(transparent)]
-    Secret(#[from] boocode_sudo::secret::Error),
+    Secret(#[from] cozycode_sudo::secret::Error),
     #[error(transparent)]
     Import(#[from] crate::import::Error),
     #[error(transparent)]

@@ -24,7 +24,8 @@ pub enum Input {
     Open(i64, i64),
     Save,
     Cancel,
-    /// Answer it again in a branch. The original stays.
+    Select(i64, i64, i64),
+    /// Send a new version here, preserving the other continuation.
     Again,
     /// Look at what it said that many edits ago. Zero is the text being edited.
     Back(u32),
@@ -36,6 +37,8 @@ pub struct InPlace {
     first: String,
     earlier: Option<omarchycode::Revision>,
     saving: bool,
+    // A queued send authorizes the destination shown when editing began.
+    destination: Option<omarchycode::DeliveryTarget>,
 }
 
 impl InPlace {
@@ -73,6 +76,10 @@ impl Studio {
             first: body,
             earlier: None,
             saving: false,
+            destination: match what {
+                What::Queued(thread, _) => self.queue_destination(thread).ok(),
+                What::Message(..) => None,
+            },
         });
         self.note = None;
         tx.focus(FIELD, false);
@@ -91,9 +98,26 @@ impl Studio {
             }
             Input::Save => self.save_in_place(tx),
             Input::Cancel => self.leave_in_place(tx),
-            Input::Again => self.answer_again(),
+            Input::Again => self.send_in_place(tx),
+            Input::Select(thread, current, next) => {
+                if self.inplace.is_none() && !self.thread_running(thread) {
+                    self.write(Change::SelectVersion(thread, current, next));
+                }
+            }
             Input::Back(depth) => self.look_back(depth),
         }
+    }
+
+    pub fn selected_version(&mut self, thread: i64, next: i64, before: Option<i64>, tx: &mut Tx) {
+        self.find.invalidate(thread);
+        self.reports.remove(&thread);
+        self.position_page(thread, before);
+        self.reading
+            .entry(thread)
+            .or_default()
+            .landing
+            .set(Some(next));
+        tx.scroll_key_to(format!("message-{next}"), 24.);
     }
 
     fn leave_in_place(&mut self, tx: &mut Tx) {
@@ -124,8 +148,56 @@ impl Studio {
         }
     }
 
+    fn send_in_place(&mut self, tx: &mut Tx) {
+        let Some(edit) = self.inplace.as_ref().filter(|e| !e.saving) else {
+            return;
+        };
+        if let What::Queued(thread, tag) = edit.what {
+            let draft = edit.text.text.clone();
+            let target = edit.destination.clone();
+            match self.send_queued_edit(thread, tag, &draft, target.as_ref()) {
+                Ok(()) => self.leave_in_place(tx),
+                Err(error) => {
+                    let current = self.queue_destination(thread).ok();
+                    if let Some(edit) = &mut self.inplace {
+                        edit.destination = current;
+                        tx.focus(FIELD, false);
+                    }
+                    self.note = Some(error.to_string());
+                }
+            }
+        } else {
+            self.answer_again();
+        }
+    }
+
+    // A rejection before acceptance must not turn an edit into a follow-up.
+    pub(crate) fn restore_edit(
+        &mut self,
+        thread: i64,
+        input: &crate::worker::Submission,
+        tx: &mut Tx,
+    ) -> bool {
+        let Some(edit) = input.edit else { return false };
+        let (id, version) = edit.source();
+        if self.active.target.thread != Some(thread) || self.inplace.is_some() {
+            return false;
+        }
+        let Some(message) = self.message_by_id(id).filter(|m| m.version == version) else {
+            return false;
+        };
+        self.edit_in_place(What::Message(id, version), message.body.clone(), tx);
+        if let Some(editor) = &mut self.inplace {
+            editor.text = TextEdit::new(input.prompt.clone());
+            editor.text.set_caret(editor.text.text.len());
+            editor.text.focused = true;
+        }
+        tx.scroll_key_to("in-place-row", 24.);
+        true
+    }
+
     fn answer_again(&mut self) {
-        let Some(edit) = self.inplace.as_mut().filter(|e| !e.saving) else {
+        let Some(edit) = self.inplace.as_ref().filter(|e| !e.saving) else {
             return;
         };
         let What::Message(id, version) = edit.what else {
@@ -135,9 +207,32 @@ impl Studio {
             self.note = Some("Stop a running agent before starting another.".into());
             return;
         }
-        edit.saving = true;
+        let owner = self.panes().find_map(|pane| {
+            let thread = pane.target.thread?;
+            let history = self.data.histories.get(&thread)?;
+            history
+                .messages
+                .iter()
+                .any(|m| m.id == id)
+                .then_some((pane.number, thread))
+        });
+        let Some((number, thread)) = owner else {
+            return;
+        };
+        if self.thread_running(thread) || self.switching_account(thread) || self.pending.write {
+            self.note = Some("Wait for this turn to finish before editing.".into());
+            return;
+        }
         let draft = edit.text.text.clone();
-        self.write(Change::Branch(id, version, Some(draft), true));
+        self.activate(number);
+        if self.active.queue.recovery_full() {
+            self.note = Some("Review a paused message before sending.".into());
+            return;
+        }
+        if let Some(edit) = &mut self.inplace {
+            edit.saving = true;
+        }
+        self.write(Change::Resend(thread, id, version, draft));
     }
 
     fn look_back(&mut self, depth: u32) {
@@ -181,7 +276,7 @@ impl Studio {
 
     /// Closes the editor once its change is saved.
     pub fn edited_in_place(&mut self, done: &Done) {
-        if matches!(done, Done::Saved | Done::Branch(..))
+        if matches!(done, Done::Saved | Done::Start(..))
             && self.inplace.as_ref().is_some_and(|e| e.saving)
         {
             self.inplace = None;
@@ -198,8 +293,8 @@ impl Studio {
     fn in_place_key(&mut self, ev: &rune::KeyEvent, reply: bool, tx: &mut Tx) -> bool {
         match ev.key {
             Key::Escape => self.leave_in_place(tx),
-            // A reply has many lines, so there Enter only starts another.
-            Key::Enter if ev.mods.cmd || !(ev.mods.shift || reply) => self.save_in_place(tx),
+            Key::Enter if !reply && (ev.mods.cmd || !ev.mods.shift) => self.send_in_place(tx),
+            Key::Enter if ev.mods.cmd => self.save_in_place(tx),
             _ => return false,
         }
         true
@@ -274,10 +369,10 @@ impl Studio {
             .gap(10.)
             .border(1., c.accent.alpha(0.55))
             .child(body)
-            .child(self.editor_tools(edit))
+            .child(self.editor_tools(edit, reply))
     }
 
-    fn editor_tools(&self, edit: &InPlace) -> El {
+    fn editor_tools(&self, edit: &InPlace, reply: bool) -> El {
         let c = self.data.colors;
         let act = |key: &str, label: &'static str, input| {
             button(format!("in-place-{key}"), label, c, Action::InPlace(input))
@@ -298,31 +393,67 @@ impl Studio {
             return bar.child(quiet("return", "Back to editing", Input::Back(0)));
         }
         bar = bar.child(quiet("cancel", "Cancel", Input::Cancel));
-        if let Some(label) = self.again_label(edit) {
-            bar = bar.child(
-                quiet("again", label, Input::Again)
-                    .help("Opens a branch and answers there. This conversation stays."),
-            );
-        }
+        let (key, label, action) = if reply {
+            if matches!(edit.what, What::Message(..)) && !edit.unsaved() {
+                bar = bar.child(quiet("again", "Answer again", Input::Again));
+            }
+            ("save", "Save", Input::Save)
+        } else {
+            let help = if matches!(edit.what, What::Queued(..)) {
+                "Save in queue"
+            } else {
+                "Save without sending"
+            };
+            bar = bar.child(quiet("save", "Save", Input::Save).help(help));
+            ("again", "Send", Input::Again)
+        };
         bar.child(
-            act("save", "Save", Input::Save)
+            act(key, label, action)
                 .fill(c.accent)
                 .hover(c.accent.mix(c.text, 0.09))
-                .disabled(edit.saving)
-                .child(text("Save").font(LABEL).color(c.ink())),
+                .disabled(edit.saving || edit.text.text.trim().is_empty())
+                .child(text(label).font(LABEL).color(c.ink())),
         )
     }
 
-    fn again_label(&self, edit: &InPlace) -> Option<&'static str> {
-        let What::Message(id, _) = edit.what else {
-            return None;
+    pub fn prompt_steps(&self, pane: &crate::Pane, current: i64, busy: bool) -> Option<El> {
+        let thread = pane.target.thread?;
+        let versions = self.data.histories.get(&thread)?.versions.get(&current)?;
+        let c = self.data.colors;
+        let arrow = |key: &str, label, icon, to: Option<i64>| {
+            to.map(|next| {
+                let input = Input::Select(thread, current, next);
+                tool(
+                    format!("version-{key}-{current}"),
+                    label,
+                    icon,
+                    c,
+                    Action::InPlace(input),
+                )
+                .disabled(busy || self.inplace.is_some())
+            })
         };
-        let user = self.message_by_id(id)?.role == "user";
-        if user {
-            Some("Send again")
-        } else {
-            (!edit.unsaved()).then_some("Answer again")
-        }
+        Some(
+            row()
+                .center_y()
+                .children(arrow(
+                    "previous",
+                    "Restore previous conversation version",
+                    Icon::Back,
+                    versions.previous,
+                ))
+                .child(
+                    text(format!("{}/{}", versions.position, versions.total))
+                        .font(CAPTION)
+                        .color(c.muted),
+                )
+                .children(arrow(
+                    "next",
+                    "Restore next conversation version",
+                    Icon::Chevron,
+                    versions.next,
+                )),
+        )
     }
 
     /// Steps through what the message said before its edits.
@@ -350,7 +481,7 @@ impl Studio {
             row()
                 .center_y()
                 .gap(2.)
-                .child(
+                .children((!last).then(|| {
                     tool(
                         "in-place-older",
                         "Older version",
@@ -358,8 +489,7 @@ impl Studio {
                         c,
                         Action::InPlace(Input::Back(depth.saturating_add(1))),
                     )
-                    .disabled(last),
-                )
+                }))
                 .children((depth > 0).then(|| {
                     tool(
                         "in-place-newer",

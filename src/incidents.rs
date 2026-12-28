@@ -72,7 +72,7 @@ fn record(
 ) -> Result<i64> {
     let (pid, thread) = context;
     // Match pending reports created before the workspace rename.
-    let key = if matches!(source, "BooCode" | "P3 Code" | "Tasto") {
+    let key = if matches!(source, "CozyCode" | "BooCode" | "P3 Code" | "Tasto") {
         "pBrainCode"
     } else {
         source
@@ -90,7 +90,11 @@ fn record(
 fn source(file: &str, executable: &str) -> &'static str {
     if matches!(
         file,
-        "boocode"
+        "cozycode"
+            | "cozycode-desktop"
+            | "cozycode-remote"
+            | "cozycode-terminal"
+            | "boocode"
             | "boocode-desktop"
             | "boocode-remote"
             | "boocode-terminal"
@@ -114,7 +118,7 @@ fn source(file: &str, executable: &str) -> &'static str {
             | "omarchycode-chat"
             | "mcp-lazy"
     ) {
-        "BooCode"
+        "CozyCode"
     } else if executable.starts_with("/usr/bin/omarchy-")
         || executable.starts_with("/usr/share/omarchy/")
     {
@@ -185,7 +189,7 @@ impl Store {
         )?;
         let source = match destination {
             Destination::Omarchy => "Omarchy",
-            Destination::Code => "BooCode",
+            Destination::Code => "CozyCode",
         };
         self.write(|db| record(db, source, &label(component), "Suspected bug", (None, None)))
     }
@@ -202,7 +206,7 @@ impl Store {
         self.write(|db| {
             record(
                 db,
-                "BooCode",
+                "CozyCode",
                 &label(component),
                 &label(symptom),
                 (None, thread),

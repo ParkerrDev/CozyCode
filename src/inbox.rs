@@ -13,8 +13,10 @@ pub fn run(args: &[String]) -> Result<()> {
             use omarchycode::incidents::Destination;
             let target = match source.as_str() {
                 "omarchy" => Destination::Omarchy,
-                "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode" => Destination::Code,
-                _ => bail!("Choose omarchy or boocode"),
+                "cozycode" | "boocode" | "p3code" | "tasto" | "pbraincode" | "omarchycode" => {
+                    Destination::Code
+                }
+                _ => bail!("Choose omarchy or cozycode"),
             };
             store.suggest(target, component)?.to_string()
         }
@@ -35,14 +37,14 @@ pub fn run(args: &[String]) -> Result<()> {
         [op] if op == "open" => return show(0),
         [op, id] if op == "open" => return show(store.incident(id.parse()?)?.id),
         _ => bail!(
-            "Use inbox list [--all], suggest omarchy|boocode COMPONENT, capture PID EXE SIGNAL, show ID, draft ID, open [ID] or dismiss ID COUNT"
+            "Use inbox list [--all], suggest omarchy|cozycode COMPONENT, capture PID EXE SIGNAL, show ID, draft ID, open [ID] or dismiss ID COUNT"
         ),
     };
     writeln!(io::stdout(), "{out}")?;
     Ok(())
 }
 
-/// Open P3 Code with Omarchy's crash prompt and the core dump's logs in the
+/// Open CozyCode with Omarchy's crash prompt and the core dump's logs in the
 /// composer, unsent. Optional facts come from the crash notification.
 pub fn diagnose(args: &[String]) -> Result<()> {
     let pid = args
@@ -62,7 +64,7 @@ fn show(id: i64) -> Result<()> {
 
 pub fn integration(args: &[String]) -> Result<()> {
     let command = args.first().map_or("list", String::as_str);
-    if matches!(command, "sudo" | "elevate") {
+    if command == "sudo" {
         let mut words = args.get(1..).unwrap_or_default().to_vec();
         if words.is_empty() {
             words.push("mcp".into());

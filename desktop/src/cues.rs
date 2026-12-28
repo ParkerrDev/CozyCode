@@ -27,12 +27,14 @@ impl State {
 
 /// Where a cue is drawn: the button, its command, and the side of it that has
 /// room.
-const BUTTONS: [(&str, &str, Side); 9] = [
+const BUTTONS: [(&str, &str, Side); 11] = [
+    ("refine-part-go", "refine", Side::Top),
     ("sidebar", "sidebar", Side::Bottom),
     ("new", "new", Side::Bottom),
     ("new-bar", "new", Side::Bottom),
     ("scratch", "scratch", Side::Bottom),
     ("project", "project", Side::Bottom),
+    ("split", "split", Side::Bottom),
     ("settings", "settings", Side::Top),
     ("pulls", "github", Side::Top),
     ("providers", "usage", Side::Top),
@@ -40,13 +42,12 @@ const BUTTONS: [(&str, &str, Side); 9] = [
 ];
 
 /// The same for what the pane in use has.
-const PANE_BUTTONS: [(&str, &str, Side); 10] = [
+const PANE_BUTTONS: [(&str, &str, Side); 9] = [
     ("maximize", "zoom", Side::Bottom),
     ("close", "close", Side::Bottom),
     ("prompts", "prompts", Side::Top),
     ("actions", "actions", Side::Top),
     ("access", "access", Side::Top),
-    ("refine", "refine", Side::Top),
     ("providers", "model", Side::Top),
     ("dictate", "dictate", Side::Top),
     ("save-draft", "stash", Side::Left),

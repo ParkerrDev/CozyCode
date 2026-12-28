@@ -299,8 +299,8 @@ impl Fleet {
 
     fn usage(&self, range: &'static str) -> Result<Reply> {
         let found = self.heard(GRACE, || Query::Usage(range))?;
-        let all = found.replies.into_iter().filter_map(|(_, r)| match r {
-            Reply::Usage(usage) => Some(*usage),
+        let all = found.replies.into_iter().filter_map(|(slot, r)| match r {
+            Reply::Usage(usage) => Some((slot, *usage)),
             _ => None,
         });
         Ok(Reply::Usage(Box::new(merge::usage(all.collect()))))

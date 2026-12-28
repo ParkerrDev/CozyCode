@@ -1,17 +1,14 @@
-// keep's hooks for OpenCode: the same three rules Claude Code gets from
-// install.sh, through the same `keep hook` commands. install.sh links this
-// file into ~/.config/opencode/plugins.
+// OpenCode uses CozyCode's password hooks.
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const KEEP = join(homedir(), ".local/bin/keep");
+const COZYCODE = join(homedir(), ".local/bin/cozycode");
 
-// Run one hook on a payload. A hook that cannot run says nothing, so a
-// broken keep does not stop every tool.
+// Leave the tool unchanged if the hook cannot run.
 function hook(name, payload) {
   return new Promise((resolve) => {
-    const child = spawn(KEEP, ["hook", name], { stdio: ["pipe", "pipe", "ignore"], timeout: 15000 });
+    const child = spawn(COZYCODE, ["passwords", "hook", name], { stdio: ["pipe", "pipe", "ignore"], timeout: 15000 });
     let out = "";
     child.stdout.on("data", (part) => (out += part));
     child.stdin.on("error", () => {});
@@ -28,7 +25,7 @@ function hook(name, payload) {
 }
 
 export default {
-  id: "keep",
+  id: "cozycode-passwords",
   async setup(ctx) {
     await ctx.tool.hook("execute.before", async (event) => {
       const input = event.input ?? {};

@@ -13,7 +13,7 @@ table boxes {
   7 "workspace/main/welcome/#1" ~ "group" 450000 203750 520000 544500 1000 ~
   8 "workspace/main/welcome/#1/#0" ~ "group" 474000 227750 472000 128500 1000 ~
   9 "workspace/main/welcome/#1/#0/#0" ~ "group" 681063 227750 57859 48000 1000 ~
-  10 "workspace/main/welcome/#1/#0/#1" ~ "text" 579266 288750 261469 32500 1000 "Welcome to P3 Code"
+  10 "workspace/main/welcome/#1/#0/#1" ~ "text" 566938 288750 286141 32500 1000 "Welcome to CozyCode"
   11 "workspace/main/welcome/#1/#0/#2" ~ "text" 560297 334250 299422 22000 1000 "Bring your projects over or connect an agent."
   12 "workspace/main/welcome/#1/bring-history" "bring-history" "button" 474000 380250 472000 44000 1000 ~
   13 "workspace/main/welcome/#1/bring-history/#0" ~ "icon" 483000 393750 17000 17000 1000 ~
@@ -47,7 +47,7 @@ table boxes {
 table texts {
   n family size weight line tracking tw th truncate wrap
   4 "Inter" 14000 400000 17500 0 106016 17500 0 0
-  10 "Inter" 26000 620000 32500 0 261469 32500 0 0
+  10 "Inter" 26000 620000 32500 0 286141 32500 0 0
   11 "Inter" 14000 400000 22000 0 299422 22000 0 1
   14 "Inter" 14000 400000 17500 0 178219 17500 0 0
   17 "Inter" 14000 400000 17500 0 140375 17500 0 0

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <title>CozyCode, Roost</title>
+  <defs>
+    <linearGradient id="wing" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#63d459"/>
+      <stop offset="1" stop-color="#009a69"/>
+    </linearGradient>
+    <linearGradient id="cheek" x1="0.8" y1="0" x2="0.2" y2="1">
+      <stop stop-color="#d5f86a"/>
+      <stop offset="1" stop-color="#90df53"/>
+    </linearGradient>
+    <linearGradient id="bill" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop stop-color="#ffeab8"/>
+      <stop offset="1" stop-color="#ffb454"/>
+    </linearGradient>
+    <clipPath id="plumage">
+      <path d="M2 32A30 30 0 0 1 32 2C43 2 51 7 55 17L44 28C34 28 28 32 28 38C28 44 34 48 42 48Q53 48 62 39C58 53 46 62 32 62A30 30 0 0 1 2 32Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#plumage)">
+    <path fill="url(#wing)" d="M0 0H64V64H0Z"/>
+    <path fill="#a69afa" d="M0 0H56V24H0Z"/>
+    <path fill="#ff5946" d="M44 2Q37 6 35 12L47 23L57 15V2Z"/>
+    <path fill="url(#cheek)" d="M0 31C5 16 14 9 27 9C37 9 44 13 49 20V39L28 38C28 31 24 26 18 26C11 26 9 33 0 33Z"/>
+    <path fill="#00795a" d="M11 37C16 48 28 54 41 54Q54 54 63 42V62H32C22 62 13 52 11 37Z"/>
+  </g>
+  <path fill="#ef8f33" d="M41 28Q41 21 49 19L54 26Q48 30 41 28Z"/>
+  <path fill="url(#bill)" d="M54 14C45 14 41 20 41 24Q53 24 54 35C64 29 63 19 54 14Z"/>
+  <path fill="none" stroke="#122720" stroke-width="3.4" stroke-linecap="round" d="M28 18Q32 23.5 36 18"/>
+</svg>

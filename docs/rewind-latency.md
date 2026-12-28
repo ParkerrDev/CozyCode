@@ -1,6 +1,6 @@
 # Rewind in the terminal
 
-Run `bin/bench-rewind ~/.local/bin/p3code` on each machine with the
+Run `bin/bench-rewind ~/.local/bin/cozycode` on each machine with the
 installed release. Use two groups of 20 measured pairs with a warmup
 pair per group. Alternate the order and reverse it in the second group.
 Each run opens a fresh workspace and a 132 by 40 terminal. Seed two or
@@ -77,7 +77,7 @@ simulator ran on the Omarchy host. The Mac ran the terminal test alone.
 
 ### Reproduce the workload
 
-Run `bin/bench-rewind ~/.local/bin/p3code` on each computer and save the
+Run `bin/bench-rewind ~/.local/bin/cozycode` on each computer and save the
 output separately. The [installed client hashes](installed-checks.json)
 identify both binaries. The load generator, `tests/rewind_load.py`, and
 the simulator walkthrough left the suite on December 13, 2026; restore

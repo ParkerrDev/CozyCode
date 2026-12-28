@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     match real_main() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            stderr_line(&format!("boocode lazy: {e:#}"));
+            stderr_line(&format!("cozycode lazy: {e:#}"));
             ExitCode::from(2)
         }
     }

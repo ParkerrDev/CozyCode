@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <title>CozyCode, Fold</title>
+  <defs>
+    <linearGradient id="outside" x1="0" y1="1" x2="0.6" y2="0">
+      <stop stop-color="#4638cc"/>
+      <stop offset="1" stop-color="#aa9bff"/>
+    </linearGradient>
+    <linearGradient id="inside" x1="0" y1="1" x2="0.6" y2="0">
+      <stop stop-color="#ff7136"/>
+      <stop offset="1" stop-color="#ffcd78"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#outside)" d="M56 14A30 30 0 1 0 56 50L46.4 42.8A18 18 0 1 1 46.4 21.2Z"/>
+  <path fill="url(#inside)" d="M62 18.8A22 22 0 1 0 62 45.2L53.2 38.6A11 11 0 1 1 53.2 25.4Z"/>
+</svg>

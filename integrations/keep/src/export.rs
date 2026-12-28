@@ -9,7 +9,7 @@ use crate::import::{sealed, KEEP_FIELD};
 use crate::item::Item;
 use crate::store::{self, Keyring};
 use crate::wipe::Parsed;
-use boocode_sudo::secret::Secret;
+use cozycode_sudo::secret::Secret;
 use nix::fcntl::{renameat2, RenameFlags, AT_FDCWD};
 use serde_json::{json, Value};
 use std::collections::HashSet;

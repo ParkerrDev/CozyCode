@@ -132,6 +132,7 @@ mod tests {
                 Output::Permission(_)
                 | Output::Progress(_)
                 | Output::Preview(_)
+                | Output::NextMessage
                 | Output::Context(_)
                 | Output::Plan(_)
                 | Output::Usage(_)

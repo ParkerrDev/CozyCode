@@ -277,7 +277,7 @@ pub fn single_account(p: &Provider) -> Option<UsageAccount> {
             })
         })
         .collect();
-    (!windows.is_empty()).then(|| UsageAccount {
+    (!windows.is_empty() || p.limits.iter().any(|l| l.credit)).then(|| UsageAccount {
         name: p.name.clone(),
         command: String::new(),
         added: false,
@@ -327,8 +327,11 @@ pub fn groups(
     for provider in providers.iter().take(64) {
         let profile = profiles.iter().find(|p| p.name == provider.name);
         let command = profile.map_or("", |p| p.command.as_str());
-        let listed = others.iter().any(|a| a.name == provider.name);
-        if listed || (command == "codex" && !chatgpt.is_empty()) {
+        let listed = others
+            .iter()
+            .chain(chatgpt)
+            .any(|a| a.name == provider.name);
+        if listed {
             continue;
         }
         let mut account = read(provider);

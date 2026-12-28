@@ -221,7 +221,7 @@ pub type Catalog = BTreeMap<String, Vec<Choice>>;
 #[must_use]
 pub fn read(profiles: &[Profile]) -> Catalog {
     let mut list = Catalog::new();
-    for p in profiles.iter().take(32) {
+    for p in profiles.iter().take(64) {
         let mut models = match p.command.as_str() {
             "codex" => codex_models(p).unwrap_or_default(),
             "claude" => claude_models(p),

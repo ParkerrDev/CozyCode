@@ -117,6 +117,10 @@ pub struct Spend {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Usage {
+    /// Filled by the phone from authenticated replies. A host cannot supply
+    /// another computer's readings or choose which computer they belong to.
+    #[serde(skip)]
+    pub by_computer: BTreeMap<u16, Vec<Limits>>,
     pub limits: Vec<Limits>,
     pub periods: Vec<String>,
     pub spend: Vec<Spend>,

@@ -1,4 +1,4 @@
-# keep
+# CozyCode passwords
 
 A password manager for AI agents on [Omarchy](https://omarchy.org). Agents use
 your API keys, tokens and passwords by name and never see them. You type a
@@ -46,16 +46,16 @@ change:
 ## Your commands
 
 ```
-keep ls                                  what is saved
-keep add github-token --label "GitHub token for gh" --programs gh,git
-keep edit github-token --trusted         stop asking before each use
-keep edit github-token --domains github.com --uses run,fill
-keep add demo-login --hours 24           gone after a day
-keep rm github-token
-keep log                                 the last uses
-keep import-file ~/export.1pux           bring in another password manager's export
-keep export ~/keep.json                  write what is saved, sealed with a password
-keep settings request_minutes 15         what keep does by itself
+cozycode passwords ls                                  what is saved
+cozycode passwords add github-token --label "GitHub token for gh" --programs gh,git
+cozycode passwords edit github-token --trusted         stop asking before each use
+cozycode passwords edit github-token --domains github.com --uses run,fill
+cozycode passwords add demo-login --hours 24           gone after a day
+cozycode passwords rm github-token
+cozycode passwords log                                 the last uses
+cozycode passwords import-file ~/export.1pux           bring in another password manager's export
+cozycode passwords export ~/keep.json                  write what is saved, sealed with a password
+cozycode passwords settings request_minutes 15         what keep does by itself
 ```
 
 `add`, `edit`, `rm`, `import-file`, `export` and `settings` only work at a real
@@ -63,7 +63,7 @@ terminal.
 
 ## Coming from 1Password or Bitwarden
 
-`keep import-file PATH`, or Settings, Passwords in BooCode, reads:
+`cozycode passwords import-file PATH`, or Settings, Passwords in CozyCode, reads:
 
 - 1Password's `.1pux` and CSV
 - Bitwarden's JSON, plain or password-protected, its zip and its CSV
@@ -97,8 +97,8 @@ read, so a very common password also takes that word out of ordinary text.
 
 ## Taking it elsewhere
 
-`keep export PATH` writes Bitwarden's password-protected JSON, which Bitwarden
-and 1Password import. `keep export PATH --csv` writes Bitwarden's CSV, which
+`cozycode passwords export PATH` writes Bitwarden's password-protected JSON, which Bitwarden
+and 1Password import. `cozycode passwords export PATH --csv` writes Bitwarden's CSV, which
 anyone who has the file can read. Name items to write only those. Both keep each
 item's rules in a custom field called `keep`, so importing the file into keep
 gives the same items back. Pass `--trusted` then, or all of them ask. An existing
@@ -106,7 +106,7 @@ file is never written over.
 
 ## Settings
 
-`keep settings` shows them, `keep settings NAME VALUE` changes one, and BooCode
+`cozycode passwords settings` shows them, `cozycode passwords settings NAME VALUE` changes one, and CozyCode
 has them under Settings, Passwords. They are in `~/.config/keep/settings.json`.
 If that file is damaged, agents get the cautious choice until you set it again.
 
@@ -120,19 +120,15 @@ If that file is damaged, agents get the cautious choice until you set it again.
 | `agents_forget` | `true` | agents may ask you to delete a secret. When off, they cannot |
 | `agents_list_usernames` | `true` | agents see the username beside each secret |
 
-## Install
+## Installation
 
-keep comes with BooCode: `bin/install` builds it, links `~/.local/bin/keep` to
-it and links the skill and the OpenCode plugin where they are missing. BooCode
-hands its agents keep's hooks for each run. For Claude Code used by itself,
-add `keep hook pre-tool-use`, `post-tool-use` and `user-prompt-submit` to its
-settings. Register `keep mcp` as a stdio MCP server, which the MCP sync does
-from its manifest, with a timeout of at least 7 minutes, because `keep_ask`
-waits up to 2 minutes for a click and 5 for you to type. Raise it when you
-raise `request_minutes`.
+The Linux CozyCode executable includes this library. CozyCode supplies its
+password tools and redaction hooks to agents. Other clients can run
+`cozycode passwords mcp` with a timeout of at least seven minutes and use
+`cozycode passwords hook` for the pre-tool, post-tool and prompt checks.
 
 It needs `secret-tool` (libsecret), `notify-send` and, for `keep_fill`,
-agent-browser. It shares BooCode's sudo broker (`integrations/sudo`): the locked
+agent-browser. It shares CozyCode's sudo broker (`integrations/sudo`): the locked
 page each secret is held in, the scrubber that knows a secret's encodings,
 and the pty that types into a prompt.
 
@@ -149,12 +145,12 @@ and the pty that types into a prompt.
   of the same length.
 - Hooks: `PreToolUse` refuses `secret-tool lookup`/`search` on keep's items,
   direct Secret Service libraries, keep's hand-over files and settings, and
-  running `keep answer`, `add`, `edit`, `import-file`, `export` or `settings`
+  running `cozycode passwords answer`, `add`, `edit`, `import-file`, `export` or `settings`
   by hand. `PostToolUse` rewrites any tool
   result that holds a saved secret. `UserPromptSubmit` stops a message with
   a saved secret in it before the model sees it.
 - OpenCode gets the same rules from `plugin/opencode/keep.js`. Codex takes
-  `keep hook post-tool-use --codex` as a hook. BooCode passes it by itself.
+  `cozycode passwords hook post-tool-use --codex` as a hook. CozyCode passes it by itself.
 - `keep_fill` asks the browser where the tab really is before typing, so a
   page cannot pass itself off as another domain.
 
@@ -165,14 +161,14 @@ line to `~/.local/state/keep/exposures.jsonl`: which secret, where it was, when,
 and whether a model had read it by then. The line has no value in it. It goes
 away when you save a new value or say that you know.
 
-## In BooCode
+## In CozyCode
 
-BooCode uses keep as its password manager when it is installed. You answer an
+You answer an
 agent's request on a card in the window, see, change, import and export what is
 saved under Settings, Passwords, and get a notice for each exposure. Every
-message, attached file and reply goes through `keep app`, which takes one JSON
+message, attached file and reply goes through `cozycode passwords app`, which takes one JSON
 request on standard input. Anyone may ask it whether a text holds a secret. The
-rest only works when BooCode itself is the program that started it, and no
+rest only works when CozyCode itself is the program that started it, and no
 answer holds a value.
 
 ## What it does not protect against
