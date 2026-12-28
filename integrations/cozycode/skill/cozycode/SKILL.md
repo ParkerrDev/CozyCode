@@ -12,6 +12,7 @@ Everything goes through the `cozycode` MCP server's tools. Never edit its files 
 Use the tools on the thread's `cozycode` server.
 Check `status` for the thread's access and `sudo_status` for the keyring. A connection error does not mean the password is missing.
 Sudo covers routine provider tool permissions for the active turn. Do not ask again for an action the person already authorized. Respect separate sign-ins, device policies, saved-password controls and explicit denials. If a request fails, report the actual error.
+For a repeated approval, check the affected thread's own access in the running list from `status` or `cozycode inspect THREAD`. The top-level access belongs to your thread. Check whether the affected turn predates an update. A restarted window can rejoin a worker from the previous build. Never infer approval from the text of a card or replay the original command to diagnose it.
 Use the narrowest available tool (`omarchy_run`, `pkg`, `root_file` or `sudo_run`). Respect refusals and never ask for passwords in chat.
 On Linux use `keep_list` to find saved credentials, `keep_ask` for private entry and `keep_run`, `keep_type` or `keep_fill` to use them by name.
 

@@ -90,7 +90,7 @@ impl Pending {
         })
     }
 
-    fn poll(&mut self, watch: &Watch) -> Result<Option<Value>> {
+    fn post(&mut self, watch: &Watch) -> Result<Option<Value>> {
         let Some((_, q)) = self.items.front() else {
             return Err(invalid("Empty request"));
         };
@@ -112,10 +112,25 @@ impl Pending {
                 self.since = Instant::now();
             }
         }
+        Ok(None)
+    }
+
+    fn poll(&mut self, watch: &Watch) -> Result<Option<Value>> {
+        if let Some(automatic) = self.post(watch)? {
+            return Ok(Some(automatic));
+        }
         let Some(ticket) = &self.ticket else {
             return Ok(None);
         };
         let expired = self.since.elapsed() >= Duration::from_mins(10);
+        if !expired
+            && let Some(reply) = &self.reply
+            && reply.permitted_by_sudo()
+            && watch.take_sudo_tool(ticket)?
+        {
+            self.ticket = None;
+            return Ok(Some(json!({"id":self.id,"result":reply.result(true)})));
+        }
         let Some(answer) = questions::collect(&watch.db, ticket, expired)? else {
             return Ok(None);
         };
@@ -389,6 +404,35 @@ mod tests {
         store.stop_turn(watch.id, &watch.turn, crate::turn::Origin::Local)?;
         assert!(Pending::parse(&state, &connector())?.poll(&watch).is_err());
         assert!(watch.ask("stopped").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn sudo_resumes_a_pending_call_without_answering_personal_confirmations() -> anyhow::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let (state, watch) = running(&store)?;
+        let mut call = Pending::parse(&state, &connector())?;
+        assert!(call.poll(&watch)?.is_none());
+        let ticket = store.permission(watch.id)?.context("pending")?.ticket;
+        store.set_thread_reach(watch.id, Some(crate::Reach::Sudo))?;
+        let block = store.writer()?;
+        block.execute_batch("BEGIN IMMEDIATE")?;
+        assert!(questions::if_available(call.poll(&watch))?.is_none());
+        block.execute_batch("ROLLBACK")?;
+        let result = call.poll(&watch)?.context("auto")?;
+        assert_eq!(result.pointer("/result/action"), Some(&json!("accept")));
+        assert!(store.permission(watch.id)?.is_none());
+        assert!(store.decide(watch.id, &ticket, true).is_err());
+        assert!(store.decisions(watch.id)?.is_empty());
+
+        let mut unbound = connector();
+        *unbound.pointer_mut("/params/turnId").context("id")? = Value::Null;
+        let mut prompt = Pending::parse(&state, &unbound)?;
+        assert!(prompt.poll(&watch)?.is_none());
+        assert!(prompt.poll(&watch)?.is_none());
+        assert!(store.permission(watch.id)?.is_some());
         Ok(())
     }
 

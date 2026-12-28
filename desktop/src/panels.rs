@@ -621,6 +621,7 @@ impl Studio {
                 self.active.target.project,
                 self.review_folder().map(str::to_owned),
                 self.options.now.hide_whitespace,
+                self.comparing_checkout(),
             ) {
                 Ok(()) => self.pending.review = Some(self.active.target.project),
                 Err(e) => self.note = Some(e.to_string()),

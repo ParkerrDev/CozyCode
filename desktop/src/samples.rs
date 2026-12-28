@@ -723,6 +723,7 @@ fn inspector(rt: &mut Runtime<Studio>) {
         s.update_review(
             1,
             None,
+            false,
             "/projects/harbor\n## master\n M src/session.rs\n M src/pane.rs\n?? tests/restore.rs\n"
                 .into(),
         );

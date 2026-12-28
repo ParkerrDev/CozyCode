@@ -126,12 +126,76 @@ fn both_lists_stay_inside_a_short_window() -> Result<()> {
     Ok(())
 }
 
+fn checkout(rt: &mut Runtime<Studio>) -> Result<()> {
+    use super::{Comparison, Place, editor::Editor};
+    use omarchycode::{checkout::Lines, meter::ReplyMeter};
+    let id = rt.state.active.target.thread.context("thread")?;
+    wait_until(rt, |s| s.tasks.workspace.usage.load.disk.is_some())?;
+    rt.update(|s, _| {
+        if let Some(summary) = s.tasks.workspace.summary.as_mut() {
+            summary.place = Some(Place {
+                branch: "master".into(),
+                worktree: false,
+            });
+            summary.comparison = Some(Comparison {
+                base: "origin/master".into(),
+                lines: Lines {
+                    added: 12,
+                    removed: 3,
+                },
+            });
+            summary.editors = vec![Editor::Code, Editor::Zed];
+        }
+        if let Some(history) = s.data.histories.get_mut(&id) {
+            history.metrics.replies.insert(
+                1,
+                ReplyMeter {
+                    context: Some(49_152),
+                    window: Some(258_000),
+                    ..ReplyMeter::default()
+                },
+            );
+        }
+    });
+    rt.settle_all();
+    rt.frame(0.);
+    Ok(())
+}
+
+#[test]
+fn checkout_menus_and_live_usage_follow_the_visible_card() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = card(&dir)?;
+    checkout(&mut rt)?;
+    for key in ["context", "cpu", "memory", "disk"] {
+        assert!(rt.find(&format!("workspace-{key}-track")).is_some());
+    }
+    click(&mut rt, "workspace-open-in")?;
+    assert!(rt.find("workspace-file-manager").is_some());
+    assert!(rt.find("workspace-other-editor").is_some());
+    click(&mut rt, "workspace-open-in")?;
+    click(&mut rt, "workspace-commit")?;
+    assert!(rt.find("workspace-stage").is_some());
+    assert!(rt.find("workspace-commit-staged").is_some());
+    click(&mut rt, "workspace-branch")?;
+    assert!(rt.find("workspace-stage").is_none());
+    click(&mut rt, "workspace-branch")?;
+    click(&mut rt, "workspace-changes")?;
+    assert!(rt.state.comparing_checkout());
+    click(&mut rt, "close-panel")?;
+    assert!(!rt.state.comparing_checkout());
+    click(&mut rt, "workspace-toggle")?;
+    assert!(rt.find("workspace-context").is_none());
+    Ok(())
+}
+
 #[test]
 #[ignore = "Offscreen design review"]
 fn render_workspace_card() -> Result<()> {
     use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
     let dir = tempfile::tempdir()?;
     let mut rt = card(&dir)?;
+    checkout(&mut rt)?;
     rt.settle_all();
     rt.frame(0.);
     let gpu = Gpu::try_new(Gpu::instance(), None).map_err(anyhow::Error::msg)?;

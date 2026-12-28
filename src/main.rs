@@ -73,7 +73,7 @@ Usage: cozycode [COMMAND]
   find QUERY                    Search titles and transcripts
   prompts [QUERY]               Search saved prompts
   status                        Projects, threads and recent prompts
-  inspect THREAD                Show status and current turn ID
+  inspect THREAD                Show status, effective access and current turn ID
   stop THREAD TURN              Cancel this turn
   openair-ready THREAD [SECONDS]  Allow one OpenAir launch of the prompt on stdin
   openair-stop THREAD TURN allow|deny
@@ -180,9 +180,31 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+// The native comparison uses an authenticated helper. The usual score
+// cache and public source remain available on machines without that setup.
+fn metal_models_ready() -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    env::var("AA_API_KEY").is_ok_and(|key| !key.trim().is_empty())
+        && env::var_os("PATH").is_some_and(|paths| {
+            paths.len() <= 4095
+                && env::split_paths(&paths)
+                    .take(4096)
+                    .filter(|dir| dir.is_absolute() && dir.as_os_str().len() < 4000)
+                    .any(|dir| {
+                        dir.join("artificial-analysis-mcp")
+                            .metadata()
+                            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                    })
+        })
+}
+
 // Decide before execution. Never replay a failed command against another store.
 fn metal_command(cmd: &str, rest: &[String]) -> Result<bool> {
-    let worker = omarchycode::metal::worker("cozycode");
+    let worker = if cmd == "models" {
+        omarchycode::metal::worker("models").filter(|_| metal_models_ready())
+    } else {
+        omarchycode::metal::worker("cozycode")
+    };
     if cmd == "engine" {
         match worker {
             Some(path) => writeln!(io::stdout(), "Metal {} (Rust for SQLite)", path.display())?,

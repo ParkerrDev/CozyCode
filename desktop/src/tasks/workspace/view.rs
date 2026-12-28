@@ -1,4 +1,4 @@
-use super::{Input, Menu, Studio};
+use super::{Input, Menu, Studio, editor::Editor};
 use crate::{
     Action, Pane, Panel,
     controls::{CAPTION, Icon, LABEL, button, small, turning},
@@ -40,11 +40,13 @@ impl Studio {
             .workspace_line(
                 "workspace-toggle",
                 name,
-                Icon::Laptop,
+                Icon::Server,
                 Some(action(Input::Fold)),
             )
             .label(format!("{label}, {name}"))
             .help(label)
+            .grow(1.)
+            .min_w(0.)
             .checked(!folded)
             .child(if folded { Icon::Down } else { Icon::Up }.draw(14., c.muted));
         let mut card = c
@@ -56,7 +58,13 @@ impl Studio {
             .padding(6.)
             .radius(c.round(16.))
             .border(1., c.text.alpha(if c.dark() { 0.07 } else { 0.1 }))
-            .child(head);
+            .child(row().center_y().child(head).child(small(
+                "workspace-tree",
+                "Branches and history",
+                Icon::Panel,
+                c,
+                Action::Show(Panel::Tree),
+            )));
         if !folded {
             let mut body = col()
                 .key(format!("workspace-body-{thread}"))
@@ -73,6 +81,7 @@ impl Studio {
             } else {
                 self.checkout_rows(body, thread)
             };
+            body = self.workspace_usage(body, thread, !self.is_away(pane));
             card = card.child(self.lineage(body, thread));
         }
         card
@@ -105,9 +114,10 @@ impl Studio {
             )
     }
 
-    fn workspace_rule(&self) -> El {
+    pub(super) fn workspace_rule(&self) -> El {
         row()
-            .h(17.)
+            .h(15.)
+            .shrink_by(0.)
             .center_y()
             .child(el().h(1.).grow(1.).fill(self.data.colors.line.alpha(0.52)))
     }
@@ -183,24 +193,37 @@ impl Studio {
         list
     }
 
+    fn editor_line(&self, editor: Editor, key: &str) -> El {
+        let c = self.data.colors;
+        button(key, editor.label(), c, action(Input::Editor(editor)))
+            .gap(10.)
+            .shrink_by(0.)
+            .child(editor.mark(c.text))
+            .child(text(editor.label()).font(LABEL).color(c.text).truncate())
+    }
+
     fn open_in_rows(&self, list: El, thread: i64, path: &str) -> El {
         let c = self.data.colors;
         let open = self.tasks.workspace.menu == Some((thread, Menu::Files));
-        let label = if cfg!(target_os = "macos") {
-            "Open in Finder"
-        } else {
-            "Open in Files"
-        };
-        let files = self
-            .workspace_line(
-                "workspace-files",
-                label,
+        let editors = self
+            .current_summary()
+            .map_or(&[][..], |s| s.editors.as_slice());
+        let files = |key| {
+            self.workspace_line(
+                key,
+                if cfg!(target_os = "macos") {
+                    "Open in Finder"
+                } else {
+                    "Open in Files"
+                },
                 Icon::OpenFolder,
                 Some(action(Input::OpenFiles)),
             )
-            .grow(1.)
-            .min_w(0.)
-            .help(path.to_owned());
+        };
+        let primary = match editors.first() {
+            Some(editor) => self.editor_line(*editor, "workspace-files"),
+            None => files("workspace-files"),
+        };
         let menu = small(
             "workspace-open-in",
             "Open in…",
@@ -209,9 +232,21 @@ impl Studio {
             action(Input::Menu(Menu::Files)),
         )
         .checked(open);
-        let list = list.child(row().center_y().child(files).child(menu));
+        let mut list = list.child(
+            row()
+                .center_y()
+                .shrink_by(0.)
+                .child(primary.grow(1.).min_w(0.).help(path.to_owned()))
+                .child(menu),
+        );
         if !open {
             return list;
+        }
+        for editor in editors.iter().skip(1).take(1) {
+            list = list.child(self.editor_line(*editor, "workspace-other-editor"));
+        }
+        if !editors.is_empty() {
+            list = list.child(files("workspace-file-manager"));
         }
         list.child(self.workspace_line(
             "workspace-shell",
@@ -262,38 +297,89 @@ impl Studio {
                     Some(Action::Show(Panel::Github)),
                 ));
         }
-        list.child(self.changes_line())
+        self.commit_rows(list, thread).child(self.changes_line())
+    }
+
+    fn commit_rows(&self, list: El, thread: i64) -> El {
+        let c = self.data.colors;
+        let open = self.tasks.workspace.menu == Some((thread, Menu::Commit));
+        let list = list.child(
+            self.workspace_line(
+                "workspace-commit",
+                "Commit",
+                Icon::Commit,
+                Some(action(Input::Menu(Menu::Commit))),
+            )
+            .checked(open)
+            .child(if open { Icon::Up } else { Icon::Down }.draw(14., c.muted)),
+        );
+        if !open {
+            return list;
+        }
+        list.child(
+            self.workspace_line(
+                "workspace-stage",
+                "Stage changes…",
+                Icon::Add,
+                Some(action(Input::Stage)),
+            )
+            .help("Choose changes in the terminal"),
+        )
+        .child(
+            self.workspace_line(
+                "workspace-commit-staged",
+                "Commit staged changes…",
+                Icon::Commit,
+                Some(action(Input::Commit)),
+            )
+            .help("Write a commit message in your Git editor"),
+        )
     }
 
     fn changes_line(&self) -> El {
         let c = self.data.colors;
-        let mut changes = self
-            .workspace_line(
-                "workspace-changes",
-                "Changes vs HEAD",
-                Icon::FileDiff,
-                Some(action(Input::Review)),
-            )
-            .help("Review tracked changes since the last commit");
-        if let Some(lines) = self.current_summary().and_then(|s| s.lines.as_ref()) {
-            let add = format!("+{}", grouped(lines.added));
-            let remove = format!("-{}", grouped(lines.removed));
-            changes = changes
-                .label(format!("Changes vs HEAD, {add} {remove}"))
-                .child(
-                    text(add)
-                        .font(CAPTION.mono())
-                        .color(crate::threads::Tone::Success.ink(c))
-                        .shrink_by(0.),
+        let Some(diff) = self.current_summary().and_then(|s| s.comparison.as_ref()) else {
+            return self
+                .workspace_line(
+                    "workspace-changes",
+                    "Changes",
+                    Icon::FileDiff,
+                    Some(action(Input::Review)),
                 )
-                .child(
-                    text(remove)
-                        .font(CAPTION.mono())
-                        .color(c.error)
-                        .shrink_by(0.),
-                );
-        }
-        changes
+                .help("Review changes in this checkout");
+        };
+        let added = format!("+{}", grouped(diff.lines.added));
+        let removed = format!("-{}", grouped(diff.lines.removed));
+        let base = format!("vs {}", diff.base);
+        let label = format!("Changes {base}, {added} {removed}");
+        let ink = |n, color| if n == 0 { c.muted } else { color };
+        button("workspace-changes", label.clone(), c, action(Input::Review))
+            .help(label)
+            .gap(6.)
+            .shrink_by(0.)
+            .child(Icon::FileDiff.draw(16., c.muted).mr(4.))
+            .child(text("Changes").font(LABEL).color(c.text).shrink_by(0.))
+            .child(
+                text(base)
+                    .font(LABEL)
+                    .color(c.muted)
+                    .grow(1.)
+                    .min_w(0.)
+                    .shrink()
+                    .truncate(),
+            )
+            .child(
+                text(added)
+                    .font(CAPTION.mono())
+                    .shrink_by(0.)
+                    .color(ink(diff.lines.added, crate::threads::Tone::Success.ink(c))),
+            )
+            .child(
+                text(removed)
+                    .font(CAPTION.mono())
+                    .shrink_by(0.)
+                    .color(ink(diff.lines.removed, c.error)),
+            )
     }
 
     fn live_agents(&self, mut list: El, thread: i64) -> El {
@@ -332,22 +418,17 @@ impl Studio {
             .histories
             .get(&thread)
             .map_or(&[][..], |h| h.family.as_slice());
-        let mut list = list.child(self.workspace_rule()).child(
+        if family.is_empty() {
+            return self.live_agents(list, thread);
+        }
+        let list = list.child(self.workspace_rule()).child(
             row()
-                .h(30.)
+                .h(24.)
                 .pl(9.)
                 .center_y()
-                .child(text("Lineage").font(CAPTION).color(c.muted))
-                .child(el().grow(1.))
-                .child(small(
-                    "workspace-tree",
-                    "Branches and history",
-                    Icon::Panel,
-                    c,
-                    Action::Show(Panel::Tree),
-                )),
+                .child(text("Lineage").font(CAPTION).color(c.muted)),
         );
-        list = self.live_agents(list, thread);
+        let mut list = self.live_agents(list, thread);
         let previous = family.iter().filter(|a| is_previous(a)).count();
         for (i, agent) in family.iter().enumerate().filter(|(_, a)| !is_previous(a)) {
             list = list.child(self.relative_row(i, agent));

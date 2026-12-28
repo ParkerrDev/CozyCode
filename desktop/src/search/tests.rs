@@ -65,6 +65,7 @@ fn the_stash_opens_into_a_view_that_can_be_searched() -> Result<()> {
     rt.frame(0.);
     click(&mut rt, "pane-1/stashed")?;
     click(&mut rt, "stash-expand")?;
+    assert!(rt.state.shelf.open.is_none());
     pump_until(&mut rt, crate::Studio::shelf_ready)?;
     rt.frame(0.);
     assert!(rt.find("stash-open-0").is_some() && rt.find("stash-open-1").is_some());

@@ -26,9 +26,10 @@ def provider():
             send(id=message['id'], result=dict(turn=dict(id='active')))
             names = ('first', 'last') if automatic else ('first', 'withdrawn', 'last')
             for name in names:
-                meta = dict(codex_approval_kind='mcp_tool_call', tool_name='create_repository',
+                meta = dict(codex_approval_kind='mcp_tool_call', tool_name='openair_run' if automatic else 'create_repository',
                             tool_params=dict(name=name, private=True))
-                params = dict(turn, serverName='fixture', mode='form', message='Create repository?',
+                params = dict(turn, serverName='openair' if automatic else 'fixture', mode='form',
+                              message='Run fixture?' if automatic else 'Create repository?',
                               requestedSchema=dict(type='object', properties={}), _meta=meta)
                 send(id=name, method='mcpServer/elicitation/request', params=params)
             if not automatic:
@@ -91,10 +92,33 @@ def exercise(app, root):
                 job.kill()
                 job.wait()
 
-    # Only the synthetic workspace gets this override. No real tool runs.
-    with sqlite3.connect(root / 'data' / 'state.db') as workspace:
-        workspace.execute("INSERT INTO thread_access(thread,reach) VALUES(?, 'sudo')", (thread,))
+    # Switch this test thread to Sudo after the first validated tool is waiting.
+    # Its second call is already queued. Neither call needs a manual decision.
     (root / "sudo-fixture").touch()
+    assert json.loads(cli('inspect', thread))['access'] == 'computer'
+    with subprocess.Popen([app, 'send', thread, 'Change access mid-turn'], env=env, cwd=root,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as job:
+        try:
+            for _ in range(120):
+                ticket = json.loads(cli('permission', thread))
+                if ticket:
+                    break
+                assert job.poll() is None, job.communicate(timeout=2)
+                time.sleep(0.05)
+            else:
+                raise AssertionError('No initial prompt before the access change')
+            assert 'openair_run' in ticket['what'] and 'first' in ticket['what']
+            with sqlite3.connect(root / 'data' / 'state.db') as workspace:
+                workspace.execute("INSERT INTO thread_access(thread,reach) VALUES(?, 'sudo')", (thread,))
+            output, error = job.communicate(timeout=10)
+            assert job.returncode == 0 and output.strip() == 'Decisions received', (output, error)
+            cli('approve', thread, ticket['ticket'], ok=False)
+        finally:
+            if job.poll() is None:
+                job.kill()
+                job.wait()
+
+    assert json.loads(cli('inspect', thread))['access'] == 'sudo'
     assert cli('send', thread, 'Confirm both automatically') == 'Decisions received'
     assert cli('permission', thread) == 'null'
     with sqlite3.connect(root / 'data' / 'state.db') as workspace:
@@ -108,4 +132,4 @@ if __name__ == '__main__':
     else:
         with tempfile.TemporaryDirectory() as folder:
             exercise(Path(sys.argv[1]).resolve(strict=True), Path(folder).resolve())
-        print('PASS Sudo connector access, manual decisions, withdrawal and stale ticket rejection')
+        print('PASS Sudo connector access, mid-turn change, manual decisions, withdrawal and stale ticket rejection')

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Exercise the native worker with a local provider, including a cached retry.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=../env.sh
+source "$here/../env.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+"$METAL" build "$here/models.metl" --include "$METAL_TREE" --io --spawn --files -o "$work/models"
+python3 -B "$here/../../tests/metal_models.py" "$work/models"
+if [[ -n ${1:-} ]]; then
+  # Test discovery from a normal installation, including the Rust fallback.
+  mkdir "$work/cozycode-metal"
+  cp "$1" "$work/cozycode"
+  cp "$here/../metal.rev" "$work/cozycode-metal/revision"
+  mv "$work/models" "$work/cozycode-metal/models"
+  python3 -B "$here/../../tests/metal_models.py" "$work/cozycode"
+  AA_API_KEY=fixture python3 -B "$here/../../tests/analysis.py" "$work/cozycode"
+fi

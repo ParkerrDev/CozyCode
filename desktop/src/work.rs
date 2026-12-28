@@ -21,6 +21,8 @@ pub enum Update {
     /// What is written next is another message.
     NextMessage,
     Progress(String),
+    Context(u64),
+    Window(u64),
     Tool(Tool),
 }
 
@@ -35,12 +37,19 @@ fn label(raw: &str) -> String {
 
 impl Update {
     pub fn event(id: i64, output: Output<'_>) -> Option<Event> {
+        use omarchycode::meter::Meter;
         let update = match output {
             Output::Text(text) | Output::Preview(text) => Self::Text(text.into()),
             Output::NextMessage => Self::NextMessage,
             Output::Progress(text) => Self::Progress(label(text)),
             Output::Tool(tool) => Self::Tool(tool.clone()),
             Output::Permission(p) => return Some(Event::Permission(id, p.cloned())),
+            Output::Meter(Meter::Window(limit)) => Self::Window(*limit),
+            Output::Meter(Meter::Holds(used)) => Self::Context(*used),
+            Output::Meter(Meter::Ended { tokens, .. }) => Self::Context(tokens.processed()),
+            Output::Meter(Meter::Compacted(facts)) => {
+                Self::Context(u64::try_from(facts.after?).ok()?)
+            }
             Output::Confirmed(_)
             | Output::Context(_)
             | Output::Usage(_)

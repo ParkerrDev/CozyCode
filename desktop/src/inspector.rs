@@ -5,10 +5,13 @@ use crate::{
 use rune::{El, col, row, text};
 
 impl Studio {
-    pub fn update_review(&mut self, id: i64, folder: Option<String>, value: String) {
+    pub fn update_review(&mut self, id: i64, folder: Option<String>, compare: bool, value: String) {
         self.pending.review = None;
-        if id == self.active.target.project && folder.as_deref() == self.review_folder() {
-            self.reviewed = Some((id, folder));
+        if id == self.active.target.project
+            && folder.as_deref() == self.review_folder()
+            && compare == self.comparing_checkout()
+        {
+            self.reviewed = Some((id, folder, compare));
             self.review = Some(value);
         } else if self.panel == Some(Panel::Changes) || self.reviewing() {
             self.inspect();
@@ -16,9 +19,13 @@ impl Studio {
     }
 
     pub fn review_matches(&self) -> bool {
-        self.reviewed.as_ref().is_some_and(|(project, folder)| {
-            self.active.target.project == *project && self.review_folder() == folder.as_deref()
-        })
+        self.reviewed
+            .as_ref()
+            .is_some_and(|(project, folder, compare)| {
+                *compare == self.comparing_checkout()
+                    && self.active.target.project == *project
+                    && self.review_folder() == folder.as_deref()
+            })
     }
 
     /// The side panel shows what changed.

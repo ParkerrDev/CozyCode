@@ -751,12 +751,12 @@ fn the_changes_ignore_a_late_result_from_another_folder() -> Result<()> {
     crate::check::beside(&mut rt, crate::side::Tab::Changes);
     let id = rt.state.active.target.project;
     rt.update(|s, tx| {
-        s.update_review(id, Some("/other".into()), "other branch".into());
+        s.update_review(id, Some("/other".into()), false, "other branch".into());
         tx.settle();
     });
     assert!(rt.state.review.is_none());
     rt.update(|s, tx| {
-        s.update_review(id, None, "current".into());
+        s.update_review(id, None, false, "current".into());
         tx.settle();
     });
     rt.frame(0.);

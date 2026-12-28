@@ -1,6 +1,6 @@
 # What to bring into CozyCode
 
-Reviewed [T3 Code Labs](https://github.com/pingdotgg/t3code/blob/15fce003e01d84b5eaaeac483183e9fa9382d85f/apps/web/src/components/settings/LabsSettingsPanel.tsx) and the [composer](https://github.com/pingdotgg/t3code/blob/15fce003e01d84b5eaaeac483183e9fa9382d85f/apps/web/src/components/chat/ComposerStashMenu.tsx) at the default branch revision on December 27, 2026. The old Beta route now redirects to Labs. The recommendations below are product proposals.
+Reviewed [T3 Code Labs](https://github.com/pingdotgg/t3code/blob/d313b128f124e23a2105724acec9c0a671b3178d/apps/web/src/components/settings/LabsSettingsPanel.tsx) and the [composer](https://github.com/pingdotgg/t3code/blob/d313b128f124e23a2105724acec9c0a671b3178d/apps/web/src/components/chat/ComposerStashMenu.tsx) at the default branch revision on December 28, 2026. The old Beta route now redirects to Labs. The recommendations below are product proposals.
 
 ## Start with work that needs a person
 
@@ -23,7 +23,7 @@ A thread waiting for permission belongs above a thread that is still running. A 
 | Keep running in tray | Make closing a window distinct from stopping a worker. Offer a tray count for pending decisions on Linux. |
 | Delete old tool calls | Defer permanent pruning. Show reclaimable bytes, export and a reversible archive first. |
 
-The [server flags](https://github.com/pingdotgg/t3code/blob/15fce003e01d84b5eaaeac483183e9fa9382d85f/packages/shared/src/FeatureFlags.ts) are separate. A phone widget for approvals would be useful after reliable reconnect. Keep provider secrets behind existing account controls and prefer scoped GitHub sign-in over shared credentials.
+The [server flags](https://github.com/pingdotgg/t3code/blob/d313b128f124e23a2105724acec9c0a671b3178d/packages/shared/src/FeatureFlags.ts) are separate. A phone widget for approvals would be useful after reliable reconnect. Keep provider secrets behind existing account controls and prefer scoped GitHub sign-in over shared credentials.
 
 ## Video notes
 

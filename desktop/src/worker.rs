@@ -245,6 +245,9 @@ pub enum Found {
 #[derive(Debug, Clone)]
 pub enum App {
     Files,
+    Editor(crate::tasks::workspace::editor::Editor),
+    Stage,
+    Commit,
     Script(omarchycode::checkout::Script),
     Terminal,
     T3,
@@ -254,6 +257,9 @@ impl App {
     fn launch(&self, store: &Store, project: i64, root: &str) -> omarchycode::Result<()> {
         use std::process::Command;
         let mut command = match self {
+            Self::Editor(editor) => editor.command(root)?,
+            Self::Stage => crate::popout::project_command(store, root, "git add --patch -- .")?,
+            Self::Commit => crate::popout::project_command(store, root, "git commit --verbose")?,
             Self::Files => {
                 let mut cmd = Command::new(if cfg!(target_os = "macos") {
                     "open"
@@ -519,10 +525,7 @@ impl Change {
             | Self::Test(..)) => return edit.profile_edit(store),
             Self::Answer(id, key, answer) => store.submit_answer(id, &key, &answer)?,
             Self::Decide(id, ticket, allow) => store.decide(id, &ticket, allow)?,
-            Self::Trust(id, ticket) => {
-                store.set_thread_reach(id, Some(omarchycode::Reach::Sudo))?;
-                store.decide(id, &ticket, true)?;
-            }
+            Self::Trust(id, ticket) => store.trust_sudo(id, &ticket)?,
             switch @ (Self::Harness(..)
             | Self::Reach(_)
             | Self::Control(_)
@@ -662,7 +665,7 @@ pub(crate) enum Event {
     GithubViews(Box<crate::github::ViewReply>),
     Forge(Box<crate::forge::Reply>),
     Inbox(Box<Result<crate::inbox::Response, String>>),
-    Review(i64, Option<String>, String),
+    Review(i64, Option<String>, bool, String),
     Stream(i64, crate::work::Update),
     Tools(i64, crate::work::Details),
     Outside(i64, crate::work::Running),
@@ -1032,12 +1035,15 @@ impl Worker {
         project: i64,
         folder: Option<String>,
         spaces: bool,
+        compare: bool,
     ) -> std::io::Result<()> {
         self.task(move |store| {
-            let diff = store
-                .review_changes(project, folder.as_deref(), spaces)
-                .unwrap_or_else(|e| e.to_string());
-            Event::Review(project, folder, diff)
+            let diff = match (compare, folder.as_deref()) {
+                (true, Some(root)) => store.review_checkout(project, root, spaces),
+                _ => store.review_changes(project, folder.as_deref(), spaces),
+            }
+            .unwrap_or_else(|e| e.to_string());
+            Event::Review(project, folder, compare, diff)
         })
     }
 

@@ -44,6 +44,9 @@ python3 tests/terminal.py "$app" --queue-files
 python3 -B tests/terminal.py "$app" --grok-only
 python3 -B tests/phone_delivery.py "$app" > /dev/null
 python3 tests/analysis.py "$app"
+if [[ -n ${METAL_TREE:-} && $(uname -sm) == "Linux x86_64" ]]; then
+  kern/analysis/check "$app"
+fi
 python3 tests/brain.py "$app"
 python3 -B tests/branch_actions.py "$app" > /dev/null
 python3 -B tests/title_actions.py "$app" > /dev/null

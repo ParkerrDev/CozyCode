@@ -107,11 +107,16 @@ fn each_question_offers_the_answers_it_has() -> Result<()> {
     ] {
         let request = Permission {
             what: "sudo pacman -Syu".into(),
-            ticket: "one".into(),
+            ticket: format!("test-{wants:?}"),
             wants,
         };
         rt.update(|s, tx| {
+            s.options.now.notify = true;
+            s.effects.away = true;
+            let sent = s.effects.sent.len();
+            s.permission_changed(id, Some(request.clone()));
             s.permission_changed(id, Some(request));
+            assert_eq!(s.effects.sent.len(), sent.saturating_add(1));
             tx.settle();
         });
         rt.frame(0.);
@@ -123,6 +128,15 @@ fn each_question_offers_the_answers_it_has() -> Result<()> {
         let field = rt.find("sudo-password").is_some();
         assert_eq!(field, wants == Wants::Password);
     }
+    let db = rusqlite::Connection::open(dir.path().join("state.db"))?;
+    db.execute(
+        "INSERT INTO bs_permissions(thread,ticket,what) VALUES(?,'test-Sudo','id')",
+        [id],
+    )?;
+    db.execute(
+        "INSERT INTO sudo_questions(ticket,pid,kind) VALUES('test-Sudo',?,1)",
+        [std::process::id()],
+    )?;
     click(&mut rt, &format!("decision-{id}-always"))?;
     let store = Store::at(dir.path())?;
     wait_until(&mut rt, |_| {

@@ -37,6 +37,9 @@ const LIMIT: u64 = 16 * 1024 * 1024;
 #[derive(Serialize, Deserialize)]
 struct Start {
     home: PathBuf,
+    // Installed workers can serve older windows that do not decode meter updates.
+    #[serde(default)]
+    stream_context: bool,
     slot: u8,
     id: i64,
     input: Submission,
@@ -119,7 +122,7 @@ pub(crate) fn serve() -> Result<()> {
     let input = start.input;
     thread::scope(|scope| {
         scope.spawn(|| {
-            run(&store, id, &input, &out);
+            run(&store, id, &input, &out, start.stream_context);
             drop(out);
         });
         let mut broadcast = Broadcast {
@@ -133,12 +136,21 @@ pub(crate) fn serve() -> Result<()> {
     Ok(())
 }
 
-fn run(store: &Store, id: i64, input: &Submission, out: &mpsc::SyncSender<Frame>) {
+fn run(
+    store: &Store,
+    id: i64,
+    input: &Submission,
+    out: &mpsc::SyncSender<Frame>,
+    stream_context: bool,
+) {
     let cancel = AtomicBool::new(false);
     let started = |turn| {
         let _ = out.send(Frame::Stream(Update::Start(turn)));
     };
     let emit = |chunk: omarchycode::Output<'_>| {
+        if !stream_context && matches!(chunk, omarchycode::Output::Meter(_)) {
+            return;
+        }
         let frame = match Update::event(id, chunk) {
             Some(Event::Stream(_, update)) => Frame::Stream(update),
             Some(Event::Permission(_, request)) => Frame::Ask(request),
@@ -202,6 +214,12 @@ impl Broadcast {
             },
         )?;
         let mut emit = |update| send(socket, &Frame::Stream(update));
+        if let Some(limit) = self.live.window {
+            emit(Update::Window(limit))?;
+        }
+        if let Some(used) = self.live.context {
+            emit(Update::Context(used))?;
+        }
         for part in self.live.parts() {
             match part {
                 Part::Said(words) => {
@@ -262,6 +280,7 @@ impl Client {
             let target = input.first_target.take();
             let request = Start {
                 home: self.store.directory().to_owned(),
+                stream_context: true,
                 slot,
                 id,
                 input,
@@ -317,7 +336,8 @@ impl Client {
                 Ok(0) => anyhow::bail!("Lost the connection to the running agent."),
                 Ok(_) => (),
             }
-            let frame: Frame = serde_json::from_slice(&line)?;
+            let mut frame: Frame = serde_json::from_slice(&line)?;
+            frame.check_ticket(store, id);
             line.clear();
             let Some(event) = frame.event(id, inbox, &mut turn) else {
                 return Ok(());
@@ -330,6 +350,20 @@ impl Client {
     }
 }
 impl Frame {
+    // A reconnect can race an answer, expiry or access change. The socket
+    // snapshot may be older than the current turn's pending ticket.
+    fn check_ticket(&mut self, store: &Store, id: i64) {
+        let (Self::Joined { permission, .. } | Self::Ask(permission)) = self else {
+            return;
+        };
+        if let Some(shown) = permission
+            && let Ok(current) = store.permission(id)
+            && current.is_none_or(|asked| asked.ticket != shown.ticket)
+        {
+            *permission = None;
+        }
+    }
+
     fn event(self, id: i64, inbox: &Inbox, turn: &mut Option<String>) -> Option<Event> {
         Some(match self {
             Frame::Joined {

@@ -120,17 +120,23 @@ impl Store {
     /// # Errors
     /// Rejects a missing thread.
     pub fn set_thread_reach(&self, thread: i64, reach: Option<Reach>) -> Result<()> {
-        self.write(|db| {
-            match reach {
-                Some(reach) => db.execute(
-                    "INSERT INTO thread_access(thread,reach) VALUES(?,?)
-                     ON CONFLICT(thread) DO UPDATE SET reach=excluded.reach",
-                    params![thread, reach.word()],
-                )?,
-                None => db.execute("DELETE FROM thread_access WHERE thread=?", [thread])?,
-            };
-            Ok(())
-        })
+        self.write(|db| Self::set_thread_reach_in(db, thread, reach))
+    }
+
+    pub(crate) fn set_thread_reach_in(
+        db: &Connection,
+        thread: i64,
+        reach: Option<Reach>,
+    ) -> Result<()> {
+        match reach {
+            Some(reach) => db.execute(
+                "INSERT INTO thread_access(thread,reach) VALUES(?,?)
+                 ON CONFLICT(thread) DO UPDATE SET reach=excluded.reach",
+                params![thread, reach.word()],
+            )?,
+            None => db.execute("DELETE FROM thread_access WHERE thread=?", [thread])?,
+        };
+        Ok(())
     }
 
     /// The same for the thread a pane shows, or the one a blank pane starts.
@@ -204,8 +210,8 @@ impl Store {
                 ticket = crate::questions::if_available(self.put_question(thread, what, wants))?;
             }
             if let Some(ticket) = &ticket {
-                let answer: Option<Option<bool>> = self
-                    .db()?
+                let reader = self.db()?;
+                let answer: Option<Option<bool>> = reader
                     .query_row(
                         "SELECT decision FROM bs_permissions WHERE ticket=?",
                         [ticket],
@@ -215,6 +221,13 @@ impl Store {
                 match answer {
                     // The turn ended, and its questions with it.
                     None => return Ok(false),
+                    Some(None)
+                        if wants == Wants::Sudo
+                            && Self::thread_reach_in(&reader, thread)? == Reach::Sudo
+                            && self.resume_root(thread, ticket)? =>
+                    {
+                        return Ok(true);
+                    }
                     Some(None) => {}
                     Some(Some(allowed)) => {
                         self.withdraw(ticket)?;
@@ -228,6 +241,20 @@ impl Store {
             self.withdraw(&ticket)?;
         }
         Ok(false)
+    }
+
+    // The command may have been waiting while the user switched to Sudo.
+    // Never apply thread access to a password or a completed decision.
+    fn resume_root(&self, thread: i64, ticket: &str) -> Result<bool> {
+        self.agent_write(|db| {
+            Ok(Self::thread_reach_in(db, thread)? == Reach::Sudo
+                && db.execute(
+                    "DELETE FROM bs_permissions WHERE thread=?1 AND ticket=?2 AND decision IS NULL
+                 AND EXISTS (SELECT 1 FROM live_turns WHERE thread=?1 AND stopping=0)
+                 AND EXISTS (SELECT 1 FROM sudo_questions WHERE ticket=?2 AND kind=1)",
+                    params![thread, ticket],
+                )? == 1)
+        })
     }
 
     fn withdraw(&self, ticket: &str) -> Result<()> {

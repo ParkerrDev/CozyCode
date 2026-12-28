@@ -9,7 +9,14 @@ pub use launch::ready;
 
 pub fn control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
     match (cmd, args) {
-        ("inspect", [id]) => Ok(json!(store.inspect(id.parse()?)?)),
+        ("inspect", [id]) => {
+            let thread = id.parse()?;
+            let mut info = serde_json::to_value(store.inspect(thread)?)?;
+            if let Some(fields) = info.as_object_mut() {
+                fields.insert("access".into(), json!(store.thread_reach(thread)?));
+            }
+            Ok(info)
+        }
         ("stop", [id, turn]) => {
             store.stop_turn(id.parse()?, turn, Origin::Local)?;
             Ok(json!({"requested":true}))

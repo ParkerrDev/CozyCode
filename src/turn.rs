@@ -196,16 +196,44 @@ impl Store {
     }
 
     fn answer(&self, thread: i64, turn: Option<&str>, ticket: &str, allow: bool) -> Result<()> {
-        self.agent_write(|db| {
-            let n = db.execute(
-                "UPDATE bs_permissions SET decision=?3 WHERE thread=?1 AND ticket=?2
+        self.agent_write(|db| Self::answer_in(db, thread, turn, ticket, allow))?;
+        self.decisions.notify_waiters();
+        Ok(())
+    }
+
+    fn answer_in(
+        db: &Connection,
+        thread: i64,
+        turn: Option<&str>,
+        ticket: &str,
+        allow: bool,
+    ) -> Result<()> {
+        let n = db.execute(
+            "UPDATE bs_permissions SET decision=?3 WHERE thread=?1 AND ticket=?2
              AND decision IS NULL AND EXISTS(
                  SELECT 1 FROM live_turns WHERE thread=?1 AND stopping=0
                  AND (?4 IS NULL OR turn=?4))",
-                params![thread, ticket, allow, turn],
+            params![thread, ticket, allow, turn],
+        )?;
+        check(n == 1, "Permission request has expired")?;
+        crate::questions::permission(db, thread, ticket, allow)
+    }
+
+    /// The thread upgrade and the explicit answer to a root command are one action.
+    /// # Errors
+    /// Rejects a stale, unrelated or already answered ticket without changing access.
+    pub fn trust_sudo(&self, thread: i64, ticket: &str) -> Result<()> {
+        self.agent_write(|db| {
+            check(
+                db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sudo_questions WHERE ticket=? AND kind=1)",
+                    [ticket],
+                    |r| r.get(0),
+                )?,
+                "Expected a sudo command",
             )?;
-            check(n == 1, "Permission request has expired")?;
-            crate::questions::permission(db, thread, ticket, allow)
+            Self::answer_in(db, thread, None, ticket, true)?;
+            Self::set_thread_reach_in(db, thread, Some(crate::Reach::Sudo))
         })?;
         self.decisions.notify_waiters();
         Ok(())
@@ -234,6 +262,21 @@ impl Watch {
             "This turn is no longer active",
         )?;
         Ok(Store::thread_reach_in(db, self.id)? == crate::Reach::Sudo)
+    }
+
+    /// Only the worker that validated this call can release its unanswered
+    /// ticket. A committed user answer always wins, including a denial.
+    pub(crate) fn take_sudo_tool(&self, ticket: &str) -> Result<bool> {
+        if !self.permits_tool(&self.db)? {
+            return Ok(false);
+        }
+        self.write(|db| {
+            Ok(self.permits_tool(db)?
+                && db.execute(
+                    "DELETE FROM bs_permissions WHERE thread=? AND ticket=? AND decision IS NULL",
+                    params![self.id, ticket],
+                )? == 1)
+        })
     }
 
     pub fn resume(&self, scope: &str) -> Result<Option<String>> {
@@ -282,6 +325,10 @@ impl Watch {
             // Subscribe before reading. Other processes still use the database.
             let tick = std::time::Instant::now();
             let wake = self.decisions.notified();
+            if crate::questions::if_available(self.take_sudo_tool(ticket).map(Some))? == Some(true)
+            {
+                return Ok(true);
+            }
             if self.decision_ready(ticket)? {
                 break;
             }

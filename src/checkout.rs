@@ -1,5 +1,9 @@
 //! Read-only checkout summary and locally authored shortcuts for a project folder.
-use crate::{Error, Result, Store, Target, check, git::bounded, session};
+use crate::{
+    Error, Result, Store, Target, check,
+    git::{bounded, git},
+    session,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
@@ -11,6 +15,20 @@ use std::{
 pub struct Lines {
     pub added: u64,
     pub removed: u64,
+}
+
+/// The checkout card compares against the configured tracking branch, if any.
+/// Only pass a fixed Git revision expression to diff, never a display name.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Comparison {
+    pub base: String,
+    pub lines: Lines,
+}
+
+fn upstream(root: &Path) -> Option<String> {
+    let name = git(root, &["rev-parse", "--abbrev-ref", "@{upstream}"]).ok()?;
+    let name = name.trim();
+    (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_owned())
 }
 
 /// Git quotes paths containing tabs and newlines. Binary files have no line counts.
@@ -36,6 +54,26 @@ fn totals(raw: &[u8]) -> Option<Lines> {
     Some(lines)
 }
 
+fn diff_args<'a>(mode: &'a str, revision: &'a str, spaces: bool) -> Vec<&'a str> {
+    let mut args = vec!["diff", mode, "--no-ext-diff", "--no-textconv", "--no-color"];
+    if spaces {
+        args.push("--ignore-all-space");
+    }
+    args.extend([revision, "--", "."]);
+    args
+}
+
+fn count(path: &Path, revision: &str, spaces: bool) -> Result<Lines> {
+    let raw = bounded(
+        path,
+        &diff_args("--numstat", revision, spaces),
+        8,
+        4_194_305,
+    )?;
+    check(raw.len() <= 4_194_304, "Too many changed files")?;
+    totals(&raw).ok_or_else(|| Error::Invalid("Cannot count changed lines".into()))
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct Script {
     pub name: String,
@@ -43,25 +81,49 @@ pub struct Script {
 }
 
 impl Store {
-    /// Net tracked edits, independent of the preview's patch size limit.
+    /// Net tracked edits against HEAD, independent of the preview size limit.
     /// # Errors
-    /// A missing revision, invalid directory or incomplete output has no reliable count.
+    /// Rejects unregistered directories and incomplete diffs.
     pub fn checkout_lines(&self, project: i64, root: &str, spaces: bool) -> Result<Lines> {
         self.verify_directory(project, root)?;
-        let mut args = vec![
-            "diff",
-            "--numstat",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-color",
-        ];
-        if spaces {
-            args.push("--ignore-all-space");
-        }
-        args.extend(["HEAD", "--", "."]);
-        let raw = bounded(Path::new(root), &args, 8, 4_194_305)?;
-        check(raw.len() <= 4_194_304, "Too many changed files")?;
-        totals(&raw).ok_or_else(|| Error::Invalid("Cannot count changed lines".into()))
+        count(Path::new(root), "HEAD", spaces)
+    }
+
+    /// Compare tracked files with the local upstream ref, falling back to HEAD.
+    /// # Errors
+    /// Rejects unregistered directories and incomplete diffs.
+    pub fn checkout_comparison(
+        &self,
+        project: i64,
+        root: &str,
+        spaces: bool,
+    ) -> Result<Comparison> {
+        self.verify_directory(project, root)?;
+        let path = Path::new(root);
+        let base = upstream(path);
+        let revision = if base.is_some() {
+            "@{upstream}"
+        } else {
+            "HEAD"
+        };
+        Ok(Comparison {
+            base: base.unwrap_or_else(|| "HEAD".into()),
+            lines: count(path, revision, spaces)?,
+        })
+    }
+
+    /// Show the net patch requested from the workspace card, including local commits.
+    /// # Errors
+    /// Rejects unregistered directories and failed Git commands.
+    pub fn review_checkout(&self, project: i64, root: &str, spaces: bool) -> Result<String> {
+        self.verify_directory(project, root)?;
+        let path = Path::new(root);
+        let Some(base) = upstream(path) else {
+            return self.review_changes(project, Some(root), spaces);
+        };
+        let status = git(path, &["status", "--short", "--branch", "--", "."])?;
+        let changes = git(path, &diff_args("--patch", "@{upstream}", spaces))?;
+        Ok(format!("{root}\n{status}\nChanges vs {base}\n{changes}"))
     }
 
     // Never discover executable commands from an untrusted checkout.
@@ -222,15 +284,23 @@ mod tests {
         let file = root.path().join("example");
         std::fs::write(&file, "one\ntwo\n")?;
         git(&["add", "example"])?;
-        git(&[
-            "-c",
-            "user.name=ParkerrDev",
-            "-c",
-            "user.email=114211845+ParkerrDev@users.noreply.github.com",
-            "commit",
-            "-m",
-            "initial",
-        ])?;
+        let commit = |message| {
+            git(&[
+                "-c",
+                "user.name=ParkerrDev",
+                "-c",
+                "user.email=114211845+ParkerrDev@users.noreply.github.com",
+                "commit",
+                "-m",
+                message,
+            ])
+        };
+        commit("initial")?;
+        let initial = store.checkout_comparison(project, path, false)?;
+        assert_eq!(initial.base, "HEAD");
+        assert_eq!(initial.lines, Lines::default());
+        git(&["branch", "tracked"])?;
+        git(&["branch", "--set-upstream-to=tracked"])?;
         std::fs::write(&file, "one\nthree\n")?;
         git(&["add", "example"])?;
         std::fs::write(&file, "one\nfour\nfive\n")?;
@@ -240,6 +310,22 @@ mod tests {
                 added: 2,
                 removed: 1
             }
+        );
+        commit("staged")?;
+        let diff = store.checkout_comparison(project, path, false)?;
+        assert_eq!(diff.base, "tracked");
+        assert_eq!(
+            diff.lines,
+            Lines {
+                added: 2,
+                removed: 1
+            }
+        );
+        let review = store.review_checkout(project, path, false)?;
+        assert!(
+            review.contains("Changes vs tracked")
+                && review.contains("-two")
+                && review.contains("+five")
         );
         Ok(())
     }

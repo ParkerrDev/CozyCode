@@ -276,10 +276,15 @@ from the conversation and future context. Local history can retain copies.
 On the phone and in the terminal, **Rewind** opens a branch before the prompt.
 None of these actions recall data from a provider or undo file changes.
 
-Type a prompt and choose **Stash** above the composer, or press Ctrl+S, to
-keep it with the project. The tab then counts the saved prompts and opens
-them to restore or delete. Use Up and Down to choose an entry. Enter appends it beneath any text in the editor. Escape closes the drawer. Stash saves the prompt text. Attachments stay with the original draft. The expand button there gives the list more room,
-a search and a preview of the selected prompt. See the [phone and sync
+Choose **Stash** above the composer or press Ctrl+S (Cmd+S on Mac) to
+save a text prompt with the project. If the prompt includes attachments
+or quotes, CozyCode leaves the whole draft in place. Remove them before
+saving. With an empty composer the shortcut opens the stash.
+
+Point to a saved prompt or use Up and Down. Enter moves the highlighted
+prompt to the end of your current draft. Ctrl+Backspace (Cmd+Backspace on
+Mac) deletes the highlighted prompt. Escape closes the drawer. Expand it
+to search, edit or preview saved prompts. See the [phone and sync
 guide](remote/README.md#save-a-project-draft-for-later) for sharing.
 
 ### Write a long prompt
@@ -317,6 +322,20 @@ details. The **Tasks** button above a thread with a list shows or hides it.
 The arrow there leads to every finished task and the bigger goals of the
 project. In **Settings > Chat** choose whether agents keep a
 list and whether a thread goes on until the list is done.
+
+Below Tasks, select the computer name to fold or expand the workspace.
+Open the checkout in an installed editor, the file manager or a terminal.
+In a project with several folders the checkout selector changes which
+one you inspect. The agent keeps its assigned folders.
+
+**Changes** compares tracked files against the local copy of the upstream
+branch, or HEAD when there is no upstream. Select it to review the patch.
+The **Commit** menu opens Git in a terminal to stage individual changes
+or write a commit message. Opening the menu leaves the checkout untouched.
+
+**Context** shows the latest token use reported by the provider. CPU,
+memory and disk usage refresh while the card is open on a local thread.
+The disk reading covers the volume holding CozyCode data.
 
 ### Let CozyCode pick the model
 
@@ -493,8 +512,14 @@ has separate **Allow once** and **Deny** buttons.
 
 **Sudo access** authorizes commands, edits and named connector calls for the
 active turn. CozyCode also grants requested file and network access for
-that turn only. Changing access affects new requests. If a card is already
-open, its answer still comes from you.
+that turn only. Switching to Sudo also releases an unanswered command
+or validated tool request in progress. A denial stays in effect. Check
+the effective level with `cozycode inspect THREAD`.
+
+An update keeps running agents on the worker that started their turn.
+Restarting the window reconnects to that worker. A turn started before
+the Sudo fix may still ask until it finishes. Your next message starts
+a new worker.
 
 With **Full access** or **Project only**, check the connector, action and
 arguments before choosing **Allow once**. A request marked **Allow for this

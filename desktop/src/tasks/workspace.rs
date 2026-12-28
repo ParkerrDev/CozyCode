@@ -1,5 +1,7 @@
 //! The checkout and conversation family below a thread's checklist.
+pub(crate) mod editor;
 mod scripts;
+mod usage;
 mod view;
 
 use crate::{
@@ -8,7 +10,7 @@ use crate::{
 };
 use omarchycode::{
     Store,
-    checkout::{Lines, Script},
+    checkout::{Comparison, Script},
     threads::Place,
 };
 use rune::{TextEdit, Tx};
@@ -19,6 +21,7 @@ pub enum Menu {
     Roots,
     Files,
     Branch,
+    Commit,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -30,6 +33,9 @@ pub enum Input {
     Turn(i64),
     Root(usize),
     OpenFiles,
+    Editor(editor::Editor),
+    Stage,
+    Commit,
     Terminal,
     T3,
     Review,
@@ -50,7 +56,8 @@ struct Folder {
 struct Summary {
     folder: Folder,
     place: Option<Place>,
-    lines: Option<Lines>,
+    comparison: Option<Comparison>,
+    editors: Vec<editor::Editor>,
     scripts: Result<Vec<Script>, String>,
 }
 
@@ -62,13 +69,14 @@ impl Summary {
             .project_scripts(project, path)
             .map_err(|e| e.to_string());
         let place = Place::of(std::path::Path::new(path));
-        let lines = place
+        let comparison = place
             .as_ref()
-            .and_then(|_| store.checkout_lines(project, path, folder.spaces).ok());
+            .and_then(|_| store.checkout_comparison(project, path, folder.spaces).ok());
         Self {
             folder,
             place,
-            lines,
+            comparison,
+            editors: editor::available(),
             scripts,
         }
     }
@@ -89,6 +97,7 @@ struct Form {
 
 #[derive(Default)]
 pub(super) struct State {
+    usage: usage::State,
     previous: Option<i64>,
     selected: Option<(i64, String)>,
     review: Option<(i64, String)>,
@@ -133,6 +142,16 @@ impl Studio {
         self.folder()
     }
 
+    pub(crate) fn comparing_checkout(&self) -> bool {
+        self.panel == Some(crate::Panel::Changes)
+            && self
+                .tasks
+                .workspace
+                .review
+                .as_ref()
+                .is_some_and(|(id, _)| Some(*id) == self.active.target.thread)
+    }
+
     pub(crate) fn clear_card_review(&mut self) {
         self.tasks.workspace.review = None;
     }
@@ -166,10 +185,18 @@ impl Studio {
             || !self.tasks.beside()
             || !self.tasks_open(thread)
             || self.display.checkout_folded
+            || !self.live.order("tasks").contains(&"checkout")
+            || self.is_away(&self.active)
         {
             self.tasks.workspace.asked = None;
+            self.tasks.workspace.usage.pause();
             return false;
         }
+        self.poll_load(tx);
+        self.poll_checkout(tx)
+    }
+
+    fn poll_checkout(&mut self, tx: &mut Tx) -> bool {
         let Some(folder) = self.card_folder() else {
             return false;
         };
@@ -259,6 +286,9 @@ impl Studio {
                 self.tasks.workspace.review = self.card_path().map(|p| (thread, p.to_owned()));
                 self.show(crate::Panel::Changes, tx);
             }
+            Input::Editor(editor) => self.open_checkout(App::Editor(editor)),
+            Input::Stage => self.open_checkout(App::Stage),
+            Input::Commit => self.open_checkout(App::Commit),
             Input::OpenFiles => self.open_checkout(App::Files),
             Input::Terminal => self.open_checkout(App::Terminal),
             Input::T3 => self.open_checkout(App::T3),

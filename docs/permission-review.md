@@ -45,6 +45,28 @@ saved-password approval. Unsupported forms, private input and identity challenge
 cannot be approved with a generic button. The adapter reports an
 undisplayable request without treating it as consent.
 
+## When an older turn survives an update
+
+A desktop restart can reconnect to an earlier worker with its own
+permission handling. In an isolated test, build 31216251 emitted an
+approval card for a named `openair_run` request under Sudo. Build 31219707
+completed the same simulated calls without emitting a card. The worker
+that starts the next turn uses the installed build when compatible.
+
+Workers now check effective access again while a validated command,
+connector or root request is pending. Only an unanswered ticket for the
+active turn is eligible. The worker keeps the original request type in
+memory. A label in a message cannot identify an eligible operation.
+Changing access leaves explicit denials, separate confirmations, password
+entry and personal questions intact. Choosing Sudo from a root command
+card answers the ticket and sets access in one transaction. A stale card
+cannot change the thread's access.
+
+The desktop checks replayed tickets against the store and ignores
+duplicate notifications for the same ticket. Use `cozycode inspect THREAD`
+to see effective access. The MCP `status` response also reports access
+for each running thread.
+
 ## How to check a report
 
 1. Identify the thread, tool and action. Check the decision card and the
@@ -60,4 +82,11 @@ After an update, use a fresh turn for provider changes. See the
 Run `python3 -B tests/connector_approvals.py ~/.local/bin/cozycode` on Linux
 to exercise two queued decisions, a withdrawn request, a stale ticket
 and two Sudo calls without prompts in an isolated workspace. The test uses
-a scripted provider and creates no repository.
+a scripted provider, switches access while a request is outstanding
+and creates no repository.
+
+Run `cargo test -p omarchycode-desktop sudo_worker_handles` for the
+desktop socket test. Set `COZYCODE_TEST_WORKER` to the absolute path of
+an installed desktop executable to exercise that build. The test uses
+an isolated workspace and a scripted provider. No device call leaves
+the fixture.

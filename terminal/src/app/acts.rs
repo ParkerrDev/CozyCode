@@ -8,7 +8,6 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use crossterm::event::{KeyEvent, KeyModifiers};
 use omarchycode::{
-    Reach,
     seat::{self, Place, Seat},
     threads::Mark,
 };
@@ -253,8 +252,22 @@ impl App {
         ensure!(slot.origin.is_none(), "Allow that on its own computer");
         ensure!(write::may_allow(pane), "Read all of it before you allow it");
         let id = slot.id();
-        self.store.set_thread_reach(id, Some(Reach::Sudo))?;
-        self.answer(true)
+        let asked = slot
+            .live
+            .as_ref()
+            .and_then(|l| l.ask.as_ref())
+            .context("Request expired")?;
+        ensure!(
+            pane.ask.as_ref().is_some_and(|a| a.ticket == asked.ticket),
+            "The question changed. Read it again."
+        );
+        let ticket = asked.ticket.clone();
+        self.store.trust_sudo(id, &ticket)?;
+        if let Some(live) = &mut self.active()?.0.live {
+            live.ask = None;
+        }
+        self.fill_cards();
+        Ok(())
     }
 
     fn copy_reference(&mut self, thread: i64, link: bool) -> Result<()> {

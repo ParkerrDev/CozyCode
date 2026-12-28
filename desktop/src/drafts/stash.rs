@@ -51,7 +51,7 @@ impl Studio {
             (
                 "save-draft",
                 "Stash this prompt".into(),
-                "Save this prompt for later  Ctrl S",
+                "Save this prompt for later",
                 Input::Save(n),
             )
         } else {
@@ -62,7 +62,7 @@ impl Studio {
             .px(9.)
             .gap(9.)
             .radius(c.round(11.))
-            .help(help)
+            .help(self.keys.hint(help, "stash"))
             .disabled(self.shelf.pending || self.pending.write)
             .child(Icon::Bookmark.draw(14., c.muted))
             .child(text("Stash").font(LABEL).color(c.muted))
@@ -213,9 +213,10 @@ impl Studio {
         }
         if !any {
             let words = if self.stashed().is_empty() {
-                "Nothing is stashed in this project. Ctrl S in the prompt keeps it here."
+                self.keys
+                    .hint("Choose Stash above the composer to save a prompt", "stash")
             } else {
-                "No matches. Try fewer words."
+                "No matches. Try fewer words.".to_owned()
             };
             list = list.child(text(words).font(LABEL).color(c.muted).wrap().px(6.).py(5.));
         }
@@ -334,6 +335,13 @@ impl Studio {
         row()
             .key(format!("stash-row-{}", draft.id))
             .hover_group()
+            .on_pointer_move_local(move |s: &mut Self, point, tx| {
+                if point.pressing || s.shelf.highlight == index {
+                    tx.live_only();
+                } else {
+                    s.shelf.highlight = index;
+                }
+            })
             .fill(c.text.alpha(if self.shelf.highlight == index {
                 0.085
             } else {
@@ -345,10 +353,16 @@ impl Studio {
             .child(
                 button(
                     format!("stash-{index}"),
-                    line.clone(),
+                    format!("Restore stashed prompt: {line}"),
                     c,
                     Action::Drafts(Input::Restore(draft.id.clone())),
                 )
+                .on_focus_change(move |s: &mut Self, focused, _| {
+                    if focused {
+                        s.shelf.highlight = index;
+                    }
+                })
+                .hover(c.text.alpha(0.))
                 .grow(1.)
                 .shrink()
                 .min_w(0.)
@@ -442,6 +456,42 @@ mod tests {
         assert_eq!(rt.state.active.draft.text, "Check the parser");
         assert_eq!(rt.state.shelf.rows.len(), 0);
         rt.state.shelf.undo.as_ref().context("undo kept")?;
+        Ok(())
+    }
+
+    #[test]
+    fn enter_follows_the_pointer_and_arrows_take_over_without_moving_it() -> Result<()> {
+        use rune::{Key, KeyEvent, Mods};
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 1)?;
+        let store = rt.state.store.clone().context("store")?;
+        let project = rt.state.active.target.project;
+        for body in ["First", "Second", "Third"] {
+            store.save_draft(project, body)?;
+        }
+        rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+        pump_until(&mut rt, crate::Studio::shelf_ready)?;
+        rt.frame(0.);
+        click(&mut rt, "pane-1/stashed")?;
+        let (x, y) = rt.find("stash-1").context("second row")?;
+        rt.pointer_move(x, y);
+        rt.frame(0.);
+        assert_eq!(rt.state.shelf.highlight, 1);
+        rt.key(KeyEvent {
+            key: Key::Down,
+            mods: Mods::NONE,
+        });
+        rt.frame(0.);
+        assert_eq!(rt.state.shelf.highlight, 2);
+        rt.pointer_move(x + 2., y);
+        rt.frame(0.);
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::NONE,
+        });
+        pump_until(&mut rt, crate::Studio::shelf_ready)?;
+        assert_eq!(rt.state.active.draft.text, "Second");
+        assert_eq!(store.project_drafts(project, 0)?.len(), 2);
         Ok(())
     }
 

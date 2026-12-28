@@ -179,6 +179,7 @@ impl Server<'_> {
             .started
             .map(|at| now.saturating_sub(at.div_euclid(1000)).max(0));
         Ok(json!({
+            "access": self.store.thread_reach(id)?,
             "running_seconds": seconds,
             "tool_calls": tools.as_ref().map(|(count, _)| count),
             "last_tool": tool.map(|t| shorten(t.trim(), 160)),

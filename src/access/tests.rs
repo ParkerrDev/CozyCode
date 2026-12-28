@@ -179,3 +179,66 @@ fn an_agent_gets_root_as_far_as_its_thread_may() -> anyhow::Result<()> {
     assert_ne!(shell("sudo id -u")?.0, Some(0));
     Ok(())
 }
+
+#[test]
+fn only_recent_unanswered_root_requests_follow_a_sudo_upgrade() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let (id, watch) = running(&store)?;
+    let password = store
+        .put_question(id, "password", Wants::Password)?
+        .context("password")?;
+    assert!(store.trust_sudo(id, &password).is_err());
+    assert_eq!(store.thread_reach(id)?, Reach::Computer);
+    store.set_thread_reach(id, Some(Reach::Sudo))?;
+    assert!(!store.resume_root(id, &password)?);
+    store.withdraw(&password)?;
+
+    let post = || -> anyhow::Result<_> {
+        store.set_thread_reach(id, None)?;
+        store
+            .put_question(id, "id", Wants::Sudo)?
+            .context("root ticket")
+    };
+    let denied = post()?;
+    store.decide(id, &denied, false)?;
+    assert!(store.trust_sudo(id, &denied).is_err());
+    assert_eq!(store.thread_reach(id)?, Reach::Computer);
+    store.set_thread_reach(id, Some(Reach::Sudo))?;
+    assert!(!store.resume_root(id, &denied)?);
+    store.withdraw(&denied)?;
+
+    let waiting = post()?;
+    store.set_thread_reach(id, Some(Reach::Sudo))?;
+    assert!(store.resume_root(id, &waiting)?);
+    assert!(store.permission(id)?.is_none());
+    let explicit = post()?;
+    assert!(store.trust_sudo(id, &waiting).is_err());
+    assert_eq!(store.thread_reach(id)?, Reach::Computer);
+    store.trust_sudo(id, &explicit)?;
+    assert_eq!(store.thread_reach(id)?, Reach::Sudo);
+    assert!(!store.resume_root(id, &explicit)?);
+    store.withdraw(&explicit)?;
+    let stopped = post()?;
+    store.stop_turn(id, &watch.turn, crate::Origin::Local)?;
+    store.set_thread_reach(id, Some(Reach::Sudo))?;
+    assert!(!store.resume_root(id, &stopped)?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn structured_tools_resume_on_sudo_and_keep_a_denial() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let (id, watch) = running(&store)?;
+    let ticket = watch.ask("tool")?.context("tool ticket")?;
+    store.set_reach(Reach::Sudo)?;
+    assert!(watch.wait_for_decision(&ticket).await?);
+    assert!(store.permission(id)?.is_none());
+    store.set_reach(Reach::Computer)?;
+    let ticket = watch.ask("another tool")?.context("tool ticket")?;
+    store.decide(id, &ticket, false)?;
+    store.set_reach(Reach::Sudo)?;
+    assert!(!watch.wait_for_decision(&ticket).await?);
+    Ok(())
+}

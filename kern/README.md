@@ -8,6 +8,8 @@ On x86-64 Linux, `bin/install` and the Linux update packager try to build a matc
 
 Run `cozycode engine` to see which set is installed. The launcher uses Metal for supported commands and table workspaces. The normal desktop can also use the native prompt and file type rules. A missing or mismatched set uses Rust. Set `COZYCODE_ENGINE=rust` for a Rust-only install or process. Set `COZYCODE_ENGINE=metal` when packaging to make an unavailable compiler a build error.
 
+For `cozycode models`, the Metal worker uses `artificial-analysis-mcp` when the helper is on PATH and `AA_API_KEY` is set. It prints up to 50 matches and keeps each query in the workspace for offline retries. Without that setup the CLI uses the Rust public data source and SQLite score cache. An authenticated request that has already started stays on its original provider. Run `kern/analysis/check` to exercise the worker with a local fixture.
+
 **Keep your current database in place.** The native desktop works on its own tables. It does not open a current SQLite workspace. The 87-table reference schema and catalog in [store/reference/sqlite](store/reference/sqlite) are the exact inputs from commit `1242fcd6181ed028e97d1e9215d45c4925a876b1`. The current Rust schema contains additional data, including tasks, goals and permissions. A new native workspace is separate. The usual `cozycode open`, terminal and pairing flows keep using the current SQLite store.
 
 ## Running the port

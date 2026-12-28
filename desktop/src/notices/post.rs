@@ -71,6 +71,15 @@ impl Studio {
 
     /// An agent asked for a decision, or got one.
     pub fn permission_changed(&mut self, id: i64, request: Option<omarchycode::Permission>) {
+        if let Some(asked) = &request
+            && self
+                .jobs
+                .get(&id)
+                .and_then(|job| job.permission.as_ref())
+                .is_some_and(|shown| shown.ticket == asked.ticket)
+        {
+            return;
+        }
         match &request {
             Some(asked) => {
                 let need = if asked.question().is_some() {

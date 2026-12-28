@@ -17,6 +17,8 @@ pub enum Part {
 
 pub struct Live {
     pub turn: Option<String>,
+    pub context: Option<u64>,
+    pub window: Option<u64>,
     parts: Vec<Part>,
     /// The last message is over: what is written next is another one.
     over: bool,
@@ -32,6 +34,8 @@ impl Live {
     pub fn new() -> Self {
         Self {
             turn: None,
+            context: None,
+            window: None,
             parts: Vec::new(),
             over: false,
             bytes: 0,
@@ -114,6 +118,8 @@ impl Live {
             Update::Text(text) => return self.hear(&text),
             Update::NextMessage => self.over = true,
             Update::Progress(note) => self.recent = Some(note),
+            Update::Context(used) => self.context = Some(used),
+            Update::Window(limit) => self.window = (limit > 0).then_some(limit),
             Update::Tool(tool) => self.call(tool),
         }
         false

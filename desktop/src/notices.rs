@@ -128,6 +128,7 @@ impl Studio {
             | std::mem::take(&mut self.notices.more)
             | std::mem::take(&mut self.top.details)
             | std::mem::take(&mut self.top.menu).is_some()
+            | self.shelf.open.take().is_some()
             | std::mem::take(&mut self.files_ui.menu).is_some()
             | std::mem::take(&mut self.devices.computers.menu)
             | self.close_models()

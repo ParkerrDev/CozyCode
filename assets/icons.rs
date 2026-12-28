@@ -78,6 +78,7 @@ icons! {
     Folder, "Folder", "M4 5h5l3 3h8q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Z";
     History, "File history", "M3 11a9 9 0 1 1 2.2 7M3 5v6h6M12 7v5l3.5 2";
     Git, "Git", "M6 3v12m0 0a3 3 0 1 0 0 6 3 3 0 1 0 0-6Zm12-6a3 3 0 1 0 0-6 3 3 0 1 0 0 6Zm0 0c0 6-4 9-9 9";
+    Commit, "Commit", "M2 12h7m6 0h7m-7 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z";
     Keyboard, "Keyboard", "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8";
     Models, "Models", "M4 19v-5m6 5V8m6 11V4m5 15v-9";
     New, "New", "M11 4H5Q3 4 3 6v13q0 2 2 2h13q2 0 2-2v-6M9 12l10-10 3 3-10 10-4 1z";
