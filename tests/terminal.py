@@ -567,7 +567,8 @@ def large_followup(root):
 
 def interrupted_grok(root):
     stub = root/'grok'
-    stub.write_bytes(Path(__file__).with_name('provider-fixture.py').read_bytes())
+    source = Path(__file__).with_name('provider-fixture.py').read_text()
+    stub.write_text(f'#!{sys.executable}\n' + source.partition('\n')[2])
     stub.chmod(0o700)
     env = dict(OMARCHYCODE_KEEP='off', HOME=str(root), PATH=str(root)+os.pathsep+os.environ['PATH'])
     flags = ['--prompt-file', '/dev/stdin', '--model', 'test-id', '--reasoning-effort', 'low']
@@ -857,7 +858,7 @@ def heavy_page(root):
     cat(root)
     session = root/'terminal-1.json'
     exercise(root, [(b'', READY), (b'kept', box('kept')), (ctrl('\\'), 'New thread with'), (b'\r', None),
-                    (b'', lambda s: s.text().count('E Echo') == 2), (b'parked', box('parked'))], columns=180)
+                    (b'', lambda s: s.text().count(' Echo ') == 2), (b'parked', box('parked'))], columns=180)
     insert(root, 2, 'assistant', ['x' * (2 * 1024 * 1024 + 1)])
     with sqlite3.connect(root/'state.db') as db:
         db.execute("update threads set title=case id when 2 then 'Heavy one' else 'Light one' end")
@@ -1012,7 +1013,7 @@ def typed_ahead(root):
     cat(root)
     exercise(root, [
         (b'', READY), (b'kept', box('kept')), (ctrl('\\'), 'New thread with'), (ENTER, None),
-        (b'', lambda s: s.text().count('E Echo') == 2), (b'parked', box('parked'))], columns=180)
+        (b'', lambda s: s.text().count(' Echo ') == 2), (b'parked', box('parked'))], columns=180)
     with sqlite3.connect(root/'state.db') as db:
         db.execute("update threads set title=case id when 2 then 'Second one' else 'First one' end")
     exercise(root, [(b'', box('kept')), (ctrl('k')+b'Second one\r', box('parked')),
