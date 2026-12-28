@@ -40,7 +40,13 @@ const FILE: &str = "preferences.json";
 const COUNTING: [&str; 3] = ["system", "twelve", "twenty-four"];
 
 /// The window reads these from its file. Its tests hold this list to its own.
-pub const PREFS: [Pref; 34] = [
+pub const PREFS: [Pref; 35] = [
+    pref(
+        "send_now_first",
+        Kind::Switch,
+        "false",
+        "Send follow-ups immediately instead of queuing while the agent is working",
+    ),
     pref(
         "notify",
         Kind::Switch,
