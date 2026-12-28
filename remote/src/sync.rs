@@ -168,7 +168,7 @@ impl Peer {
     pub fn at_home(home: &crate::home::Home, near: bool) -> Result<Self> {
         let client = Client::builder()
             .use_preconfigured_tls(home.tls()?)
-            .resolve(crate::home::NAME, home.reach(near)?);
+            .resolve(home.server_name(), home.reach(near)?);
         Self::over(client, &home.origin(), &format!("Bearer {}", home.secret))
     }
 

@@ -2,7 +2,7 @@ use crate::{
     access::read_key,
     cli::USAGE,
     grants,
-    home::{Home, PREFIX},
+    home::Home,
     link::{Claim, Grant, Link, Scope, UNPAIR},
     sync::{Peer, Report, Resolve},
 };
@@ -146,7 +146,7 @@ const NEAR: bool = cfg!(test);
 impl Route {
     fn parse(raw: &str) -> Result<Self> {
         let raw = raw.trim();
-        let route = if raw.starts_with(PREFIX) {
+        let route = if Home::pair_fields(raw).is_some() {
             Self::Home(Home::parse(raw, NEAR)?)
         } else {
             ensure!(raw.len() <= 1100, "Invalid invitation");

@@ -4,7 +4,7 @@ use crate::{
 };
 use crate::{
     fleet::{Fleet, Machine},
-    home::{Home, NAME},
+    home::Home,
     link::{Link, PAIR, UNPAIR},
     pocket::{Choose, Desk, Model, Organize, Pulls, Task, TaskEdit, Usage},
     vault,
@@ -418,7 +418,7 @@ impl Gateway {
             }));
         if let Self::Home(home) = self {
             let address = home.reach(TUNNEL).with_context(|| Unreachable(home.port))?;
-            client = client.resolve(NAME, address);
+            client = client.resolve(home.server_name(), address);
         }
         let client = client.build()?;
         let (origin, auth) = self.destination()?;

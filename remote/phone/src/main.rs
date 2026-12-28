@@ -140,7 +140,7 @@ impl State {
             self.aside.scanning = false;
             return;
         }
-        if url.trim().starts_with(home::PREFIX) {
+        if home::Home::pair_fields(url.trim()).is_some() {
             match home::Home::parse(url, net::TUNNEL) {
                 Ok(found) if found.scope == link::Scope::Sync => {
                     self.error = "This code is for a computer. Choose Connect a phone.".into();

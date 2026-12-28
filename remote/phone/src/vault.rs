@@ -1,9 +1,6 @@
 //! The computers this phone is paired with, kept in the iPhone's Keychain.
 //! These calls may wait on the system, so they run off the interface thread.
-use crate::{
-    fleet::Fleet,
-    home::{Home, PREFIX},
-};
+use crate::{fleet::Fleet, home::Home};
 use anyhow::{Context, Result};
 use rune::credentials::Credentials;
 use std::{
@@ -28,7 +25,7 @@ fn store() -> Credentials {
 
 /// What the Keychain holds. It was one computer's code before it was a list.
 fn read(raw: &str) -> Option<Fleet> {
-    if raw.starts_with(PREFIX) {
+    if Home::pair_fields(raw).is_some() {
         return Home::parse(raw, crate::net::TUNNEL).ok().map(Fleet::of);
     }
     serde_json::from_str(raw).ok()
@@ -98,9 +95,13 @@ mod tests {
     #[test]
     fn one_computer_from_before_becomes_the_first_of_a_list() -> Result<()> {
         let home = crate::fleet::tests::home("strixy", 'a');
-        let mut fleet = read(&home.encode()).context("the old form")?;
+        let legacy = |text: &str| text.replace(crate::home::PREFIX, "boocode://pair#3~");
+        let mut fleet = read(&legacy(&home.encode())).context("the old form")?;
         assert_eq!(fleet.put(crate::fleet::tests::home("mac", 'b')), 1);
         let kept = serde_json::to_string(&fleet)?;
+        assert!(kept.contains(crate::home::PREFIX));
+        let restored = read(&legacy(&kept)).context("fleet before the rename")?;
+        assert_eq!(restored.members.len(), 2);
         let again = read(&kept).context("the new form")?;
         let names: Vec<_> = again
             .members

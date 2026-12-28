@@ -5,7 +5,7 @@ use reqwest::{Client, StatusCode};
 pub(crate) fn client(home: &Home) -> Result<Client> {
     Ok(Client::builder()
         .use_preconfigured_tls(home.tls()?)
-        .resolve(NAME, home.reach(true)?)
+        .resolve(home.server_name(), home.reach(true)?)
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()?)
@@ -162,6 +162,7 @@ fn a_code_round_trips_and_only_its_own_certificate_is_trusted() -> Result<()> {
         name: "strixy".into(),
         addresses: vec!["192.168.1.4".into(), "strixy.local".into()],
     };
+    assert_eq!(home.server_name(), NAME);
     let raw = home.encode();
     assert!(Home::parse(&raw, false)? == home);
     assert!(Home::parse(&raw.replace("192.168.1.4", "8.8.8.8"), false).is_err());
@@ -184,4 +185,23 @@ fn a_code_names_the_home_network_even_behind_an_exit_node() {
     assert_eq!(sorted(all.into_iter()), ["192.168.1.197", "100.105.1.3"]);
     let many = (1..20).map(|n| at("en0", [10, 0, 0, n]));
     assert_eq!(sorted(many).len(), ADDRESSES - 1);
+}
+
+#[tokio::test]
+async fn pairing_keeps_the_certificate_issued_before_the_rename() -> Result<()> {
+    let (_dir, store) = store()?;
+    let mut identity = read(&store)?.context("identity")?;
+    let previous = "computer.boocode.internal";
+    let pair = rcgen::generate_simple_self_signed(vec![previous.to_owned()])?;
+    identity.key = BASE64_URL_SAFE_NO_PAD.encode(pair.signing_key.serialize_der());
+    identity.certificate = BASE64_URL_SAFE_NO_PAD.encode(pair.cert.der());
+    save(&store, &identity)?;
+    let phones = Phones::start(&store)?;
+    let mut home = paired(invited(&store, &phones, Scope::View).await?).await?;
+    assert_eq!(home.server_name(), previous);
+    assert_eq!(status(&home, "/v1/workspace").await?, StatusCode::OK);
+    let other = rcgen::generate_simple_self_signed(vec![previous.to_owned()])?;
+    home.certificate = BASE64_URL_SAFE_NO_PAD.encode(other.cert.der());
+    assert!(status(&home, "/v1/workspace").await.is_err());
+    Ok(())
 }

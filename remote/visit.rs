@@ -5,6 +5,12 @@ use crate::{
     link::{Claim, Grant, Scope},
 };
 use anyhow::{Context, Result, bail, ensure};
+use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
+use rustls::{
+    client::verify_server_name,
+    pki_types::{CertificateDer, ServerName},
+    server::ParsedCertificate,
+};
 use std::{
     net::{SocketAddr, TcpStream, ToSocketAddrs},
     sync::mpsc,
@@ -15,11 +21,16 @@ const PATIENCE: Duration = Duration::from_millis(2500);
 
 impl Home {
     /// `near` also takes this same computer, for tests and the simulator.
+    /// Previously saved phone fleets contain one encoded link per computer.
+    pub fn pair_fields(raw: &str) -> Option<&str> {
+        raw.strip_prefix(PREFIX)
+            .or_else(|| raw.strip_prefix("boocode://pair#3~"))
+    }
+
     pub fn parse(raw: &str, near: bool) -> Result<Self> {
         let raw = raw.trim();
         ensure!(raw.len() <= 2048, "This code is too long");
-        let fields: Vec<&str> = raw
-            .strip_prefix(PREFIX)
+        let fields: Vec<&str> = Self::pair_fields(raw)
             .context("Expected a CozyCode pairing code")?
             .split('~')
             .take(8)
@@ -41,8 +52,23 @@ impl Home {
         Ok(home)
     }
 
+    /// Older pairings keep the certificate issued before the rename. Select
+    /// its DNS name locally. The handshake still verifies the pinned certificate.
+    pub fn server_name(&self) -> &'static str {
+        const LEGACY: &str = "computer.boocode.internal";
+        if self.certificate.len() <= 850
+            && let Ok(bytes) = BASE64_URL_SAFE_NO_PAD.decode(&self.certificate)
+            && let Ok(cert) = ParsedCertificate::try_from(&CertificateDer::from(bytes))
+            && let Ok(name) = ServerName::try_from(LEGACY)
+            && verify_server_name(&cert, &name).is_ok()
+        {
+            return LEGACY;
+        }
+        NAME
+    }
+
     pub fn origin(&self) -> String {
-        format!("https://{NAME}:{}", self.port)
+        format!("https://{}:{}", self.server_name(), self.port)
     }
 
     pub fn claim(&self) -> Claim {
